@@ -1,6 +1,6 @@
 {
     'name': 'KE Product Catalog',
-    'version': '19.0.1.30.0',
+    'version': '19.0.1.31.0',
     'category': 'Sales/Sales',
     'summary': 'Catalogo prodotti comune: marca con nomi alternativi, galleria immagini come indirizzi',
     'description': """
@@ -40,6 +40,7 @@ del fornitore) e proposte per unire o separare le famiglie nate da Amazon.
         'views/product_category_rule_views.xml',
         'views/product_category_views.xml',
         'views/product_family_views.xml',
+        'views/product_attribute_proposal_views.xml',
     ],
     'installable': True,
     'application': False,

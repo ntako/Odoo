@@ -318,7 +318,8 @@ class ProductTemplate(models.Model):
         tmpl = self.with_context(**NO_AUTO_VARIANTS)
         lines = self._ke_variant_lines(tmpl)
         if len(lines) > 1:
-            raise UserError(f'"{self.name}" ha più attributi che creano varianti: varianti da aggiungere a mano')
+            # Attributi veri (2026-11-27, product_family_attributes.py): un valore per attributo.
+            return tmpl._ke_add_variants_multi(lines, items)
         if not tmpl.product_variant_ids and len(items) == 1 and not lines:
             vals, _label = items[0]
             return Product.create(dict(vals, product_tmpl_id=tmpl.id))

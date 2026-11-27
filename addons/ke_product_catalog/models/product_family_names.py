@@ -89,6 +89,9 @@ class ProductTemplate(models.Model):
         return chosen
 
     def _ke_label_attribute(self, codes):
+        if len(codes) == 1 and codes[0] in SPEC_KEYS:
+            # Stesso attributo delle famiglie con più attributi (2026-11-27), con il codice della specifica.
+            return self._ke_spec_attribute(codes[0])
         Attr = self.env['product.attribute'].with_context(lang='en_US')
         labels = SPEC_KEYS[codes[0]][1] if len(codes) == 1 and codes[0] in SPEC_KEYS else VARIANT_LABELS
         name = labels.get('en_US') or labels.get('en_GB')
@@ -152,12 +155,21 @@ class ProductTemplate(models.Model):
     def _ke_rename_variants(self, langs, dry_run):
         self.ensure_one()
         lines = self.attribute_line_ids.filtered(lambda l: l.attribute_id.create_variant != 'no_variant')
-        if len(lines) != 1:
-            return 'varianti non rinominate (attributi che creano varianti: %d)' % len(lines)
+        if not lines:
+            return 'varianti non rinominate (nessun attributo che crea varianti)'
         values = self._ke_variant_spec_values()
         codes = self._ke_pick_label_keys(values)
         if not codes:
             return ''
+        if len(lines) > 1:
+            # Attributi veri (2026-11-27): se sono già quelli delle specifiche, si aggiornano i valori (es. "n.d."
+            # di una variante arrivata prima delle sue specifiche); se no lo decide la proposta di attributi.
+            if sorted(l.attribute_id._ke_code() for l in lines) != sorted(codes):
+                return ''
+            if dry_run:
+                return 'varianti: valori degli attributi dalle specifiche'
+            changed = self.ke_apply_variant_attributes(codes)
+            return f'varianti: {len(changed)} con valori nuovi' if changed else ''
         labels = {}
         for variant in self.product_variant_ids:
             labels[variant] = {lang: ' – '.join(filter(None, (

@@ -236,6 +236,28 @@ prodotto che contiene modelli diversi come varianti (es. "Berkley PowerBait" con
   variante e (export completo) i prodotti archiviati. Varianti rinominate: `ps_options_dirty`, l'export
   aggiorna i valori attributo della combinazione già creata.
 
+### Attributi veri delle varianti (2026-11-27, 19.0.1.31)
+Magazzino → Configurazione → **Proposte di attributi**. Al posto dell'unico attributo "Variante" con
+valori composti ("2,51 m – Medium Heavy – 20 - 60 g"), un attributo per specifica (Lunghezza, Potenza…):
+su PrestaShop un menu a tendina per attributo.
+- **Calcola proposte**: per ogni famiglia le specifiche minime che rendono diverse le varianti (le stesse
+  dei nomi delle varianti, solo fornitore o manuali), se non sono già i suoi attributi. Scartate: non
+  tornano finché le specifiche non cambiano. Famiglie senza specifiche (oggi i cataloghi Trabucco,
+  Lineaeffe, Tubertini) non hanno proposte.
+- **Applica** (`ke_apply_variant_attributes`): stesse varianti (giacenze, ASIN, codici, EAN, combinazioni
+  PS), cambiano solo righe e valori degli attributi; la vecchia riga si archivia. Rifiutata se una
+  variante non ha la specifica, se due resterebbero uguali o se varianti archiviate usano gli attributi
+  attuali. Oltre 30 proposte gira in background.
+- Gli attributi portano il codice della specifica (`product.attribute.ke_spec_code`).
+- **Varianti nuove** in una famiglia con più attributi (import cataloghi, Full Import Amazon):
+  `ke_family_add_variants` ne crea una per volta con un valore per attributo, dalla sua specifica o, se
+  manca, l'etichetta sul primo attributo e "n.d." sugli altri. "Nomi dal catalogo fornitore" sostituisce
+  poi gli "n.d." quando arrivano le specifiche.
+- **Odoo non crea varianti da solo** su queste famiglie (`_create_variant_ids` saltato): genererebbe
+  tutte le combinazioni incrociate (nel test 7 varianti vere → 20). Aggiungere un valore dalla scheda
+  prodotto non crea quindi varianti.
+- Unisci/sposta famiglia verso una famiglia con più attributi resta bloccato ("da sistemare a mano").
+
 ### Esporta / Importa classificazione
 Per riportare la classificazione da un database all'altro (es. dal locale alla produzione):
 file CSV Codice;EAN;Prodotto;Categoria (percorso completo). Prodotti riconosciuti per codice

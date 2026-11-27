@@ -9,3 +9,4 @@ from . import product_category
 from . import product_family
 from . import product_family_move
 from . import product_family_names
+from . import product_family_attributes

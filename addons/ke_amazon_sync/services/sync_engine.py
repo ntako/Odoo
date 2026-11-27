@@ -3478,6 +3478,18 @@ class SyncEngine:
         Crea l'attributo con create_variant='always' in modo che Odoo generi
         un product.product per ogni combinazione.
         """
+        variant_lines = tmpl.attribute_line_ids.filtered(lambda l: l.attribute_id.create_variant == 'always')
+        if len(variant_lines) > 1:
+            # Famiglia con più attributi (attributi veri, 2026-11-27): aggiungere un valore a una riga farebbe
+            # creare a Odoo tutte le combinazioni incrociate. Una variante sola, l'etichetta Amazon sul primo
+            # attributo e "n.d." sugli altri, finché non arrivano le specifiche del fornitore.
+            variant = tmpl.ke_family_add_variants([({}, attr_value)])[:1]
+            if not variant:
+                return None
+            _log.info('Variante %s aggiunta alla famiglia con più attributi "%s": valori da completare',
+                      product['sku'], tmpl.name)
+            return self._finish_new_variant(tmpl, variant, product)
+
         # Cerca un attributo con create_variant='always' (genera varianti reali).
         # NON modificare attributi no_variant esistenti: cerchiamo uno già corretto
         # o ne creiamo uno nuovo (possono coesistere due "Taglia" con mode diversa).
@@ -3526,8 +3538,10 @@ class SyncEngine:
         )
         if not variant:
             return None
+        return self._finish_new_variant(tmpl, variant[0], product)
 
-        variant = variant[0]
+    def _finish_new_variant(self, tmpl, variant, product):
+        """Codici, ASIN, EAN, immagini, testi e prezzo di una variante appena aggiunta alla famiglia."""
         variant.write({
             'default_code': variant.default_code or _free_code(self.env, product['sku'], variant.id),
             'x_amazon_asin': product['asin'],

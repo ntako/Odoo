@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Attributi veri delle varianti (2026-11-27): un attributo per specifica al posto di "Variante". -->
+    <record id="view_ke_attribute_proposal_list" model="ir.ui.view">
+        <field name="name">ke.product.attribute.proposal.list</field>
+        <field name="model">ke.product.attribute.proposal</field>
+        <field name="arch" type="xml">
+            <list create="false" decoration-muted="state != 'pending'" decoration-danger="apply_error">
+                <header>
+                    <button name="action_propose_all" type="object" string="Calcola proposte" display="always"/>
+                    <button name="action_apply" type="object" string="Applica"
+                            confirm="Le famiglie scelte prendono un attributo per specifica. Le varianti restano le stesse (giacenze, ASIN, codici, combinazioni PrestaShop): cambiano solo attributi e valori. Procedere?"/>
+                    <button name="action_discard" type="object" string="Scarta"/>
+                    <button name="action_restore" type="object" string="Rimetti da valutare"/>
+                </header>
+                <field name="brand_id" optional="show"/>
+                <field name="product_tmpl_id"/>
+                <field name="current"/>
+                <field name="proposed"/>
+                <field name="attribute_count" optional="show"/>
+                <field name="variant_count" optional="show"/>
+                <field name="on_ps" optional="show"/>
+                <field name="state" optional="show"/>
+                <field name="apply_error" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_ke_attribute_proposal_form" model="ir.ui.view">
+        <field name="name">ke.product.attribute.proposal.form</field>
+        <field name="model">ke.product.attribute.proposal</field>
+        <field name="arch" type="xml">
+            <form create="false" edit="false">
+                <header>
+                    <button name="action_apply" type="object" string="Applica" class="btn-primary"
+                            invisible="state != 'pending'"
+                            confirm="La famiglia prende un attributo per specifica. Le varianti restano le stesse: cambiano solo attributi e valori. Procedere?"/>
+                    <button name="action_discard" type="object" string="Scarta" invisible="state != 'pending'"/>
+                    <button name="action_restore" type="object" string="Rimetti da valutare"
+                            invisible="state != 'discarded'"/>
+                    <field name="state" widget="statusbar"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <h1><field name="product_tmpl_id"/></h1>
+                    </div>
+                    <group>
+                        <field name="current"/>
+                        <field name="proposed"/>
+                        <field name="codes"/>
+                        <field name="brand_id"/>
+                        <field name="variant_count"/>
+                        <field name="on_ps"/>
+                        <field name="apply_error" invisible="not apply_error"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_ke_attribute_proposal_search" model="ir.ui.view">
+        <field name="name">ke.product.attribute.proposal.search</field>
+        <field name="model">ke.product.attribute.proposal</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="product_tmpl_id"/>
+                <field name="brand_id"/>
+                <field name="proposed"/>
+                <filter name="pending" string="Da valutare" domain="[('state', '=', 'pending')]"/>
+                <filter name="errors" string="Con errore" domain="[('apply_error', '!=', False)]"/>
+                <filter name="discarded" string="Scartate" domain="[('state', '=', 'discarded')]"/>
+                <separator/>
+                <filter name="multi" string="Più attributi" domain="[('attribute_count', '>', 1)]"/>
+                <filter name="on_ps" string="Già su PrestaShop" domain="[('on_ps', '=', True)]"/>
+                <group>
+                    <filter name="group_brand" string="Marca" context="{'group_by': 'brand_id'}"/>
+                    <filter name="group_codes" string="Specifiche" context="{'group_by': 'codes'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_ke_attribute_proposal" model="ir.actions.act_window">
+        <field name="name">Proposte di attributi</field>
+        <field name="res_model">ke.product.attribute.proposal</field>
+        <field name="view_mode">list,form</field>
+        <field name="context">{'search_default_pending': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Nessuna proposta</p>
+            <p>Premi "Calcola proposte": per ogni famiglia gli attributi che vengono dalle specifiche che
+               distinguono le varianti (es. Lunghezza e Potenza per una canna), dove non sono già quelli.
+               Contano solo le specifiche del fornitore o scritte a mano.</p>
+        </field>
+    </record>
+
+    <menuitem id="menu_ke_attribute_proposal" name="Proposte di attributi" parent="stock.menu_product_in_config_stock"
+              action="action_ke_attribute_proposal" groups="product.group_product_manager" sequence="41"/>
+</odoo>
