@@ -136,7 +136,7 @@
                             </div>
                         </setting>
                         <setting string="Sync automatica prezzi e quantità"
-                                 help="Aggiorna automaticamente su Amazon prezzi e quantità (FBM) dei prodotti con sync attiva.">
+                                 help="Aggiorna automaticamente su Amazon prezzi e quantità (FBM) dei prodotti con sync attiva. Esclude la riconciliazione automatica: attivarla toglie l'altra spunta.">
                             <field name="amazon_cron_price_qty_active"/>
                             <div class="row mt8 align-items-center">
                                 <label for="amazon_sync_price_qty_interval" class="col-auto o_light_label"/>
@@ -155,7 +155,7 @@
                             </div>
                         </setting>
                         <setting string="Riconciliazione store (sola lettura da Amazon)"
-                                 help="Legge i listing del tuo store Amazon senza modificarli. Aggiorna in Odoo lo stato e il prezzo dei prodotti collegati, e segnala nel log i prodotti presenti su Amazon ma non ancora importati.">
+                                 help="Legge i listing del tuo store Amazon senza modificarli. Aggiorna in Odoo lo stato e il prezzo dei prodotti collegati, e segnala nel log i prodotti presenti su Amazon ma non ancora importati. Esclude la sync automatica prezzi e quantità: attivarla toglie l'altra spunta. Non parte se è in corso un Full Import o una sync giacenze FBA.">
                             <field name="amazon_cron_reconcile_active"/>
                             <div class="row mt8 align-items-center">
                                 <label for="amazon_sync_reconcile_interval" class="col-auto o_light_label"/>
@@ -169,6 +169,24 @@
                                             type="object"
                                             class="btn btn-secondary btn-sm"
                                             confirm="Avvio la riconciliazione store in background tramite report Amazon (nessun limite di prodotti, richiede qualche minuto). Il risultato sarà visibile nel log. Continuare?"/>
+                                </div>
+                            </div>
+                        </setting>
+                        <setting string="Giacenze FBA (sola lettura da Amazon)"
+                                 help="Legge l'inventario dei magazzini Amazon: aggiorna il magazzino FBA di Odoo, le quantità delle inserzioni FBA di tutti i marketplace del pool europeo e l'FBA usato. Non scrive niente su Amazon. Non parte se è in corso un Full Import, una riconciliazione o un Import FNSKU: riprova al giro successivo.">
+                            <field name="amazon_cron_fba_active"/>
+                            <div class="row mt8 align-items-center">
+                                <label for="amazon_sync_fba_interval" class="col-auto o_light_label"/>
+                                <field name="amazon_sync_fba_interval"
+                                       class="col-auto"
+                                       readonly="not amazon_cron_fba_active"/>
+                                <span class="col-auto text-muted">ore</span>
+                                <div class="col-auto ms-3">
+                                    <button name="action_run_sync_fba_quantities"
+                                            string="Esegui ora"
+                                            type="object"
+                                            class="btn btn-secondary btn-sm"
+                                            confirm="Avvio la sync giacenze FBA in background (legge l'inventario da Amazon, qualche minuto). Il risultato sarà visibile nel log. Continuare?"/>
                                 </div>
                             </div>
                         </setting>

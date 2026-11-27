@@ -153,6 +153,20 @@ class ResConfigSettings(models.TransientModel):
         default=24,
     )
 
+    # --- Giacenze FBA: cron + intervallo (2026-11-27) ---
+    amazon_cron_fba_active = fields.Boolean(
+        string='Abilita sync automatica giacenze FBA',
+        compute='_compute_cron_states',
+        inverse='_set_cron_fba_active',
+        help='Se attivo, legge ogni N ore l\'inventario FBA da Amazon (sola lettura) e aggiorna '
+             'il magazzino FBA, le quantità delle inserzioni FBA e l\'FBA usato.',
+    )
+    amazon_sync_fba_interval = fields.Integer(
+        string='Giacenze FBA ogni (ore)',
+        config_parameter='ke_amazon_sync.fba_interval_hours',
+        default=6,
+    )
+
     # --- Ordini ---
     amazon_orders_days_back = fields.Integer(
         string='Giorni da importare',
@@ -182,10 +196,12 @@ class ResConfigSettings(models.TransientModel):
         cron_check = self._get_cron('cron_check_new_products')
         cron_pq = self._get_cron('cron_sync_prices_quantities')
         cron_rec = self._get_cron('cron_reconcile_store')
+        cron_fba = self._get_cron('cron_sync_fba_quantities')
         for rec in self:
             rec.amazon_cron_check_active = cron_check.active if cron_check else False
             rec.amazon_cron_price_qty_active = cron_pq.active if cron_pq else False
             rec.amazon_cron_reconcile_active = cron_rec.active if cron_rec else False
+            rec.amazon_cron_fba_active = cron_fba.active if cron_fba else False
 
     def _set_cron_check_active(self):
         cron = self._get_cron('cron_check_new_products')
@@ -201,6 +217,53 @@ class ResConfigSettings(models.TransientModel):
         cron = self._get_cron('cron_reconcile_store')
         if cron:
             cron.sudo().active = self.amazon_cron_reconcile_active
+
+    def _set_cron_fba_active(self):
+        cron = self._get_cron('cron_sync_fba_quantities')
+        if cron:
+            cron.sudo().active = self.amazon_cron_fba_active
+
+    # Riconciliazione e sync prezzi/quantità vanno in direzioni opposte sugli
+    # stessi prezzi: la prima li legge da Amazon, la seconda li scrive su Amazon.
+    # Insieme non si sa più chi comanda (2026-11-27): una sola alla volta.
+    @api.onchange('amazon_cron_reconcile_active')
+    def _onchange_reconcile_excludes_price_qty(self):
+        if self.amazon_cron_reconcile_active and self.amazon_cron_price_qty_active:
+            self.amazon_cron_price_qty_active = False
+            return {'warning': {
+                'title': 'Sync prezzi e quantità disattivata',
+                'message': 'La riconciliazione legge prezzi e quantità da Amazon; la sync prezzi e '
+                           'quantità li scrive su Amazon. Insieme si contraddirebbero: ho tolto la '
+                           'spunta alla sync prezzi e quantità.',
+            }}
+
+    @api.onchange('amazon_cron_price_qty_active')
+    def _onchange_price_qty_excludes_reconcile(self):
+        if self.amazon_cron_price_qty_active and self.amazon_cron_reconcile_active:
+            self.amazon_cron_reconcile_active = False
+            return {'warning': {
+                'title': 'Riconciliazione automatica disattivata',
+                'message': 'La sync prezzi e quantità scrive su Amazon prezzi e quantità di Odoo; la '
+                           'riconciliazione li rilegge da Amazon. Insieme si contraddirebbero: ho '
+                           'tolto la spunta alla riconciliazione automatica.',
+            }}
+
+    # Gli intervalli "ogni N ore/minuti" erano salvati ma mai applicati ai
+    # cron (restavano quelli del file XML): ora li scrive set_values.
+    CRON_INTERVALS = (
+        ('cron_check_new_products', 'amazon_sync_check_interval', 'hours'),
+        ('cron_sync_prices_quantities', 'amazon_sync_price_qty_interval', 'minutes'),
+        ('cron_reconcile_store', 'amazon_sync_reconcile_interval', 'hours'),
+        ('cron_sync_fba_quantities', 'amazon_sync_fba_interval', 'hours'),
+    )
+
+    def _apply_cron_intervals(self):
+        for xml_id, field_name, unit in self.CRON_INTERVALS:
+            cron = self._get_cron(xml_id)
+            number = self[field_name]
+            if cron and number and number > 0 and (
+                    cron.interval_number != number or cron.interval_type != unit):
+                cron.sudo().write({'interval_number': number, 'interval_type': unit})
 
     # ------------------------------------------------------------------
     # Magazzini
@@ -265,6 +328,10 @@ class ResConfigSettings(models.TransientModel):
         params = self.env['ir.config_parameter'].sudo()
         if params.get_param('ke_amazon_sync.reconcile_state') == 'running':
             raise UserError('Una riconciliazione è già in corso. Controlla il log sincronizzazioni.')
+        SyncLog = self.env['ke.amazon.sync.log']
+        other = SyncLog._other_running_sync('reconcile_state')
+        if other:
+            raise UserError(SyncLog._busy_message('Riconciliazione non avviata', other))
         log_rec = self.env['ke.amazon.sync.log'].action_start_reconcile(
             name_prefix='Riconciliazione store (manuale)'
         )
@@ -281,6 +348,12 @@ class ResConfigSettings(models.TransientModel):
             'view_mode': 'form',
             'target': 'current',
         }
+
+    def action_run_sync_fba_quantities(self):
+        """Stessa "Sincronizza giacenze FBA" del menu, dalle impostazioni."""
+        self._validate_credentials()
+        return self.env['ke.amazon.sync.log'].action_start_sync_fba_quantities(
+            name_prefix='Sync Giacenze FBA (manuale)')
 
     def action_run_seed_fbm_stock(self):
         """
@@ -322,7 +395,13 @@ class ResConfigSettings(models.TransientModel):
 
     def set_values(self):
         from ..services.sp_api_client import WRITES_ENABLED_PARAM
+        if self.amazon_cron_reconcile_active and self.amazon_cron_price_qty_active:
+            # L'onchange toglie già l'altra spunta; questo vale se si salva in altro modo.
+            raise UserError('Riconciliazione automatica e sync automatica prezzi e quantità non '
+                            'possono essere attive insieme: una legge i prezzi da Amazon, l\'altra '
+                            'li scrive su Amazon. Togli una delle due spunte.')
         super().set_values()
+        self._apply_cron_intervals()
         # Salvato come "scritture abilitate": un parametro assente (DB appena
         # ripristinato) vuol dire modalità sicura attiva.
         self.env['ir.config_parameter'].sudo().set_param(

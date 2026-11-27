@@ -482,6 +482,30 @@ class AmazonSyncLog(models.Model):
         params.set_param('ke_amazon_sync.import_state', 'idle')
         self.write({'state': 'done', 'end_date': fields.Datetime.now()})
 
+    # Sync che scrivono sulle stesse inserzioni e giacenze: una alla volta
+    # (2026-11-26: Full Import con errori "could not serialize access due to
+    # concurrent update" per operazioni in parallelo). L'Import FNSKU incatenato
+    # al Full Import parte mentre import_state è ancora 'running': per questo
+    # il suo avvio non controlla gli altri, ma gli altri controllano lui.
+    EXCLUSIVE_SYNCS = (
+        ('import_state', 'Full Import'),
+        ('reconcile_state', 'Riconciliazione store'),
+        ('fba_sync_state', 'Sync giacenze FBA'),
+        ('fnsku_import_state', 'Import FNSKU'),
+    )
+
+    def _other_running_sync(self, own_state):
+        """Nome della sync esclusiva in corso diversa da own_state, altrimenti None."""
+        params = self.env['ir.config_parameter'].sudo()
+        for key, label in self.EXCLUSIVE_SYNCS:
+            if key != own_state and params.get_param(f'ke_amazon_sync.{key}') == 'running':
+                return label
+        return None
+
+    def _busy_message(self, what, other):
+        return (f'{what}: c\'è già "{other}" in corso. Aspetta che finisca (log sincronizzazioni): '
+                f'due sync sulle stesse inserzioni insieme danno errori di aggiornamento concorrente.')
+
     def action_start_full_import(self):
         from odoo.exceptions import UserError
         from odoo.addons.ke_amazon_sync.services.sp_api_client import SpApiClient
@@ -495,6 +519,9 @@ class AmazonSyncLog(models.Model):
         params = self.env['ir.config_parameter'].sudo()
         if params.get_param('ke_amazon_sync.import_state') == 'running':
             raise UserError('Un import è già in corso. Controlla il log sincronizzazioni.')
+        other = self._other_running_sync('import_state')
+        if other:
+            raise UserError(self._busy_message('Full Import non avviato', other))
 
         marketplaces = self.env['ke.amazon.marketplace'].search([('active', '=', True)])
         if not marketplaces:
@@ -973,6 +1000,10 @@ class AmazonSyncLog(models.Model):
         params = self.env['ir.config_parameter'].sudo()
         if params.get_param('ke_amazon_sync.reconcile_state') == 'running':
             _log.info('Riconciliazione già in corso, salto avvio.')
+            return None
+        other = self._other_running_sync('reconcile_state')
+        if other:
+            _log.info('Riconciliazione non avviata: "%s" in corso.', other)
             return None
 
         marketplaces = self.env['ke.amazon.marketplace'].search([('active', '=', True)])
@@ -1543,6 +1574,10 @@ class AmazonSyncLog(models.Model):
                     'target': 'current',
                 }
 
+        other = self._other_running_sync('fba_sync_state')
+        if other:
+            raise UserError(self._busy_message('Sync giacenze FBA non avviata', other))
+
         marketplaces = self.env['ke.amazon.marketplace'].search([('active', '=', True)])
         if not marketplaces:
             raise UserError(
@@ -1676,6 +1711,11 @@ class AmazonSyncLog(models.Model):
         params = self.env['ir.config_parameter'].sudo()
         if params.get_param('ke_amazon_sync.fba_sync_state') == 'running':
             _log.info('Sync giacenze FBA già in corso, salto avvio automatico.')
+            return
+        other = self._other_running_sync('fba_sync_state')
+        if other:
+            # Riprova al prossimo giro del cron, senza errori.
+            _log.info('Sync giacenze FBA automatica rimandata: "%s" in corso.', other)
             return
         client = SpApiClient(self.env)
         try:

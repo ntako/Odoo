@@ -212,6 +212,13 @@ Ogni riga ha un toggle per abilitare/disabilitare la schedulazione, il campo int
 | Controllo nuovi prodotti | Ogni 24 ore — **disabilitato** |
 | Sync prezzi/quantità | Ogni 60 minuti — **disabilitato** |
 | Riconciliazione store | Ogni 24 ore — **disabilitato** |
+| Giacenze FBA | Ogni 6 ore — **disabilitato** (spunta dalla 19.0.1.8; prima solo da Azioni pianificate) |
+
+L'intervallo scritto accanto alla spunta viene applicato all'azione pianificata al salvataggio (dalla 19.0.1.8; prima veniva salvato ma il cron restava all'intervallo del file XML).
+
+**Spunte che si escludono (19.0.1.8).** Riconciliazione store e Sync prezzi/quantità non possono essere attive insieme: la prima legge prezzi e quantità da Amazon, la seconda li scrive su Amazon. Mettere una spunta toglie l'altra (con un avviso), e salvarle tutte e due attive dà errore. Giacenze FBA si affianca a entrambe: legge un dato che nessuna delle due tocca.
+
+**Una sync alla volta (19.0.1.8).** Full Import (con l'Import FNSKU incatenato), Riconciliazione store, Giacenze FBA e Import FNSKU non partono mentre ne gira un'altra (`EXCLUSIVE_SYNCS` in `amazon_sync_log.py`): l'avvio a mano dà un messaggio con il nome di quella in corso, il cron salta il giro senza errori e riprova al successivo. Motivo: errori "could not serialize access due to concurrent update" del 26/11 con due sync in parallelo.
 
 > **Nota:** i pulsanti *Esegui ora* avviano l'operazione in background e reindirizzano al log. Salva le impostazioni prima di usarli se hai modificato le credenziali.
 

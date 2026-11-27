@@ -35,3 +35,4 @@ from . import test_archive_policy
 from . import test_family_merge_import
 from . import test_clean_codes
 from . import test_fba_qty_display
+from . import test_sync_exclusive
