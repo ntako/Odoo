@@ -14,7 +14,7 @@ class TestFamilyNames(TransactionCase):
         Key = self.env['ke.product.spec.key']
         self.keys = {c: Key._ensure(c, SPEC_KEYS[c][1], SPEC_KEYS[c][0])
                      for c in ('diameter', 'length', 'breaking_strength', 'color')}
-        brand = self.env['ke.product.brand'].create({'name': 'Berkley'})
+        brand = self.env['ke.product.brand'].find_or_create('Berkley')   # in una copia della produzione c'è già
         attr = self.env['product.attribute'].create({
             'name': 'ZZF Colore Amazon', 'value_ids': [(0, 0, {'name': n}) for n in (
                 '0.25mm | 11Lb | 4,8Kg | 500m – Verde muschio', '0.30mm | 15Lb | 6,8Kg | 400m – Verde muschio',

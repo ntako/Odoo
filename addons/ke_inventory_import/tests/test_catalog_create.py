@@ -115,26 +115,26 @@ class TestCatalogCreate(TransactionCase):
         self.assertIn('Righe non create né riattivate ("Non creare né riattivare se"): 2', job.error_log)
 
     def test_tubertini_like_suffix_and_family_from_name(self):
-        old = self.Tmpl.create({'name': 'ZZK Marginal 1,50', 'default_code': 'TUB-01007'})
+        old = self.Tmpl.create({'name': 'ZZK Marginal 1,50', 'default_code': 'TUB-ZZ007'})
         mapping = [('Codice', 'default_code'), ('Descrizione', 'name'), ('Barcode EAN13', 'barcode'),
                    ('Prezzo Listino', 'standard_price')]
         rows = [
-            {'Codice': '01007XX', 'Descrizione': 'ZZK Marginal Carp X 1,50 Mt.', 'Barcode EAN13': '', 'Prezzo Listino': '12.1'},
-            {'Codice': '01008XX', 'Descrizione': 'ZZK Marginal Carp X 1,80 Mt.', 'Barcode EAN13': '8000000000052',
+            {'Codice': 'ZZ007XX', 'Descrizione': 'ZZK Marginal Carp X 1,50 Mt.', 'Barcode EAN13': '', 'Prezzo Listino': '12.1'},
+            {'Codice': 'ZZ008XX', 'Descrizione': 'ZZK Marginal Carp X 1,80 Mt.', 'Barcode EAN13': '8000000000052',
              'Prezzo Listino': '14.21'},
-            {'Codice': '01009XX', 'Descrizione': 'ZZK Marginal Carp X 2,10 Mt.', 'Barcode EAN13': '8000000000069',
+            {'Codice': 'ZZ009XX', 'Descrizione': 'ZZK Marginal Carp X 2,10 Mt.', 'Barcode EAN13': '8000000000069',
              'Prezzo Listino': '15.98'},
         ]
         job = self._run(rows, mapping, code_prefix='TUB-', code_suffix='XX', brand_name='Tubertini',
                         family_from_name=True)
-        self.assertNotIn('TUB-01007', job.error_log.split('che non sono nel file')[-1],
-                         'resoconto: "01007XX" è nel file (senza suffisso)')
-        v8, v9 = self._by_code('TUB-01008'), self._by_code('TUB-01009')
-        self.assertEqual(old.product_variant_id.standard_price, 12.1, '"01007XX" = TUB-01007')
+        self.assertNotIn('TUB-ZZ007', job.error_log.split('che non sono nel file')[-1],
+                         'resoconto: "ZZ007XX" è nel file (senza suffisso)')
+        v8, v9 = self._by_code('TUB-ZZ008'), self._by_code('TUB-ZZ009')
+        self.assertEqual(old.product_variant_id.standard_price, 12.1, '"ZZ007XX" = TUB-ZZ007')
         self.assertEqual(v8.product_tmpl_id, v9.product_tmpl_id, 'stessa famiglia dal nome')
         self.assertEqual(v8.product_tmpl_id.ke_supplier_name, 'ZZK Marginal Carp X')
         self.assertEqual(sorted(v.product_template_attribute_value_ids.name for v in (v8 | v9)), ['1,80 Mt.', '2,10 Mt.'])
-        self.assertEqual(v8.ke_supplier_code, '01008XX')
+        self.assertEqual(v8.ke_supplier_code, 'ZZ008XX')
 
     def test_c4_like_header_rows_and_brand_first_word(self):
         self.env['ke.product.brand'].create({'name': 'ZZKC4'})

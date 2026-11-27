@@ -29,15 +29,15 @@ class TestSupplierCatalog(TransactionCase):
         Preset.search([('name', '=', 'Pure Fishing EMEA (arricchimento)')]).unlink()
         Preset._ke_create_purefishing_enrich_preset()   # con le lingue attivate qui sopra
         self.preset = Preset.search([('name', '=', 'Pure Fishing EMEA (arricchimento)')])
-        self.reel = self.env['product.template'].create({'name': 'ZZF Mulinello', 'default_code': 'PFS-1636736+'})
-        self.berkley = self.env['ke.product.brand'].create({'name': 'Berkley'})
+        self.reel = self.env['product.template'].create({'name': 'ZZF Mulinello', 'default_code': 'PFS-9636736+'})
+        self.berkley = self.env['ke.product.brand'].find_or_create('Berkley')   # in una copia della produzione c'è già
         self.line = self.env['product.template'].create({'name': 'ZZF Treccia malata', 'barcode': '036282999998',
                                                         'ke_brand_id': self.berkley.id})
         self.rows = [
-            {'SAP': '1636736', 'SAP Description': 'BEAST 200', 'Category': 'Reels',
+            {'SAP': '9636736', 'SAP Description': 'BEAST 200', 'Category': 'Reels',
              'SubCategory': 'Spinning Reels', 'Water Type': 'Freshwater', 'Color': 'Grey/Red',
              'Gear Ratio': '7.3:1', 'Bearing Count': '8', 'Max Drag': '25lb|11.3kg',
-             'Reel Handle Position': 'Interchangeable', 'EAN/UPC': '036282038110',
+             'Reel Handle Position': 'Interchangeable', 'EAN/UPC': '020282038110',
              'Each Dimension - Length': ' 14.3 ', 'Each Dimension - Width': ' 16.4 ',
              'Each Dimension - Height': ' 9.3 ', 'Each Dimension - Unit of Dimension': 'CM',
              'Each Dimension - Gross Weight': ' 0.38 ', 'Each Dimension - Unit of Weight': 'KG',
@@ -84,7 +84,7 @@ class TestSupplierCatalog(TransactionCase):
     def test_texts_specs_dims_and_matching(self):
         self._run()
         reel = self.reel.with_context(lang='it_IT')
-        self.assertEqual(reel.ke_supplier_ref, '1636736')
+        self.assertEqual(reel.ke_supplier_ref, '9636736')
         self.assertEqual(reel.ke_supplier_category, 'Reels / Spinning Reels')
         self.assertEqual(reel.ke_supplier_copy, 'Nessun compromesso.')
         self.assertEqual(reel.ke_supplier_bullets, '8 cuscinetti\nRapporto 7,3:1')
