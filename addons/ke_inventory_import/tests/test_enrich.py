@@ -338,3 +338,27 @@ class TestEnrichVendorPricelist(TransactionCase):
         self.assertIn('righe da creare 1, da aggiornare 1', log)
         self.assertFalse(self._sellers(self.new))
         self.assertEqual(self.base.price, 7.0)
+
+    def test_symbol_codes_are_skipped(self):
+        """Fotolistino C4 (2026-11-27): "-" al posto del codice non abbina un articolo "ZZV--"."""
+        dash = self.env['product.template'].create({'name': 'ZZV trattino', 'default_code': 'ZZV--'}).product_variant_id
+        log = self._run('Codice;Netto\n-;324\n-;290\n1;10\n')
+        self.assertFalse(self._sellers(dash))
+        self.assertEqual(dash.standard_price, 0.0)
+        self.assertIn('abbinate a prodotti Odoo: 1', log)
+        self.assertIn('Righe con un codice senza lettere né cifre (es. "-"), saltate: 2', log)
+
+    def test_repeated_code_counted_once_and_conflicts_reported(self):
+        text = 'Codice;Netto\n1;131,25\n2;8\n1;118\n'
+        check = self._run(text, dry_run=True)
+        self.assertIn('righe da creare 1, da aggiornare 1', check)
+        self.assertIn('Costi da scrivere (varianti): 2', check)
+        self.assertIn('Stesso articolo su più righe con prezzi diversi: 1, vale l\'ultima riga (es. ZZV-1 131.25 e 118)',
+                      check)
+        log = self._run(text)
+        self.assertIn('righe create 1, aggiornate 1', log)
+        self.assertEqual((self._sellers(self.new).price, self.new.standard_price), (118.0, 118.0))
+        again = self._run(text, dry_run=True)
+        self.assertIn('Costi da scrivere (varianti): 0', again, 'già importato: la riga a 131,25 non conta')
+        self.assertIn('righe da creare 0, da aggiornare 0', again)
+        self.assertIn('Stesso articolo su più righe con prezzi diversi: 1', again, 'l\'avviso resta')

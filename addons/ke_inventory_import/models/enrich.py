@@ -57,6 +57,11 @@ def _supplier_index(env, tag):
     return out
 
 
+def _real_code(text):
+    """Un codice ha almeno una lettera o una cifra: "-", "/", "*" nel file vogliono dire "nessun codice"."""
+    return bool(re.search(r'[0-9A-Za-z]', text or ''))
+
+
 def _seller_index(env, vendor):
     """
     Riga di listino base del fornitore per variante (e per prodotto, se la riga non ha variante): la più bassa
@@ -115,7 +120,15 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
     tag = options.get('supplier_tag') or prefix_raw
 
     def file_code(row):
-        return next((v for v in (_value(row, l).strip() for l in code_lines) if v), '')
+        return next((v for v in (_value(row, l).strip() for l in code_lines) if _real_code(v)), '')
+
+    def junk_code(row):
+        """
+        Codice scritto ma senza lettere né cifre ("-" nel fotolistino C4 per 284 pinne, 2026-11-27): la riga non
+        ha codice, ma non è nemmeno un'intestazione. Prima "-" diventava un codice: un articolo "C4C--" su cui
+        finivano i prezzi di tutte quelle righe.
+        """
+        return not file_code(row) and any(_value(row, l).strip() for l in code_lines)
 
     def match_key(raw):
         key = code_key(raw)
@@ -146,8 +159,8 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
 
     created, touched = None, env['product.template']
     if options.get('create_missing'):
-        created, touched = _create_missing(env, rows, options, match, match_key, row_ean, lines_by, by_ean,
-                                           dry_run, tag)
+        created, touched = _create_missing(env, [r for r in rows if not junk_code(r)], options, match, match_key,
+                                           row_ean, lines_by, by_ean, dry_run, tag)
         if not dry_run:
             by_code, by_ean = _variant_index(env, options.get('code_prefix'))
             by_supplier = _supplier_index(env, tag)
@@ -161,7 +174,7 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
     # della sua riga di listino (product.supplierinfo), sempre aggiornato: il file è il suo listino.
     vendor = env['res.partner'].browse(options['vendor_id']) if options.get('vendor_id') and cost_lines else None
     sellers = _seller_index(env, vendor) if vendor else {}
-    sellers_created = sellers_updated = 0
+    sellers_created, sellers_updated = set(), set()
     media_lines = lines_by('_media_url')
     Brand = env['ke.product.brand']
     brands = {}
@@ -188,18 +201,40 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
     dims = {t: (lines_by(t) or [None])[0] for t in ('weight', '_volume_l', '_volume_w', '_volume_h',
                                                    '_weight_unit', '_dim_unit')}
 
-    matched = unmatched = costs_written = prices_written = media_written = 0
-    costs_kept = prices_kept = 0   # diversi dal file, lasciati com'erano (senza la spunta "sovrascrivi")
+    matched = unmatched = media_written = junk_rows = 0
+    # Varianti, non righe: un codice ripetuto nel file conta una volta (vale l'ultima riga).
+    costs_written, prices_written = set(), set()
+    costs_kept, prices_kept = set(), set()   # diversi dal file, lasciati com'erano (senza la spunta "sovrascrivi")
+    cost_seen, cost_conflicts = {}, {}   # variante → costo della riga precedente; prezzi diversi per la stessa
     # Immagini incollate nel foglio (2026-11-24): quella della riga del modello vale per le righe sotto.
     sheet_images, current_image, imaged, images_written = options.get('sheet_images') or {}, None, set(), 0
     seen, texts_written, spec_writes, dims_written, spec_found = set(), {}, 0, 0, {}
     names = {}   # template → nomi commerciali delle sue righe (famiglie: la parte comune)
     families = {}   # variante → [codice famiglia, nome, abbinata per codice, ambigua]
+    # Ultima riga del file con un costo / un prezzo di vendita per ogni variante: è quella che vale.
+    last_cost_row, last_price_row = {}, {}
+    if cost_lines or price_lines:
+        for n, row in enumerate(rows, 1):
+            if junk_code(row):
+                continue
+            raw, ids, _by_code = match(row)
+            if not raw or not ids:      # intestazione o riga non in Odoo: non scrive prezzi
+                continue
+            row_cost = next((c for c in (_price(_value(row, l)) for l in cost_lines) if c is not None), None)
+            row_price = next((c for c in (_price(_value(row, l)) for l in price_lines) if c is not None), None)
+            for vid in ids:
+                if row_cost:
+                    last_cost_row[vid] = n
+                if row_price:
+                    last_price_row[vid] = n
     for n, row in enumerate(rows, 1):
         if cancel_event and cancel_event.is_set():
             job.write({'state': 'cancelled', 'completed_at': fields.Datetime.now()})
             cr.commit()
             return
+        if junk_code(row):
+            junk_rows += 1
+            continue
         raw, ids, by_code_match = match(row)
         code = match_key(raw)
         family = row_families.of(row, raw)
@@ -243,20 +278,26 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
             # Costo del listino (2026-11-24): senza "Sovrascrivi il costo" solo dove manca o era già del
             # listino, mai sopra il costo del magazzino o scritto a mano (product_cost.py); con la spunta
             # sempre (aggiornamento dei costi in blocco, 2026-11-27). Prezzo 0 nel file = nessun prezzo.
+            # Solo l'ultima riga del file con un prezzo per questa variante (vale quella): un codice ripetuto con
+            # prezzi diversi non conta come modifica se alla fine il prezzo resta uguale (2026-11-27).
+            final_cost = cost if cost and last_cost_row.get(variant.id) == n else None
+            final_price = price if price and last_price_row.get(variant.id) == n else None
             write_cost = False
-            if cost and abs((variant.standard_price or 0.0) - cost) > 0.00001:
+            if final_cost and abs((variant.standard_price or 0.0) - final_cost) > 0.00001:
                 write_cost = overwrite_cost or variant.ke_supplier_may_write_cost()
-                costs_written += write_cost
-                costs_kept += not write_cost
+                (costs_written if write_cost else costs_kept).add(variant.id)
+            if cost:
+                if variant.id in cost_seen and abs(cost_seen[variant.id] - cost) > 0.00001:
+                    cost_conflicts[variant.id] = (variant.default_code or variant.display_name, cost_seen[variant.id], cost)
+                cost_seen[variant.id] = cost
             # Prezzo di vendita (2026-11-27): senza "Sovrascrivi il prezzo di vendita" solo dove è 0; con la
             # spunta sempre. Variante di una famiglia: il suo prezzo (ke_list_price), non quello della famiglia.
             write_price = False
-            if price and abs((variant.lst_price or 0.0) - price) > 0.00001:
+            if final_price and abs((variant.lst_price or 0.0) - final_price) > 0.00001:
                 write_price = overwrite_price or not variant.lst_price
-                prices_written += write_price
-                prices_kept += not write_price
+                (prices_written if write_price else prices_kept).add(variant.id)
             seller_vals = None
-            if vendor and cost:
+            if vendor and final_cost:
                 single = len(tmpl.product_variant_ids) == 1
                 seller = sellers.get(variant.id) or (single and sellers.get(('tmpl', tmpl.id)))
                 # Codice del fornitore solo se il file ha i suoi codici (prefisso impostato), non i codici Odoo.
@@ -265,34 +306,35 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
                     pass
                 elif seller:
                     seller_vals = {}
-                    if abs((seller.price or 0.0) - cost) > 0.00001:
-                        seller_vals['price'] = cost
+                    if abs((seller.price or 0.0) - final_cost) > 0.00001:
+                        seller_vals['price'] = final_cost
                     if supplier_code and seller.product_code != supplier_code:
                         seller_vals['product_code'] = supplier_code
-                    sellers_updated += bool(seller_vals)
+                    if seller_vals:
+                        sellers_updated.add(variant.id)
                 else:
-                    sellers_created += 1
+                    sellers_created.add(variant.id)
                     sellers[variant.id] = True   # stessa variante su due righe del file: una sola riga di listino
             if dry_run:
                 continue
-            if vendor and cost and seller is not True:
+            if vendor and final_cost and seller is not True:
                 if seller:
                     if seller_vals:
                         seller.write(seller_vals)
                 else:
                     sellers[variant.id] = env['product.supplierinfo'].create({
                         'partner_id': vendor.id, 'product_tmpl_id': tmpl.id, 'product_id': variant.id,
-                        'price': cost, 'min_qty': 0.0, 'product_code': supplier_code or False})
+                        'price': final_cost, 'min_qty': 0.0, 'product_code': supplier_code or False})
             variant_vals = {}
             if raw and tag and (variant.ke_supplier_code != raw or variant.ke_supplier_tag != tag):
                 variant_vals.update(ke_supplier_code=raw, ke_supplier_tag=tag)
             if write_cost:
-                variant_vals['standard_price'] = cost
+                variant_vals['standard_price'] = final_cost
             if write_price:
                 if len(tmpl.product_variant_ids) > 1:
-                    variant_vals['ke_list_price'] = price
+                    variant_vals['ke_list_price'] = final_price
                 else:
-                    tmpl.list_price = price
+                    tmpl.list_price = final_price
                     if variant.ke_list_price:   # resto di una famiglia: varrebbe al posto del prezzo
                         variant_vals['ke_list_price'] = 0.0
             if variant_vals:
@@ -366,16 +408,16 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
         summary += _created_summary(created, dry_run)
     verb = 'da scrivere' if dry_run else 'scritti o cambiati'
     if cost_lines:
-        summary.append(f'Costi {verb} (varianti): {costs_written}'
-                       + (f'; {costs_kept} diversi dal file lasciati com\'erano (costo del magazzino o scritto a '
-                          f'mano: spunta "Sovrascrivi il costo" per cambiarli)' if costs_kept else ''))
+        summary.append(f'Costi {verb} (varianti): {len(costs_written)}'
+                       + (f'; {len(costs_kept - costs_written)} diversi dal file lasciati com\'erano (costo del magazzino o scritto a '
+                          f'mano: spunta "Sovrascrivi il costo" per cambiarli)' if costs_kept - costs_written else ''))
     if vendor:
-        summary.append(f'Listino fornitore {vendor.name}: righe {"da creare" if dry_run else "create"} {sellers_created}, '
-                       f'{"da aggiornare" if dry_run else "aggiornate"} {sellers_updated} (prezzo o codice del fornitore)')
+        summary.append(f'Listino fornitore {vendor.name}: righe {"da creare" if dry_run else "create"} {len(sellers_created)}, '
+                       f'{"da aggiornare" if dry_run else "aggiornate"} {len(sellers_updated - sellers_created)} (prezzo o codice del fornitore)')
     if price_lines:
-        summary.append(f'Prezzi di vendita {verb} (varianti): {prices_written}'
-                       + (f'; {prices_kept} diversi dal file lasciati com\'erano (spunta "Sovrascrivi il prezzo '
-                          f'di vendita" per cambiarli)' if prices_kept else ''))
+        summary.append(f'Prezzi di vendita {verb} (varianti): {len(prices_written)}'
+                       + (f'; {len(prices_kept - prices_written)} diversi dal file lasciati com\'erano (spunta "Sovrascrivi il prezzo '
+                          f'di vendita" per cambiarli)' if prices_kept - prices_written else ''))
     if not dry_run:
         summary += [
             f'Immagini (indirizzi) aggiornate: {media_written}',
@@ -398,6 +440,11 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
     if spec_found:
         summary.append('Specifiche trovate nelle righe abbinate: ' + ', '.join(
             f'{labels[c]} {n}' for c, n in sorted(spec_found.items(), key=lambda kv: -kv[1])))
+    if cost_conflicts:
+        summary.append(f'Stesso articolo su più righe con prezzi diversi: {len(cost_conflicts)}, vale l\'ultima riga (es. '
+                       + '; '.join(f'{c} {a:g} e {b:g}' for c, a, b in list(cost_conflicts.values())[:10]) + ')')
+    if junk_rows:
+        summary.append(f'Righe con un codice senza lettere né cifre (es. "-"), saltate: {junk_rows}')
     if prefix:
         summary.append(f'Codici {prefix}… in Odoo che non sono nel file: {len(missing)}'
                        + (f' (es. {", ".join(prefix + c for c in missing[:10])})' if missing else ''))
