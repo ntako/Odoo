@@ -57,6 +57,20 @@ def _supplier_index(env, tag):
     return out
 
 
+def _seller_index(env, vendor):
+    """
+    Riga di listino base del fornitore per variante (e per prodotto, se la riga non ha variante): la più bassa
+    per quantità minima, senza date di validità. Le righe con date (promozioni scritte a mano) non si toccano.
+    """
+    out = {}
+    for seller in env['product.supplierinfo'].search([('partner_id', '=', vendor.id)], order='min_qty, id'):
+        if seller.date_start or seller.date_end:
+            continue
+        key = seller.product_id.id if seller.product_id else ('tmpl', seller.product_tmpl_id.id)
+        out.setdefault(key, seller)
+    return out
+
+
 def _price(text):
     """Prezzo da testo ("10,50", "1.234,50", "10.200000000000001", "€ 9,9"); None se non è un numero."""
     text = re.sub(r'[^\d,.-]', '', str(text or ''))
@@ -143,6 +157,11 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
     price_lines = lines_by('list_price')
     overwrite_cost = bool(options.get('overwrite_cost'))
     overwrite_price = bool(options.get('overwrite_list_price'))
+    # Listino del fornitore (2026-11-27): con il fornitore scelto il "Prezzo costo" del file è anche il prezzo
+    # della sua riga di listino (product.supplierinfo), sempre aggiornato: il file è il suo listino.
+    vendor = env['res.partner'].browse(options['vendor_id']) if options.get('vendor_id') and cost_lines else None
+    sellers = _seller_index(env, vendor) if vendor else {}
+    sellers_created = sellers_updated = 0
     media_lines = lines_by('_media_url')
     Brand = env['ke.product.brand']
     brands = {}
@@ -236,8 +255,34 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
                 write_price = overwrite_price or not variant.lst_price
                 prices_written += write_price
                 prices_kept += not write_price
+            seller_vals = None
+            if vendor and cost:
+                single = len(tmpl.product_variant_ids) == 1
+                seller = sellers.get(variant.id) or (single and sellers.get(('tmpl', tmpl.id)))
+                # Codice del fornitore solo se il file ha i suoi codici (prefisso impostato), non i codici Odoo.
+                supplier_code = raw if raw and prefix_raw else None
+                if seller is True:          # già creata (o da creare) da una riga precedente del file
+                    pass
+                elif seller:
+                    seller_vals = {}
+                    if abs((seller.price or 0.0) - cost) > 0.00001:
+                        seller_vals['price'] = cost
+                    if supplier_code and seller.product_code != supplier_code:
+                        seller_vals['product_code'] = supplier_code
+                    sellers_updated += bool(seller_vals)
+                else:
+                    sellers_created += 1
+                    sellers[variant.id] = True   # stessa variante su due righe del file: una sola riga di listino
             if dry_run:
                 continue
+            if vendor and cost and seller is not True:
+                if seller:
+                    if seller_vals:
+                        seller.write(seller_vals)
+                else:
+                    sellers[variant.id] = env['product.supplierinfo'].create({
+                        'partner_id': vendor.id, 'product_tmpl_id': tmpl.id, 'product_id': variant.id,
+                        'price': cost, 'min_qty': 0.0, 'product_code': supplier_code or False})
             variant_vals = {}
             if raw and tag and (variant.ke_supplier_code != raw or variant.ke_supplier_tag != tag):
                 variant_vals.update(ke_supplier_code=raw, ke_supplier_tag=tag)
@@ -324,6 +369,9 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
         summary.append(f'Costi {verb} (varianti): {costs_written}'
                        + (f'; {costs_kept} diversi dal file lasciati com\'erano (costo del magazzino o scritto a '
                           f'mano: spunta "Sovrascrivi il costo" per cambiarli)' if costs_kept else ''))
+    if vendor:
+        summary.append(f'Listino fornitore {vendor.name}: righe {"da creare" if dry_run else "create"} {sellers_created}, '
+                       f'{"da aggiornare" if dry_run else "aggiornate"} {sellers_updated} (prezzo o codice del fornitore)')
     if price_lines:
         summary.append(f'Prezzi di vendita {verb} (varianti): {prices_written}'
                        + (f'; {prices_kept} diversi dal file lasciati com\'erano (spunta "Sovrascrivi il prezzo '

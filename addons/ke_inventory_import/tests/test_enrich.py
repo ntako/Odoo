@@ -275,3 +275,66 @@ class TestEnrichPrices(TransactionCase):
         log = self._run(overwrite_price=True, dry_run=True)
         self.assertEqual((self.priced.list_price, self.unpriced.list_price, self.small.lst_price), (50.0, 0.0, 20.0))
         self.assertIn('Prezzi di vendita da scrivere (varianti): 3', log)
+
+
+@tagged('post_install', '-at_install')
+class TestEnrichVendorPricelist(TransactionCase):
+    """Listino del fornitore dall'arricchimento: riga di listino e costo dalla stessa colonna (2026-11-27)."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = patch.object(self.env.cr, 'commit', lambda: None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.vendor = self.env['res.partner'].create({'name': 'ZZV Fornitore', 'is_company': True,
+                                                      'supplier_rank': 1})
+        Tmpl = self.env['product.template']
+        self.new = Tmpl.create({'name': 'ZZV Nuovo', 'default_code': 'ZZV-1'}).product_variant_id
+        self.listed = Tmpl.create({'name': 'ZZV A listino', 'default_code': 'ZZV-2'}).product_variant_id
+        self.manual = Tmpl.create({'name': 'ZZV Costo a mano', 'default_code': 'ZZV-3'}).product_variant_id
+        self.manual.standard_price = 4.0    # dal magazzino o a mano: fonte "manuale"
+        Seller = self.env['product.supplierinfo']
+        self.base = Seller.create({'partner_id': self.vendor.id, 'product_tmpl_id': self.listed.product_tmpl_id.id,
+                                   'product_id': self.listed.id, 'price': 7.0, 'product_code': 'VECCHIO'})
+        self.promo = Seller.create({'partner_id': self.vendor.id, 'product_tmpl_id': self.listed.product_tmpl_id.id,
+                                    'product_id': self.listed.id, 'price': 5.0, 'date_start': '2026-12-01',
+                                    'date_end': '2026-12-31'})
+
+    def _run(self, text, prefix='ZZV-', dry_run=False, overwrite_cost=False):
+        job = self.env['inventory.import.job'].create({'enrich_only': True, 'delimiter': ';', 'dry_run': dry_run})
+        do_enrich(job, self.env, text, dict(
+            delimiter=';', enrich_only=True, dry_run=dry_run, match_ean=False, spec_text_lang='en_GB',
+            weight_unit='kg', volume_unit='cm', code_prefix=prefix, vendor_id=self.vendor.id,
+            overwrite_cost=overwrite_cost,
+            enrich_mapping=[{'column': c, 'target': t, 'default': '', 'spec': '', 'lang': ''}
+                            for c, t in (('Codice', 'default_code'), ('Netto', 'standard_price'))]), self.env.cr)
+        return job.error_log
+
+    def _sellers(self, variant):
+        return self.env['product.supplierinfo'].search([('partner_id', '=', self.vendor.id),
+                                                        ('product_id', '=', variant.id)], order='id')
+
+    def test_creates_updates_and_keeps_promotions(self):
+        log = self._run('Codice;Netto\n1;10,50\n1;10,50\n2;8\n3;6\n')
+        new = self._sellers(self.new)
+        self.assertEqual(len(new), 1, 'stessa variante due volte nel file: una riga')
+        self.assertEqual((new.price, new.product_code, new.product_tmpl_id), (10.5, '1', self.new.product_tmpl_id))
+        self.assertEqual((self.base.price, self.base.product_code), (8.0, '2'), 'riga base aggiornata')
+        self.assertEqual(self.promo.price, 5.0, 'promozione con date: non toccata')
+        self.assertEqual(self.new.standard_price, 10.5, 'costo mancante: dal listino')
+        self.assertEqual(self.manual.standard_price, 4.0, 'costo manuale: resta')
+        self.assertEqual(self._sellers(self.manual).price, 6.0, 'il listino si aggiorna comunque')
+        self.assertIn('Listino fornitore ZZV Fornitore: righe create 2, aggiornate 1', log)
+        again = self._run('Codice;Netto\n1;10,50\n')
+        self.assertIn('righe create 0, aggiornate 0', again)
+        self.assertEqual(len(self._sellers(self.new)), 1)
+
+    def test_odoo_codes_in_file_do_not_become_supplier_codes(self):
+        self._run('Codice;Netto\nZZV-2;9\n', prefix='')
+        self.assertEqual((self.base.price, self.base.product_code), (9.0, 'VECCHIO'))
+
+    def test_dry_run_counts_without_writing(self):
+        log = self._run('Codice;Netto\n1;10,50\n2;8\n', dry_run=True)
+        self.assertIn('righe da creare 1, da aggiornare 1', log)
+        self.assertFalse(self._sellers(self.new))
+        self.assertEqual(self.base.price, 7.0)

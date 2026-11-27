@@ -1546,6 +1546,11 @@ class InventoryImportJob(models.Model):
         help='Con la colonna "Prezzo costo" mappata: il costo del file sostituisce quello in Odoo anche se è del '
              'magazzino o scritto a mano. Senza spunta lo scrive solo dove manca o era già del listino. Un costo '
              'vuoto o 0 nel file non cambia niente.')
+    vendor_id = fields.Many2one(
+        'res.partner', 'Fornitore del listino', domain=[('supplier_rank', '>', 0)],
+        help='Con la colonna "Prezzo costo" mappata: il prezzo del file diventa anche il prezzo della riga di listino '
+             'di questo fornitore (scheda Acquisto), creata se manca e sempre aggiornata; con il prefisso impostato '
+             'anche il codice del fornitore. Il costo segue le sue regole ("Sovrascrivi il costo").')
     create_skip_values = fields.Text(
         'Non creare né riattivare se',
         help='Uno per riga: se una cella della riga è uguale (es. "Dropped" nella colonna "Drop vs New" di Pure '
@@ -1625,6 +1630,7 @@ class InventoryImportJob(models.Model):
                 'brand_name': self.brand_name, 'family_from_name': self.family_from_name,
                 'create_skip_values': self.create_skip_values, 'sheet_images': self.sheet_images,
                 'overwrite_list_price': self.overwrite_list_price, 'overwrite_cost': self.overwrite_cost,
+                'vendor_id': self.vendor_id.id,
                 'stock_mode': self.stock_mode, 'qty_skip_values': self.qty_skip_values,
                 'sublocations': self.sublocations, 'stock_location_id': self.location_id.id}
 
@@ -1656,6 +1662,7 @@ class InventoryImportJob(models.Model):
         self.sheet_images = preset.sheet_images
         self.overwrite_list_price = preset.overwrite_list_price
         self.overwrite_cost = preset.overwrite_cost
+        self.vendor_id = preset.vendor_id
         self.stock_mode = preset.stock_mode
         self.qty_skip_values = preset.qty_skip_values
         self.sublocations = preset.sublocations
@@ -1846,6 +1853,7 @@ class InventoryImportJob(models.Model):
             create_skip_values=self.create_skip_values or '',
             overwrite_list_price=self.overwrite_list_price,
             overwrite_cost=self.overwrite_cost,
+            vendor_id=self.vendor_id.id,
             sheet_images=self._sheet_images(),
             supplier_tag=(self.code_prefix or '').strip() or (self.preset_id.name or ''),
             enrich_mapping=[{
