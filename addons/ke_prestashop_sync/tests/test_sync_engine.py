@@ -1053,3 +1053,137 @@ class TestPsCategoryTree(TransactionCase):
         self.assertIn(self.other, Categ.search([('ps_in_site', '=', False)]))
         self.assertEqual(self.fishing.ps_published_count, 1)
         self.assertEqual(self.empty.ps_published_count, 0)
+
+
+class FakeFeatureClient(FakePsClient):
+    """Caratteristiche PS in memoria (2026-11-27)."""
+
+    _lang_id = 1
+    _feature_text = staticmethod(PsApiClient._feature_text)
+
+    def __init__(self):
+        super().__init__()
+        self.features = {'peso': 7}                 # già sul negozio
+        self.feature_values = {7: {'86 g': 70}}     # valore già sul negozio
+        self.created_features = []
+        self.created_values = []
+        self.product_features = {}
+
+    def get_languages(self):
+        return [{'id': 1, 'iso_code': 'it', 'language_code': 'it-it', 'active': True},
+                {'id': 3, 'iso_code': 'fr', 'language_code': 'fr-fr', 'active': True}]
+
+    def get_features(self):
+        return dict(self.features)
+
+    def create_feature(self, names):
+        self._next_id += 1
+        self.created_features.append(names)
+        return self._next_id
+
+    def get_feature_values(self, feature_id):
+        return dict(self.feature_values.get(feature_id, {}))
+
+    def create_feature_value(self, feature_id, values):
+        self._next_id += 1
+        self.created_values.append((feature_id, values))
+        return self._next_id
+
+    def set_product_features(self, ps_id, pairs):
+        wanted = sorted(set(pairs))
+        if self.product_features.get(ps_id) == wanted:
+            return False
+        self.product_features[ps_id] = wanted
+        return True
+
+
+@tagged('post_install', '-at_install')
+class TestPsFeatures(TransactionCase):
+    """Specifiche tecniche → caratteristiche PS (2026-11-27)."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = patch.object(self.env.cr, 'commit', lambda: None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        for code in ('it_IT', 'fr_FR'):
+            self.env['res.lang']._activate_lang(code)
+        self.client = FakeFeatureClient()
+        self.engine = SyncEngine(self.env, self.client)
+        lang_patch = patch.object(SyncEngine, '_ps_lang', return_value='it_IT')
+        lang_patch.start()
+        self.addCleanup(lang_patch.stop)
+        Key = self.env['ke.product.spec.key']
+        self.k_len = Key._ensure('zzt_len', {'it_IT': 'ZZT Lunghezza', 'fr_FR': 'ZZT Longueur'}, sequence=1)
+        self.k_weight = Key._ensure('zzt_weight', {'it_IT': 'Peso'}, sequence=2)
+        self.k_hidden = Key._ensure('zzt_hidden', {'it_IT': 'ZZT Codice interno'}, sequence=3)
+        self.k_hidden.website_visible = False
+        attr = self.env['product.attribute'].create({'name': 'ZZT Lung PS', 'create_variant': 'always'})
+        vals = self.env['product.attribute.value'].create(
+            [{'name': n, 'attribute_id': attr.id} for n in ('1,80', '2,10', '2,40')])
+        self.tmpl = self.env['product.template'].create({
+            'name': 'ZZT Canna PS', 'type': 'consu',
+            'attribute_line_ids': [(0, 0, {'attribute_id': attr.id, 'value_ids': [(6, 0, vals.ids)]})]})
+        self.v1, self.v2, self.v3 = self.tmpl.product_variant_ids
+        Spec = self.env['ke.product.spec'].with_context(lang='it_IT')
+        for variant, text in ((self.v1, '1,80 m'), (self.v2, '2,10 m'), (self.v3, '2,10 m')):
+            Spec.create({'product_tmpl_id': self.tmpl.id, 'product_id': variant.id,
+                         'key_id': self.k_len.id, 'value': text})
+        Spec.create({'product_tmpl_id': self.tmpl.id, 'key_id': self.k_weight.id, 'value': '86 g'})
+        Spec.create({'product_tmpl_id': self.tmpl.id, 'key_id': self.k_hidden.id, 'value': 'X1'})
+        Spec.create({'product_tmpl_id': self.tmpl.id, 'product_id': self.v1.id,
+                     'key_id': self.k_weight.id, 'value': '90 g'})
+        k_color = self.env['ke.product.spec.key']._ensure('zzt_color', {'it_IT': 'ZZT Colore'}, sequence=4)
+        Spec.create({'product_tmpl_id': self.tmpl.id, 'key_id': k_color.id, 'value': 'argento 2 pz',
+                     'source': 'amazon'})
+
+    def test_family_gets_distinct_values_of_visible_specs(self):
+        lines = []
+        self.engine._push_features(self.tmpl, 500, lines)
+        specs = self.engine._feature_specs(self.tmpl)
+        self.assertEqual([[v['it_IT'] for v in values] for _n, values in specs],
+                         [['1,80 m', '2,10 m'], ['90 g', '86 g']],
+                         'valori distinti per variante (la variante batte il prodotto), niente specifiche nascoste '
+                         'né di Amazon')
+        self.assertEqual(self.client.created_features, [{1: 'ZZT Lunghezza', 3: 'ZZT Longueur'}],
+                         '"Peso" esiste già sul negozio: si riusa; la nuova ha anche il francese')
+        weight_pairs = [p for p in self.client.product_features[500] if p[0] == 7]
+        self.assertIn((7, 70), weight_pairs, '"86 g" già sul negozio: stesso valore, niente doppioni')
+        self.assertEqual(len(self.client.product_features[500]), 4)
+        self.assertTrue(any(l.startswith('[CARATT]') for l in lines))
+
+    def test_values_shared_and_no_write_when_unchanged(self):
+        self.engine._push_features(self.tmpl, 500, [])
+        created = len(self.client.created_values)
+        lines = []
+        self.engine._push_features(self.tmpl, 500, lines)
+        self.assertEqual(len(self.client.created_values), created, 'valori già creati: riusati')
+        self.assertFalse(lines, 'già uguali: nessuna riga, nessuna scrittura')
+
+    def test_single_variant_product_gets_only_its_values(self):
+        self.engine._push_features(self.tmpl, 600, [], variant=self.v2)
+        specs = self.engine._feature_specs(self.tmpl, self.v2)
+        self.assertEqual([[v['it_IT'] for v in values] for _n, values in specs], [['2,10 m'], ['86 g']])
+        self.assertEqual(len(self.client.product_features[600]), 2)
+
+    def test_error_does_not_stop_export(self):
+        self.client.get_features = lambda: (_ for _ in ()).throw(RuntimeError('PS giù'))
+        lines = []
+        self.engine._push_features(self.tmpl, 500, lines)
+        self.assertTrue(lines[0].startswith('[ERR]'))
+
+    def test_client_replaces_product_features_in_xml(self):
+        client = PsApiClient(self.env)
+        xml = ('<?xml version="1.0" encoding="UTF-8"?><prestashop><product><id>5</id><quantity>3</quantity>'
+               '<associations><product_features><product_feature><id>1</id><id_feature_value>9</id_feature_value>'
+               '</product_feature></product_features></associations></product></prestashop>')
+        sent = []
+        with patch.object(PsApiClient, '_get_xml_str', return_value=xml), \
+                patch.object(PsApiClient, '_put_xml', lambda self, r, i, b: sent.append(b.decode())):
+            self.assertFalse(client.set_product_features(5, [(1, 9)]), 'già così: nessun PUT')
+            self.assertTrue(client.set_product_features(5, [(2, 20), (2, 21)]))
+        self.assertEqual(len(sent), 1)
+        self.assertIn('<id>2</id><id_feature_value>20</id_feature_value>', sent[0])
+        self.assertNotIn('<id_feature_value>9</id_feature_value>', sent[0])
+        self.assertNotIn('<quantity>', sent[0], 'campi in sola lettura tolti')
+        self.assertEqual(PsApiClient._feature_text(' a<b>={c} ', 255), 'abc')

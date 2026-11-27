@@ -909,10 +909,121 @@ class SyncEngine:
         elif result == 'updated':
             lines.append(f'[UPD] {tmpl.name} → ps_id={ps_id}')
         tmpl.write({'ps_sync_enabled': True, 'ps_last_sync_date': fields.Datetime.now()})
+        self._push_features(tmpl, ps_id, lines)
         self._push_stock(tmpl, lines)
         if not tmpl.ps_image_synced:
             self._push_images(tmpl, lines)
         return result
+
+    # ------------------------------------------------------------------
+    # Caratteristiche PS dalle specifiche tecniche (2026-11-27)
+    # ------------------------------------------------------------------
+    # Una caratteristica per specifica "visibile sul sito" (ke.product.spec.key), con i
+    # valori predefiniti condivisi fra i prodotti (filtri della ricerca a faccette).
+    # Riconosciute per nome nella lingua principale: niente ID salvati in Odoo.
+    # Solo specifiche del fornitore o scritte a mano (scelta dell'utente, 2026-11-27): quelle
+    # di Amazon sono testi liberi sporchi ("Colore: argento 2 pz", "Materiale: Plomo").
+    # Prodotto di una famiglia: tutti i valori distinti delle sue varianti
+    # ("Lunghezza: 1,80 m, 2,10 m"); prodotto PS di una sola variante: i suoi.
+
+    def _feature_rows(self, tmpl):
+        """[(id variante o None, id specifica, {lingua: nome specifica}, {lingua: valore})] in ordine di specifica."""
+        self.env.flush_all()
+        self.env.cr.execute("""
+            SELECT s.product_id, k.id, k.name, s.value FROM ke_product_spec s
+              JOIN ke_product_spec_key k ON k.id = s.key_id
+             WHERE s.product_tmpl_id = %s AND k.active AND k.website_visible
+               AND s.source IN ('supplier', 'manual')
+             ORDER BY k.sequence, k.id, s.id""", (tmpl.id,))
+        return self.env.cr.fetchall()
+
+    def _feature_specs(self, tmpl, variant=None):
+        """
+        [(nomi, [valori])]: per ogni specifica i valori distinti (dict lingua → testo) delle varianti
+        attive, o della sola variante indicata. Valore della variante, se no quello del prodotto.
+        """
+        rows = self._feature_rows(tmpl)
+        main = self._ps_lang()
+        variants = variant or tmpl.product_variant_ids
+        names, own, common, order = {}, {}, {}, []
+        for vid, key_id, key_name, value in rows:
+            if key_id not in names:
+                names[key_id] = key_name or {}
+                order.append(key_id)
+            if vid:
+                own.setdefault(key_id, {})[vid] = value or {}
+            else:
+                common[key_id] = value or {}
+        out = []
+        for key_id in order:
+            values, seen = [], set()
+            for v in variants:
+                value = own.get(key_id, {}).get(v.id) or common.get(key_id) or {}
+                # Solo con il valore nella lingua principale: il ripiego en_US metteva
+                # "Unscented" nel negozio italiano.
+                text = (value.get(main) or '').strip()
+                if text and text.lower() not in seen:
+                    seen.add(text.lower())
+                    values.append(value)
+            if values:
+                out.append((names[key_id], values))
+        return out
+
+    def _by_ps_lang(self, texts):
+        """{id lingua PS: testo}: la lingua principale (o en_US) e le lingue del negozio che hanno il loro."""
+        main_text = (texts.get(self._ps_lang()) or texts.get('en_US') or '').strip()
+        out = {getattr(self.client, '_lang_id', 1): main_text}
+        for ps_lang_id, code in self._ps_lang_map().items():
+            if (texts.get(code) or '').strip():
+                out[ps_lang_id] = texts[code].strip()
+        return out
+
+    def _ps_feature_id(self, names):
+        if getattr(self, '_features', None) is None:
+            self._features = self.client.get_features()
+        by_lang = self._by_ps_lang(names)
+        key = self.client._feature_text(next(iter(by_lang.values())), 128).lower()
+        if not key:
+            return 0
+        if key not in self._features:
+            self._features[key] = self.client.create_feature(by_lang)
+        return self._features[key]
+
+    def _ps_feature_value_id(self, feature_id, value):
+        cache = getattr(self, '_feature_values', None)
+        if cache is None:
+            cache = self._feature_values = {}
+        if feature_id not in cache:
+            cache[feature_id] = self.client.get_feature_values(feature_id)
+        by_lang = self._by_ps_lang(value)
+        key = self.client._feature_text(next(iter(by_lang.values())), 255).lower()
+        if not key:
+            return 0
+        if key not in cache[feature_id]:
+            cache[feature_id][key] = self.client.create_feature_value(feature_id, by_lang)
+        return cache[feature_id][key]
+
+    def _push_features(self, tmpl, ps_id, lines, variant=None):
+        """Caratteristiche del prodotto PS ps_id dalle specifiche; un errore non ferma l'export."""
+        if not ps_id or not hasattr(self.client, 'set_product_features'):
+            return
+        label = variant.display_name if variant else tmpl.name
+        try:
+            pairs = []
+            for names, values in self._feature_specs(tmpl, variant):
+                feature_id = self._ps_feature_id(names)
+                if not feature_id:
+                    continue
+                for value in values:
+                    value_id = self._ps_feature_value_id(feature_id, value)
+                    if value_id:
+                        pairs.append((feature_id, value_id))
+            if self.client.set_product_features(ps_id, pairs):
+                lines.append(f'[CARATT] {label}: {len(pairs)} valori di '
+                             f'{len({f for f, _v in pairs})} caratteristiche')
+        except Exception as exc:
+            _log.warning('caratteristiche PS %s: %s', label, exc, exc_info=True)
+            lines.append(f'[ERR] {label}: caratteristiche non aggiornate: {exc}')
 
     def _variant_suffix(self, variant, lang=None):
         """Valori della variante per il nome ("Rosso, XL"), nella lingua indicata."""
@@ -973,6 +1084,7 @@ class SyncEngine:
                 else:
                     updated += 1
                 variant.write({'ps_variant_product_id': ps_id})
+                self._push_features(tmpl, ps_id, lines, variant=variant)
                 self._push_variant_stock(variant, lines)
                 self._push_variant_images(variant, ps_id, lines)
             except Exception as exc:
@@ -1061,6 +1173,7 @@ class SyncEngine:
             tmpl.write({'ps_product_id': ps_id})
             created_parent = True
         tmpl.write({'ps_sync_enabled': True, 'ps_last_sync_date': fields.Datetime.now()})
+        self._push_features(tmpl, ps_id, lines)
 
         parent_price = vals['price']
         ok_combos = err_combos = 0

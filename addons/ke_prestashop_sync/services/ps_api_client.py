@@ -832,6 +832,84 @@ class PsApiClient:
 </prestashop>""".encode('utf-8')
         return self._post_xml('product_option_values', xml)
 
+    # ------------------------------------------------------------------
+    # Caratteristiche (specifiche tecniche di Odoo, 2026-11-27)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _feature_text(value, limit):
+        """Testo accettato da PS per nomi e valori delle caratteristiche (isGenericName: niente <>={})."""
+        return re.sub(r'[<>={}]', '', (value or '').strip())[:limit].strip()
+
+    def _rows(self, data, resource):
+        rows = data.get(resource) if isinstance(data, dict) else None
+        if isinstance(rows, dict):
+            rows = [rows]
+        return [r for r in (rows or []) if isinstance(r, dict)]
+
+    def get_features(self):
+        """{nome nella lingua principale, minuscolo: id} delle caratteristiche del negozio."""
+        rows = self._rows(self._get_json('product_features'), 'product_features')
+        return {self._lang_value(r.get('name')).strip().lower(): int(r['id']) for r in rows}
+
+    def get_feature_values(self, feature_id):
+        """{valore nella lingua principale, minuscolo: id} dei valori predefiniti (non personalizzati)."""
+        rows = self._rows(self._get_json('product_feature_values', {
+            'filter[id_feature]': f'[{int(feature_id)}]'}), 'product_feature_values')
+        return {self._lang_value(r.get('value')).strip().lower(): int(r['id'])
+                for r in rows if str(r.get('custom', '0')) in ('0', '', 'False', 'false')}
+
+    def _feature_lang_xml(self, tag, names, limit):
+        """<tag> con un <language> per lingua: names = {id lingua PS: testo}."""
+        entries = ''.join(
+            f'<language id="{int(i)}"><![CDATA[{self._cdata(self._feature_text(v, limit))}]]></language>'
+            for i, v in names.items() if self._feature_text(v, limit))
+        return f'<{tag}>{entries}</{tag}>'
+
+    def create_feature(self, names):
+        """Crea una caratteristica; names = {id lingua PS: nome}, con la lingua principale."""
+        xml = (f'<?xml version="1.0" encoding="UTF-8"?><prestashop xmlns:xlink="http://www.w3.org/1999/xlink">'
+               f'<product_feature>{self._feature_lang_xml("name", names, 128)}</product_feature></prestashop>')
+        return self._post_xml('product_features', xml.encode('utf-8'))
+
+    def create_feature_value(self, feature_id, values):
+        """Crea un valore predefinito (condiviso fra i prodotti, usabile nei filtri) di una caratteristica."""
+        xml = (f'<?xml version="1.0" encoding="UTF-8"?><prestashop xmlns:xlink="http://www.w3.org/1999/xlink">'
+               f'<product_feature_value><id_feature>{int(feature_id)}</id_feature><custom>0</custom>'
+               f'{self._feature_lang_xml("value", values, 255)}</product_feature_value></prestashop>')
+        return self._post_xml('product_feature_values', xml.encode('utf-8'))
+
+    def set_product_features(self, ps_id, pairs):
+        """
+        Caratteristiche del prodotto = pairs [(id caratteristica, id valore)], al posto di quelle che ha.
+        Nessuna scrittura se sono già quelle. Restituisce True se le ha cambiate.
+        """
+        root = ET.fromstring(self._get_xml_str('products', ps_id))
+        prod = root.find('product')
+        assoc = prod.find('associations')
+        if assoc is None:
+            assoc = ET.SubElement(prod, 'associations')
+        feats = assoc.find('product_features')
+        current = sorted((int(f.findtext('id') or 0), int(f.findtext('id_feature_value') or 0))
+                         for f in (list(feats) if feats is not None else []))
+        wanted = sorted({(int(f), int(v)) for f, v in pairs})
+        if current == wanted:
+            return False
+        if feats is None:
+            feats = ET.SubElement(assoc, 'product_features')
+        for child in list(feats):
+            feats.remove(child)
+        for feature_id, value_id in wanted:
+            el = ET.SubElement(feats, 'product_feature')
+            ET.SubElement(el, 'id').text = str(feature_id)
+            ET.SubElement(el, 'id_feature_value').text = str(value_id)
+        for tag in self._PRODUCT_READONLY:
+            el = prod.find(tag)
+            if el is not None:
+                prod.remove(el)
+        self._put_xml('products', ps_id, ET.tostring(root, encoding='utf-8', xml_declaration=True))
+        return True
+
     def get_combination(self, combo_id):
         """Dettaglio combinazione come dict JSON."""
         data = self._get_json(f'combinations/{combo_id}')
