@@ -60,6 +60,15 @@ Legge le giacenze reali da Amazon (Inventory API) e aggiorna lo stock Odoo nel m
 - Avviabile da **Magazzino → Amazon Sync → Sync Giacenze FBA**
 - Il cron può essere schedulato ogni N ore dalle impostazioni
 - **Marketplace Pan-EU pooled** (IT/DE/ES/FR): tutti condividono lo stesso magazzino FBA Odoo, stesso stock fisico. Un marketplace con **magazzino FBA dedicato** impostato (`ke.amazon.marketplace.fba_warehouse_id` — pensato per UK/US, inventario non pooled) usa invece quel magazzino e traccia la quantità su `ke.amazon.listing.qty` invece che su `x_amazon_qty` (che resta il valore del pool EU). `ke.amazon.listing` è scoped per **variante** (`product.product`), non per template: ogni variante di una famiglia ha la propria riga SKU/ASIN/FNSKU/prezzo/quantità per marketplace (refactor 2026-10-23, vedi TASK.md) — per un prodotto semplice non cambia nulla in pratica. **Dal 2026-11-05 un annuncio è marketplace + SKU** (`unique(marketplace_id, sku)`, migrazione 19.0.1.3.0): una variante può avere più annunci sullo stesso marketplace (Amazon ammette più SKU sullo stesso ASIN, es. "TUB-20104" e "TUB-20104-in comune", vecchio SKU e nuovo con "+"). Il prodotto è l'oggetto fisico e tiene il suo **SKU principale** (`x_amazon_sku`/`default_code`, `_amazon_main_sku`), che cambia solo sul marketplace principale e solo per la versione "+" o se lo SKU attuale non è più nel report (o è inattivo e il nuovo è attivo) — `SyncEngine._switch_main_sku`; gli altri SKU sono solo annunci in più. Quando serve UN annuncio (giacenza FBA, condizione senza SKU) si usa `ke.amazon.listing._main_for` (attivo, poi SKU principale, poi il più recente). L'FNSKU è dell'annuncio: l'Import FNSKU lo scrive sempre sull'annuncio con quello SKU, e sul campo condiviso della variante/template (etichette, spedizioni) solo per lo SKU principale.
+- **Quantità FBA a video (2026-11-26, 19.0.1.7).** La giacenza vera è quella del magazzino FBA (quant), scritta solo
+  dalla Sync Giacenze FBA con la quantità **vendibile** (`fulfillableQuantity`: esclude riservate e in transito).
+  Il Full Import non scrive più la quantità dei listing FBA né `x_amazon_qty` (il report la lascia vuota: prima li
+  azzerava). Il pool si legge una volta (dal primo marketplace) e la quantità va sui listing di **tutti** i
+  marketplace del pool (prima ES/FR restavano a 0). L'ASIN si cerca prima sulle **varianti**, poi sul template
+  solo se ha una variante (prima la giacenza di una taglia poteva finire sulla prima variante della famiglia).
+  `x_amazon_qty` del template è la somma delle varianti; sulla scheda di una variante "Quantità dichiarata su
+  Amazon" (`x_amazon_variant_qty`) e "Giacenza per magazzino" sono quelle della variante, con l'FBA usato
+  (Grade & Resell) a parte.
 
 ### 6. Pubblicazione su Amazon (dal form prodotto)
 Crea o aggiorna un listing su Amazon direttamente dal form del prodotto Odoo.

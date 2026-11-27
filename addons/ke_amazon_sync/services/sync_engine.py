@@ -1108,11 +1108,12 @@ class SyncEngine:
             'status': 'active' if 'BUYABLE' in (data.get('status') or '') else 'inactive',
             'fulfillment': data.get('fulfillment'),
             'price': data.get('price') or 0.0,
-            'qty': data.get('qty_available') or 0,
             'category': data.get('category', ''),
             'browse_node_id': data.get('browse_node_id', ''),
             'parent_asin': data.get('parent_asin') or False,
         }
+        if data.get('qty_available') is not None:   # None: FBA dal report, quantità non nota
+            vals['qty'] = data['qty_available'] or 0
         if data.get('brand'):
             vals['brand'] = data['brand']
         if data.get('open_date'):
@@ -1469,11 +1470,16 @@ class SyncEngine:
             price = float((row.get('price') or '0').strip())
         except (ValueError, TypeError):
             price = 0.0
+        fulfillment_ch = (row.get('fulfillment-channel') or 'DEFAULT').strip().upper()
         try:
             qty = int((row.get('quantity') or '0').strip())
         except (ValueError, TypeError):
             qty = 0
-        fulfillment_ch = (row.get('fulfillment-channel') or 'DEFAULT').strip().upper()
+        # Righe FBA (AMAZON_*): il report non dà la quantità (colonna vuota). None = sconosciuta, non 0:
+        # la scrive solo "Sincronizza quantità FBA" (2026-11-26: prima il Full Import azzerava i listing
+        # FBA e la "Quantità dichiarata", es. MGP-62M2 a 0 su IT/ES/FR con 11 disponibili).
+        if fulfillment_ch.startswith('AMAZON_') and not (row.get('quantity') or '').strip():
+            qty = None
         # Nel report Amazon 'product-id-type' è testuale ('EAN', 'GTIN', 'JAN', 'UPC', 'ASIN', ...),
         # non un codice numerico: il confronto con '4' non ha mai riscontro e lasciava
         # 'ean' sempre vuoto, disabilitando di fatto il matching per barcode.
@@ -1854,7 +1860,8 @@ class SyncEngine:
                 _merge_catalog(product, catalog, self._catalog_lang())
 
             product.setdefault('ean', '')
-            product['qty_available'] = 0
+            # Questo giro non legge l'inventario: quantità non nota (None), le scrive la sync FBA (2026-11-26).
+            product['qty_available'] = None
 
             try:
                 if product.get('is_parent_listing'):
@@ -2701,11 +2708,12 @@ class SyncEngine:
                 'x_amazon_fulfillment': data['fulfillment'],
                 'x_amazon_product_type': data.get('product_type', ''),
                 'x_amazon_price': data['price'],
-                'x_amazon_qty': data['qty_available'],
                 'x_amazon_last_sync': datetime.now(),
                 'x_amazon_category': data.get('category', ''),
                 'x_amazon_browse_node_id': data.get('browse_node_id', ''),
             })
+            if data.get('qty_available') is not None:
+                vals['x_amazon_qty'] = data['qty_available']
             if data.get('brand'):
                 vals['x_amazon_brand'] = data['brand']
                 vals['x_amazon_found_by_manufacturer'] = False
@@ -2897,9 +2905,10 @@ class SyncEngine:
                 'x_amazon_fulfillment': data['fulfillment'],
                 'x_amazon_product_type': data.get('product_type', ''),
                 'x_amazon_price': data['price'],
-                'x_amazon_qty': data['qty_available'],
                 'x_amazon_last_sync': datetime.now(),
             })
+            if data.get('qty_available') is not None:
+                vals['x_amazon_qty'] = data['qty_available']
             if data.get('category'):
                 vals['x_amazon_category'] = data['category']
             if data.get('browse_node_id'):
@@ -5105,6 +5114,10 @@ class SyncEngine:
         # --- Ultima pagina: riconcilia tutto quello accumulato per il marketplace ---
         transit_location = self._get_or_create_transit_location(fba_location)
         dedicated = bool(marketplace) and not marketplace.is_fba_pooled()
+        pool_marketplaces = self.env['ke.amazon.marketplace']
+        if marketplace and not dedicated:
+            pool_marketplaces = self.env['ke.amazon.marketplace'].search([('active', '=', True)]).filtered(
+                lambda m: m.get_fba_warehouse() == marketplace.get_fba_warehouse())
 
         updated = errors = skipped = 0
         lines = [f'{mp_tag}Inventario scaricato: {len(asin_totals)} ASIN distinti.']
@@ -5112,23 +5125,27 @@ class SyncEngine:
         lines.extend(self._sync_resell_inventory(marketplace, mp_tag))
 
         for asin, fba_qty in asin_totals.items():
-            product_tmpl = self.env['product.template'].search(
-                [('x_amazon_asin', '=', asin)], limit=1,
-            )
-            matched_on = 'template'
-            if product_tmpl:
-                product_variant = product_tmpl.product_variant_id
+            # Prima la VARIANTE con l'ASIN, poi il template (2026-11-26): prima si cercava il template e
+            # si prendeva la sua PRIMA variante, così in una famiglia il cui template ha l'ASIN di una
+            # taglia la giacenza finiva su un'altra taglia.
+            variant = self.env['product.product'].search([('x_amazon_asin', '=', asin)], limit=1)
+            matched_on = 'variante'
+            if variant:
+                product_variant = variant
+                product_tmpl = variant.product_tmpl_id
             else:
-                variant = self.env['product.product'].search(
-                    [('x_amazon_asin', '=', asin)], limit=1,
-                )
-                if not variant:
+                product_tmpl = self.env['product.template'].search([('x_amazon_asin', '=', asin)], limit=1)
+                if not product_tmpl:
                     skipped += 1
                     lines.append(f'{mp_tag}SALTATO {asin}: nessun prodotto Odoo con questo x_amazon_asin')
                     continue
-                matched_on = 'variante'
-                product_variant = variant
-                product_tmpl = variant.product_tmpl_id
+                if len(product_tmpl.product_variant_ids) > 1:
+                    skipped += 1
+                    lines.append(f'{mp_tag}SALTATO {asin}: ASIN del template #{product_tmpl.id} ma nessuna '
+                                 f'delle sue {len(product_tmpl.product_variant_ids)} varianti ce l\'ha')
+                    continue
+                matched_on = 'template'
+                product_variant = product_tmpl.product_variant_id
 
             try:
                 # ke.amazon.listing è scoped per VARIANTE — la lookup usa
@@ -5190,8 +5207,17 @@ class SyncEngine:
                     if listing:
                         listing.write({'fba_qty_snapshot': int(fba_qty)})
                 else:
-                    product_tmpl.write({'x_amazon_qty': int(fba_qty)})
+                    # Il pool si legge una volta sola (dal primo marketplace): la quantità va anche sui
+                    # listing degli altri marketplace dello stesso magazzino (2026-11-26: ES/FR restavano a 0).
+                    for other in pool_marketplaces - marketplace:
+                        other_listing = self.env['ke.amazon.listing'].sudo()._main_for(product_variant, other)
+                        if other_listing:
+                            other_listing.write({'qty': int(fba_qty), 'last_sync': datetime.now()})
                     product_variant.write({'x_amazon_fba_qty_snapshot': int(fba_qty)})
+                    # Del template: la somma delle varianti (2026-11-26; prima restava quella dell'ultima
+                    # variante letta, es. 7 di MGP-62M6 sulla scheda di MGP-62M2).
+                    product_tmpl.write({'x_amazon_qty': int(sum(
+                        product_tmpl.product_variant_ids.mapped('x_amazon_fba_qty_snapshot')))})
                 updated += 1
                 msg = (
                     f'{mp_tag}OK {asin} ({matched_on} #{product_tmpl.id}): '

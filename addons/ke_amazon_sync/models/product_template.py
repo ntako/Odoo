@@ -822,3 +822,37 @@ class ProductTemplate(models.Model):
         if product.get('product_type'):
             vals['x_amazon_product_type'] = product['product_type']
         self.write(vals)
+
+
+class ProductTemplateWarehouseUsed(models.Model):
+    _inherit = 'product.template'
+
+    # Stesso nome del campo della variante (product_variant.py): nella vista condivisa template/variante
+    # il template mostra la sua quantità (somma delle varianti), la variante la propria (2026-11-26).
+    x_amazon_variant_qty = fields.Integer(
+        'Quantità dichiarata su Amazon', compute='_compute_x_amazon_variant_qty',
+        help='Del prodotto; in una famiglia la somma delle varianti (FBA: ultima giacenza vendibile letta '
+             'da "Sincronizza quantità FBA").')
+
+    @api.depends('x_amazon_qty')
+    def _compute_x_amazon_variant_qty(self):
+        for tmpl in self:
+            tmpl.x_amazon_variant_qty = tmpl.x_amazon_qty
+
+    @api.model
+    def _warehouse_qty_parts(self, variant_ids):
+        """La merce usata Grade & Resell ("FBA – Usato") a parte, non sommata alla giacenza FBA
+        vendibile come nuova (2026-11-26)."""
+        parts = super()._warehouse_qty_parts(variant_ids)
+        if not variant_ids:
+            return parts
+        out = []
+        Quant = self.env['stock.quant']
+        for wh, (label, qty) in zip(self.env['stock.warehouse'].search([]), parts):
+            used_loc = wh.amazon_fba_used_location_id
+            used = sum(Quant.search([('product_id', 'in', list(variant_ids)),
+                                     ('location_id', 'child_of', used_loc.id)]).mapped('quantity')) if used_loc else 0
+            out.append((label, qty - used))
+            if used:
+                out.append((f'{label} usato', used))
+        return out

@@ -1,4 +1,4 @@
-from odoo import fields, models
+from odoo import api, fields, models
 
 from .product_template import compute_amazon_sale_price
 
@@ -60,6 +60,26 @@ class ProductProduct(models.Model):
     # Copre sia i marketplace "pooled" (via _upsert_listing, sku/asin/prezzo/
     # stato) sia quelli "dedicati" come UK (anche fnsku/qty, non duplicabili
     # sui campi condivisi x_amazon_fnsku/x_amazon_qty del pool).
+    # "Quantità dichiarata su Amazon" sulla scheda di una VARIANTE (2026-11-26): x_amazon_qty è del
+    # template, in una famiglia mostrava la quantità di un'altra taglia.
+    x_amazon_variant_qty = fields.Integer(
+        'Quantità dichiarata su Amazon', compute='_compute_x_amazon_variant_qty',
+        help='Di questa variante. FBA: ultima giacenza vendibile letta da "Sincronizza quantità FBA" '
+             '(pool europeo). FBM: quantità delle sue inserzioni FBM.')
+
+    @api.depends('x_amazon_fba_qty_snapshot', 'x_amazon_listing_ids.qty', 'x_amazon_listing_ids.fulfillment',
+                 'product_tmpl_id.x_amazon_qty', 'product_tmpl_id.x_amazon_fulfillment')
+    def _compute_x_amazon_variant_qty(self):
+        for variant in self:
+            tmpl = variant.product_tmpl_id
+            if len(tmpl.product_variant_ids) <= 1:
+                variant.x_amazon_variant_qty = tmpl.x_amazon_qty
+            elif tmpl.x_amazon_fulfillment == 'fbm':
+                fbm = variant.x_amazon_listing_ids.filtered(lambda l: l.fulfillment == 'fbm')
+                variant.x_amazon_variant_qty = max(fbm.mapped('qty') or [0])
+            else:
+                variant.x_amazon_variant_qty = variant.x_amazon_fba_qty_snapshot
+
     x_amazon_listing_ids = fields.One2many(
         'ke.amazon.listing', 'product_id', string='Inserzioni per marketplace',
     )

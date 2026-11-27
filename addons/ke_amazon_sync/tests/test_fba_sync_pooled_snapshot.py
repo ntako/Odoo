@@ -128,11 +128,11 @@ class TestFbaSyncPooledSnapshot(TransactionCase):
         ])
         self.assertEqual(listing_a.qty, 10)
         self.assertEqual(listing_b.qty, 20)
-        # Il campo legacy del template resta un riepilogo dell'ultimo
-        # scritto (comportamento invariato, non è quello usato per decidere
-        # il consumo transito) — qui l'ultimo processato è B.
+        # Il campo del template è la somma delle varianti (2026-11-26; prima restava l'ultima scritta,
+        # che sulla scheda di una variante sembrava la sua).
         self.tmpl.invalidate_recordset()
-        self.assertEqual(self.tmpl.x_amazon_qty, 20)
+        self.assertEqual(self.tmpl.x_amazon_qty, 30)
+        self.assertEqual((self.variant_a.x_amazon_variant_qty, self.variant_b.x_amazon_variant_qty), (10, 20))
 
     # ------------------------------------------------------------------
     # Full Import/riconciliazione scrivono anche loro 'qty'/'x_amazon_qty'

@@ -53,20 +53,48 @@ class ProductTemplate(models.Model):
         help='Quantità disponibile per ciascun magazzino esistente.',
     )
 
-    def _compute_warehouse_qty_summary(self):
-        warehouses = self.env['stock.warehouse'].search([])
+    @api.model
+    def _warehouse_qty_parts(self, variant_ids):
+        """[(etichetta, quantità)] per magazzino, per le varianti date. Estendibile (es. ke_amazon_sync
+        separa la merce usata FBA)."""
         Quant = self.env['stock.quant']
+        parts = []
+        for wh in self.env['stock.warehouse'].search([]):
+            qty = 0.0
+            if variant_ids:
+                quants = Quant.search([
+                    ('product_id', 'in', list(variant_ids)),
+                    ('location_id', 'child_of', wh.view_location_id.id),
+                    ('location_id.usage', '=', 'internal'),
+                ])
+                qty = sum(quants.mapped('quantity'))
+            parts.append((wh.name, qty))
+        return parts
+
+    @api.model
+    def _warehouse_qty_text(self, variant_ids):
+        return ' · '.join(f'{label}: {qty:g}' for label, qty in self._warehouse_qty_parts(variant_ids))
+
+    def _compute_warehouse_qty_summary(self):
         for product in self:
-            variant_ids = product.product_variant_ids.ids
-            parts = []
-            for wh in warehouses:
-                qty = 0.0
-                if variant_ids:
-                    quants = Quant.search([
-                        ('product_id', 'in', variant_ids),
-                        ('location_id', 'child_of', wh.view_location_id.id),
-                        ('location_id.usage', '=', 'internal'),
-                    ])
-                    qty = sum(quants.mapped('quantity'))
-                parts.append(f'{wh.name}: {qty:g}')
-            product.warehouse_qty_summary = ' · '.join(parts)
+            variants = product.product_variant_ids
+            text = self._warehouse_qty_text(variants.ids)
+            # Su una famiglia è il totale di tutte le varianti (2026-11-26: la scheda di una variante
+            # mostrava questo totale come se fosse suo; ora ha il suo campo, vedi ProductProduct).
+            product.warehouse_qty_summary = (
+                f'Tutte le {len(variants)} varianti — {text}' if len(variants) > 1 else text)
+
+
+class ProductProduct(models.Model):
+    _inherit = 'product.product'
+
+    # Stesso nome del campo del template: sulla scheda di una variante vale quello della variante.
+    warehouse_qty_summary = fields.Char(
+        string='Giacenza per magazzino', compute='_compute_warehouse_qty_summary',
+        help='Quantità disponibile di questa variante per ciascun magazzino esistente.',
+    )
+
+    def _compute_warehouse_qty_summary(self):
+        Tmpl = self.env['product.template']
+        for variant in self:
+            variant.warehouse_qty_summary = Tmpl._warehouse_qty_text(variant.ids)
