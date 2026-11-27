@@ -204,7 +204,7 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
     matched = unmatched = media_written = junk_rows = 0
     # Varianti, non righe: un codice ripetuto nel file conta una volta (vale l'ultima riga).
     costs_written, prices_written = set(), set()
-    costs_kept, prices_kept = set(), set()   # diversi dal file, lasciati com'erano (senza la spunta "sovrascrivi")
+    costs_kept, prices_kept, costs_by_purchases = set(), set(), set()   # diversi dal file, lasciati com'erano (senza la spunta "sovrascrivi")
     cost_seen, cost_conflicts = {}, {}   # variante → costo della riga precedente; prezzi diversi per la stessa
     # Immagini incollate nel foglio (2026-11-24): quella della riga del modello vale per le righe sotto.
     sheet_images, current_image, imaged, images_written = options.get('sheet_images') or {}, None, set(), 0
@@ -284,8 +284,11 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
             final_price = price if price and last_price_row.get(variant.id) == n else None
             write_cost = False
             if final_cost and abs((variant.standard_price or 0.0) - final_cost) > 0.00001:
-                write_cost = overwrite_cost or variant.ke_supplier_may_write_cost()
-                (costs_written if write_cost else costs_kept).add(variant.id)
+                if variant.ke_cost_follows_purchases():   # costo medio con giacenza: mai, nemmeno con la spunta
+                    costs_by_purchases.add(variant.id)
+                else:
+                    write_cost = overwrite_cost or variant.ke_supplier_may_write_cost()
+                    (costs_written if write_cost else costs_kept).add(variant.id)
             if cost:
                 if variant.id in cost_seen and abs(cost_seen[variant.id] - cost) > 0.00001:
                     cost_conflicts[variant.id] = (variant.default_code or variant.display_name, cost_seen[variant.id], cost)
@@ -410,7 +413,9 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
     if cost_lines:
         summary.append(f'Costi {verb} (varianti): {len(costs_written)}'
                        + (f'; {len(costs_kept - costs_written)} diversi dal file lasciati com\'erano (costo del magazzino o scritto a '
-                          f'mano: spunta "Sovrascrivi il costo" per cambiarli)' if costs_kept - costs_written else ''))
+                          f'mano: spunta "Sovrascrivi il costo" per cambiarli)' if costs_kept - costs_written else '')
+                       + (f'; {len(costs_by_purchases)} con giacenza a costo medio lasciati com\'erano (il costo lo '
+                          f'fanno gli acquisti)' if costs_by_purchases else ''))
     if vendor:
         summary.append(f'Listino fornitore {vendor.name}: righe {"da creare" if dry_run else "create"} {len(sellers_created)}, '
                        f'{"da aggiornare" if dry_run else "aggiornate"} {len(sellers_updated - sellers_created)} (prezzo o codice del fornitore)')

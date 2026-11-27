@@ -5,10 +5,17 @@ Il costo del magazzino (file "Giacenze e costi", o scritto a mano) è il costo r
 listino (es. C4 9,23 € contro 12,92 €): i listini dei fornitori lo scrivono solo dove il costo manca o era
 già del listino. Ogni scrittura del costo fuori dall'import dei listini (a mano, magazzino, altro) vale
 "Manuale"; l'import dei listini scrive con il contesto ke_cost_source='supplier'.
+
+Costo medio dagli acquisti (2026-11-27): con le categorie a costo medio (o FIFO) è Odoo a ricalcolare il costo
+a ogni ricevimento di un ordine d'acquisto e a ogni costo di sbarco; lo scrive sempre con il contesto
+disable_auto_revaluation. Quei costi valgono "Acquisti": i listini non li cambiano. E un listino non cambia mai
+il costo di un prodotto con giacenza a costo medio: sarebbe una rivalutazione del magazzino al prezzo di
+listino, non a quello pagato.
 """
 from odoo import fields, models
 
-COST_SOURCES = [('supplier', 'Listino fornitore'), ('manual', 'Manuale / magazzino')]
+COST_SOURCES = [('supplier', 'Listino fornitore'), ('manual', 'Manuale / magazzino'),
+                ('purchase', 'Acquisti (costo medio)')]
 
 
 class ProductProduct(models.Model):
@@ -17,12 +24,29 @@ class ProductProduct(models.Model):
     ke_cost_source = fields.Selection(
         COST_SOURCES, string='Fonte del costo', copy=False,
         help='Listino fornitore: aggiornato a ogni import del listino. Manuale / magazzino: il listino non lo '
-             'cambia più (scritto a mano o dal file del magazzino).')
+             'cambia più (scritto a mano o dal file del magazzino). Acquisti: calcolato da Odoo con i ricevimenti '
+             'degli ordini d\'acquisto e i costi di sbarco (costo medio); il listino non lo cambia.')
 
     def write(self, vals):
         if 'standard_price' in vals and 'ke_cost_source' not in vals:
-            vals = dict(vals, ke_cost_source=self.env.context.get('ke_cost_source') or 'manual')
+            source = self.env.context.get('ke_cost_source')
+            if not source and self.env.context.get('disable_auto_revaluation'):
+                # Costo ricalcolato da Odoo (ricevimento, costo di sbarco): "Acquisti" solo dove cambia davvero;
+                # una rettifica di inventario lo riscrive uguale e la fonte di prima resta.
+                new = vals['standard_price'] or 0.0
+                changed = self.filtered(lambda p: abs((p.standard_price or 0.0) - new) > 0.000001)
+                if changed:
+                    super(ProductProduct, changed).write(dict(vals, ke_cost_source='purchase'))
+                rest = self - changed
+                return super(ProductProduct, rest).write(vals) if rest else True
+            vals = dict(vals, ke_cost_source=source or 'manual')
         return super().write(vals)
+
+    def ke_cost_follows_purchases(self):
+        """Costo medio (o FIFO) con giacenza: il costo lo fanno gli acquisti, un listino non lo cambia."""
+        self.ensure_one()
+        return self._fields.get('cost_method') is not None and self.cost_method in ('average', 'fifo') \
+            and self.qty_available > 0
 
     def ke_supplier_may_write_cost(self):
         """

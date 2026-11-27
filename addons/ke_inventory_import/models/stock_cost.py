@@ -164,7 +164,7 @@ def do_stock(job, env, file_string, options, cr, cancel_event=None):
     Variant = env['product.product']
     to_cost = {vid: c for vid, c in costs.items()
                if abs((Variant.browse(vid).standard_price or 0.0) - c) > 0.00001
-               or Variant.browse(vid).ke_cost_source != 'manual'}
+               or Variant.browse(vid).ke_cost_source not in ('manual', 'purchase')}
     cost_changed = sum(1 for vid, c in to_cost.items() if abs((Variant.browse(vid).standard_price or 0.0) - c) > 0.00001)
     not_storable = [vid for vid in qty_plan if not Variant.browse(vid).is_storable]
     for vid in not_storable:

@@ -1545,7 +1545,8 @@ class InventoryImportJob(models.Model):
         'Sovrascrivi il costo',
         help='Con la colonna "Prezzo costo" mappata: il costo del file sostituisce quello in Odoo anche se è del '
              'magazzino o scritto a mano. Senza spunta lo scrive solo dove manca o era già del listino. Un costo '
-             'vuoto o 0 nel file non cambia niente.')
+             'vuoto o 0 nel file non cambia niente. Con il costo medio i prodotti con giacenza non cambiano mai: '
+             'il loro costo lo fanno gli acquisti.')
     vendor_id = fields.Many2one(
         'res.partner', 'Fornitore del listino', domain=[('supplier_rank', '>', 0)],
         help='Con la colonna "Prezzo costo" mappata: il prezzo del file diventa anche il prezzo della riga di listino '

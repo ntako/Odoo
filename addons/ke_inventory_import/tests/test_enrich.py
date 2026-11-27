@@ -362,3 +362,118 @@ class TestEnrichVendorPricelist(TransactionCase):
         self.assertIn('Costi da scrivere (varianti): 0', again, 'già importato: la riga a 131,25 non conta')
         self.assertIn('righe da creare 0, da aggiornare 0', again)
         self.assertIn('Stesso articolo su più righe con prezzi diversi: 1', again, 'l\'avviso resta')
+
+
+@tagged('post_install', '-at_install')
+class TestCostFromPurchases(TransactionCase):
+    """Costo medio dagli acquisti (2026-11-27): fonte "Acquisti" e listini che non rivalutano il magazzino."""
+
+    def setUp(self):
+        super().setUp()
+        if 'cost_method' not in self.env['product.product']._fields:
+            self.skipTest('senza stock_account')
+        patcher = patch.object(self.env.cr, 'commit', lambda: None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.vendor = self.env['res.partner'].create({'name': 'ZZA Fornitore', 'is_company': True, 'supplier_rank': 1})
+        self.avco = self.env['product.category'].create({'name': 'ZZA Costo medio', 'property_cost_method': 'average'})
+        Tmpl = self.env['product.template']
+        mk = lambda code: Tmpl.create({'name': code, 'default_code': code, 'is_storable': True,
+                                       'categ_id': self.avco.id}).product_variant_id
+        self.stocked, self.empty, self.bought = mk('ZZA-1'), mk('ZZA-2'), mk('ZZA-3')
+        stock = self.env['stock.warehouse'].search([('company_id', '=', self.env.company.id)], limit=1).lot_stock_id
+        self.env['stock.quant']._update_available_quantity(self.stocked, stock, 5)
+        self.stocked.with_context(ke_cost_source='supplier').standard_price = 9.0
+
+    def _run(self, text, overwrite_cost=False):
+        job = self.env['inventory.import.job'].create({'enrich_only': True, 'delimiter': ';', 'dry_run': False})
+        do_enrich(job, self.env, text, dict(
+            delimiter=';', enrich_only=True, dry_run=False, match_ean=False, spec_text_lang='en_GB',
+            weight_unit='kg', volume_unit='cm', code_prefix='ZZA-', vendor_id=self.vendor.id,
+            overwrite_cost=overwrite_cost,
+            enrich_mapping=[{'column': c, 'target': t, 'default': '', 'spec': '', 'lang': ''}
+                            for c, t in (('Codice', 'default_code'), ('Netto', 'standard_price'))]), self.env.cr)
+        return job.error_log
+
+    def test_odoo_average_cost_is_purchase_source(self):
+        self.bought.with_context(disable_auto_revaluation=True).standard_price = 7.5   # come dopo un ricevimento
+        self.assertEqual(self.bought.ke_cost_source, 'purchase')
+        self.empty.standard_price = 3.0
+        self.empty.with_context(disable_auto_revaluation=True).standard_price = 3.0   # rettifica: costo uguale
+        self.assertEqual(self.empty.ke_cost_source, 'manual', 'costo non cambiato: la fonte resta')
+
+    def test_price_list_never_revalues_average_cost_stock(self):
+        self.bought.with_context(disable_auto_revaluation=True).standard_price = 7.5
+        log = self._run('Codice;Netto\n1;12\n2;4\n3;8\n', overwrite_cost=True)
+        self.assertEqual(self.stocked.standard_price, 9.0, 'giacenza a costo medio: nemmeno con la spunta')
+        self.assertEqual(self.empty.standard_price, 4.0, 'senza giacenza e senza costo: stima dal listino')
+        self.assertEqual(self.bought.standard_price, 8.0, 'senza giacenza: la spunta "Sovrascrivi" vale ancora')
+        self.assertIn('1 con giacenza a costo medio lasciati com\'erano', log)
+        sellers = self.env['product.supplierinfo'].search([('partner_id', '=', self.vendor.id)])
+        self.assertEqual(sorted(sellers.mapped('price')), [4.0, 8.0, 12.0], 'il listino del fornitore sì, sempre')
+
+    def test_price_list_keeps_purchase_cost(self):
+        self.bought.with_context(disable_auto_revaluation=True).standard_price = 7.5
+        self._run('Codice;Netto\n3;8\n')
+        self.assertEqual((self.bought.standard_price, self.bought.ke_cost_source), (7.5, 'purchase'))
+
+    def _receive(self, product, qty, price):
+        """Ricevimento dal fornitore: con un ordine d'acquisto se c'è purchase_stock, se no un movimento semplice."""
+        if 'purchase.order' in self.env and 'purchase_line_id' in self.env['stock.move']._fields:
+            po = self.env['purchase.order'].create({'partner_id': self.vendor.id, 'order_line': [
+                (0, 0, {'product_id': product.id, 'product_qty': qty, 'price_unit': price / 0.8, 'discount': 20.0})]})
+            po.button_confirm()
+            picking = po.picking_ids
+        else:
+            wh = self.env['stock.warehouse'].search([('company_id', '=', self.env.company.id)], limit=1)
+            picking = self.env['stock.picking'].create({
+                'picking_type_id': wh.in_type_id.id, 'location_id': self.env.ref('stock.stock_location_suppliers').id,
+                'location_dest_id': wh.lot_stock_id.id, 'move_ids': [(0, 0, {
+                    'product_id': product.id, 'product_uom_qty': qty, 'price_unit': price,
+                    'location_id': self.env.ref('stock.stock_location_suppliers').id,
+                    'location_dest_id': wh.lot_stock_id.id})]})
+            picking.action_confirm()
+        picking.move_ids.quantity = qty
+        picking.button_validate()
+
+    def test_first_purchase_values_zero_cost_stock(self):
+        """5 pz a costo 0 + 10 ricevuti a 8 € (10 € sconto 20%): costo 8, non 5,33."""
+        self.stocked.with_context(ke_cost_source='manual').standard_price = 0.0
+        self._receive(self.stocked, 10, 8.0)
+        self.assertEqual(self.stocked.qty_available, 15)
+        self.assertAlmostEqual(self.stocked.standard_price, 8.0, places=2)
+        self.assertEqual(self.stocked.ke_cost_source, 'purchase')
+
+    def test_average_unchanged_when_cost_known(self):
+        """Costo già presente: la regola non interviene, è la media normale (5 a 9 € + 10 a 8 € = 8,33)."""
+        self._receive(self.stocked, 10, 8.0)
+        self.assertAlmostEqual(self.stocked.standard_price, (5 * 9.0 + 10 * 8.0) / 15, places=2)
+
+    def test_landed_cost_after_first_purchase_valuation(self):
+        """Costo 0 → primo acquisto a 8 € → trasporto 30 € sui 10 ricevuti: (5×8 + 80 + 30) / 15 = 10."""
+        if 'stock.landed.cost' not in self.env or 'purchase_line_id' not in self.env['stock.move']._fields:
+            self.skipTest('senza stock_landed_costs e purchase_stock')
+        # Come in produzione: giacenza da una rettifica d'inventario e costo 0, tutti e due di giorni prima.
+        from datetime import timedelta
+        from odoo import fields
+        past = fields.Datetime.now() - timedelta(days=2)
+        product = self.env['product.template'].create({
+            'name': 'ZZA-4', 'default_code': 'ZZA-4', 'is_storable': True, 'categ_id': self.avco.id}).product_variant_id
+        product.with_context(valuation_date=past).standard_price = 0.0
+        stock = self.env['stock.warehouse'].search([('company_id', '=', self.env.company.id)], limit=1).lot_stock_id
+        self.env['stock.quant'].with_context(inventory_mode=True).create({
+            'product_id': product.id, 'location_id': stock.id, 'inventory_quantity': 5}).action_apply_inventory()
+        moves = self.env['stock.move'].search([('product_id', '=', product.id)])
+        moves.write({'date': past})
+        moves.move_line_ids.write({'date': past})
+        self.stocked = product
+        self._receive(self.stocked, 10, 8.0)
+        picking = self.env['stock.picking'].search([('product_id', '=', self.stocked.id),
+                                                    ('picking_type_code', '=', 'incoming')], order='id desc', limit=1)
+        service = self.env['product.product'].create({'name': 'ZZA Trasporto', 'type': 'service',
+                                                      'landed_cost_ok': True})
+        landed = self.env['stock.landed.cost'].create({'picking_ids': [(6, 0, picking.ids)], 'cost_lines': [(0, 0, {
+            'product_id': service.id, 'name': 'Trasporto', 'price_unit': 30.0, 'split_method': 'equal'})]})
+        landed.compute_landed_cost()
+        landed.button_validate()
+        self.assertAlmostEqual(self.stocked.standard_price, 10.0, places=2)
