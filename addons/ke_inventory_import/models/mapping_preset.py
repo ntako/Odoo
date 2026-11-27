@@ -70,6 +70,8 @@ class InventoryMappingPreset(models.Model):
 
     create_skip_values = fields.Text('Non creare né riattivare se')
     sheet_images = fields.Boolean('Immagini incollate nel foglio')
+    overwrite_list_price = fields.Boolean('Sovrascrivi il prezzo di vendita')
+    overwrite_cost = fields.Boolean('Sovrascrivi il costo')
     # Giacenze e costi dal magazzino (2026-11-24): vedi inventory.import.job.
     stock_mode = fields.Boolean('Giacenze e costi dal magazzino')
     qty_skip_values = fields.Text('Niente quantità per')

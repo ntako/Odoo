@@ -41,7 +41,9 @@ class ProductSpecKey(models.Model):
         if key:
             return key
         langs = set(self.env['res.lang'].search([]).mapped('code'))
-        first_lang, first_label = next(iter(labels.items()))
+        # Lingua principale: la prima attiva (database nuovo: magari solo l'inglese, it_IT non c'è ancora).
+        first_lang = next((l for l in labels if l in langs), 'en_US')
+        first_label = labels.get(first_lang) or next(iter(labels.values()))
         key = self.with_context(lang=first_lang).create({'code': code, 'name': first_label, 'sequence': sequence})
         for lang, label in labels.items():
             if lang in langs and lang != first_lang:

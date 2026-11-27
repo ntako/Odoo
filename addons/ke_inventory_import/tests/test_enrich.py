@@ -218,3 +218,60 @@ class TestSpecZero(TransactionCase):
                 self.assertIsNone(parse_spec(code, [zero]), f'{code} {zero!r}')
         self.assertEqual(parse_spec('bearings', ['0', '8']), ('text_all', '8'), 'vale la colonna successiva')
         self.assertEqual(parse_spec('bearings', ['10']), ('text_all', '10'))
+
+
+@tagged('post_install', '-at_install')
+class TestEnrichPrices(TransactionCase):
+    """Aggiornamento in blocco di prezzo di vendita e costo dall'arricchimento (2026-11-27)."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = patch.object(self.env.cr, 'commit', lambda: None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        Tmpl = self.env['product.template']
+        self.priced = Tmpl.create({'name': 'ZZP Canna', 'default_code': 'ZZP-1', 'list_price': 50.0})
+        self.unpriced = Tmpl.create({'name': 'ZZP Amo', 'default_code': 'ZZP-2', 'list_price': 0.0})
+        attr = self.env['product.attribute'].create({'name': 'ZZP Misura', 'value_ids': [
+            (0, 0, {'name': 'S'}), (0, 0, {'name': 'M'})]})
+        self.family = Tmpl.create({'name': 'ZZP Guanto', 'list_price': 20.0, 'attribute_line_ids': [
+            (0, 0, {'attribute_id': attr.id, 'value_ids': [(6, 0, attr.value_ids.ids)]})]})
+        self.small, self.medium = self.family.product_variant_ids
+        self.small.default_code, self.medium.default_code = 'ZZP-3', 'ZZP-4'
+        self.priced.product_variant_id.standard_price = 9.0   # a mano: fonte "manuale"
+
+    def _run(self, overwrite_price=False, overwrite_cost=False, dry_run=False):
+        job = self.env['inventory.import.job'].create({'enrich_only': True, 'delimiter': ';', 'dry_run': dry_run})
+        listino = 'Codice;Vendita;Costo\nZZP-1;59,90;12\nZZP-2;3,50;1\nZZP-3;24;\nZZP-4;0;\nZZP-9;10;5\n'
+        do_enrich(job, self.env, listino, dict(
+            delimiter=';', enrich_only=True, dry_run=dry_run, match_ean=False, spec_text_lang='en_GB',
+            weight_unit='kg', volume_unit='cm', supplier_tag='ZZP',
+            overwrite_list_price=overwrite_price, overwrite_cost=overwrite_cost,
+            enrich_mapping=[{'column': c, 'target': t, 'default': '', 'spec': '', 'lang': ''} for c, t in (
+                ('Codice', 'default_code'), ('Vendita', 'list_price'), ('Costo', 'standard_price'))]),
+            self.env.cr)
+        return job.error_log
+
+    def test_without_overwrite_only_missing(self):
+        log = self._run()
+        self.assertEqual(self.priced.list_price, 50.0, 'prezzo già presente: resta')
+        self.assertEqual(self.unpriced.list_price, 3.5, 'prezzo a 0: scritto')
+        self.assertEqual(self.priced.product_variant_id.standard_price, 9.0, 'costo manuale: resta')
+        self.assertEqual(self.unpriced.product_variant_id.standard_price, 1.0)
+        self.assertIn('Prezzi di vendita scritti o cambiati (varianti): 1; 2 diversi dal file', log)
+        self.assertIn('Costi scritti o cambiati (varianti): 1; 1 diversi dal file', log)
+
+    def test_overwrite_prices_and_costs(self):
+        log = self._run(overwrite_price=True, overwrite_cost=True)
+        self.assertEqual(self.priced.list_price, 59.9)
+        self.assertEqual(self.priced.product_variant_id.standard_price, 12.0, 'con la spunta anche il manuale')
+        self.assertEqual(self.priced.product_variant_id.ke_cost_source, 'supplier')
+        self.assertEqual((self.small.lst_price, self.small.ke_list_price), (24.0, 24.0), 'prezzo della variante')
+        self.assertEqual(self.family.list_price, 20.0, 'la famiglia non cambia')
+        self.assertEqual(self.medium.lst_price, 20.0, 'prezzo 0 nel file: niente')
+        self.assertIn('Prezzi di vendita scritti o cambiati (varianti): 3', log)
+
+    def test_dry_run_counts_without_writing(self):
+        log = self._run(overwrite_price=True, dry_run=True)
+        self.assertEqual((self.priced.list_price, self.unpriced.list_price, self.small.lst_price), (50.0, 0.0, 20.0))
+        self.assertIn('Prezzi di vendita da scrivere (varianti): 3', log)

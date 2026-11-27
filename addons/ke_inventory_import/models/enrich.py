@@ -140,6 +140,9 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
     Variant = env['product.product'].with_context(active_test=False)
     brand_lines = lines_by('_brand')
     cost_lines = lines_by('standard_price')
+    price_lines = lines_by('list_price')
+    overwrite_cost = bool(options.get('overwrite_cost'))
+    overwrite_price = bool(options.get('overwrite_list_price'))
     media_lines = lines_by('_media_url')
     Brand = env['ke.product.brand']
     brands = {}
@@ -166,7 +169,8 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
     dims = {t: (lines_by(t) or [None])[0] for t in ('weight', '_volume_l', '_volume_w', '_volume_h',
                                                    '_weight_unit', '_dim_unit')}
 
-    matched = unmatched = costs_written = media_written = 0
+    matched = unmatched = costs_written = prices_written = media_written = 0
+    costs_kept = prices_kept = 0   # diversi dal file, lasciati com'erano (senza la spunta "sovrascrivi")
     # Immagini incollate nel foglio (2026-11-24): quella della riga del modello vale per le righe sotto.
     sheet_images, current_image, imaged, images_written = options.get('sheet_images') or {}, None, set(), 0
     seen, texts_written, spec_writes, dims_written, spec_found = set(), {}, 0, 0, {}
@@ -203,6 +207,7 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
                 _note_family(families, vid, family_ref, family_name, by_code_match)
         brand_name = first_value(row, brand_lines, _value) or options.get('brand_name') or ''
         cost = next((c for c in (_price(_value(row, l)) for l in cost_lines) if c is not None), None)
+        price = next((c for c in (_price(_value(row, l)) for l in price_lines) if c is not None), None)
         urls = [u for u in (_value(row, l).strip() for l in media_lines) if u.startswith('http')]
         for variant in Variant.browse(ids):
             tmpl = variant.product_tmpl_id
@@ -216,16 +221,35 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
                     if not dry_run:
                         tmpl.image_1920 = base64.b64encode(image)
                     images_written += 1
+            # Costo del listino (2026-11-24): senza "Sovrascrivi il costo" solo dove manca o era già del
+            # listino, mai sopra il costo del magazzino o scritto a mano (product_cost.py); con la spunta
+            # sempre (aggiornamento dei costi in blocco, 2026-11-27). Prezzo 0 nel file = nessun prezzo.
+            write_cost = False
+            if cost and abs((variant.standard_price or 0.0) - cost) > 0.00001:
+                write_cost = overwrite_cost or variant.ke_supplier_may_write_cost()
+                costs_written += write_cost
+                costs_kept += not write_cost
+            # Prezzo di vendita (2026-11-27): senza "Sovrascrivi il prezzo di vendita" solo dove è 0; con la
+            # spunta sempre. Variante di una famiglia: il suo prezzo (ke_list_price), non quello della famiglia.
+            write_price = False
+            if price and abs((variant.lst_price or 0.0) - price) > 0.00001:
+                write_price = overwrite_price or not variant.lst_price
+                prices_written += write_price
+                prices_kept += not write_price
             if dry_run:
                 continue
             variant_vals = {}
             if raw and tag and (variant.ke_supplier_code != raw or variant.ke_supplier_tag != tag):
                 variant_vals.update(ke_supplier_code=raw, ke_supplier_tag=tag)
-            # Costo del listino (2026-11-24): solo dove manca o era già del listino; mai sopra il costo del
-            # magazzino o scritto a mano (product_cost.py). Prezzo 0 nel listino = nessun prezzo.
-            if cost and abs((variant.standard_price or 0.0) - cost) > 0.00001 and variant.ke_supplier_may_write_cost():
+            if write_cost:
                 variant_vals['standard_price'] = cost
-                costs_written += 1
+            if write_price:
+                if len(tmpl.product_variant_ids) > 1:
+                    variant_vals['ke_list_price'] = price
+                else:
+                    tmpl.list_price = price
+                    if variant.ke_list_price:   # resto di una famiglia: varrebbe al posto del prezzo
+                        variant_vals['ke_list_price'] = 0.0
             if variant_vals:
                 variant.with_context(ke_cost_source='supplier').write(variant_vals)
             if urls:
@@ -295,9 +319,18 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
     ]
     if created:
         summary += _created_summary(created, dry_run)
+    verb = 'da scrivere' if dry_run else 'scritti o cambiati'
+    if cost_lines:
+        summary.append(f'Costi {verb} (varianti): {costs_written}'
+                       + (f'; {costs_kept} diversi dal file lasciati com\'erano (costo del magazzino o scritto a '
+                          f'mano: spunta "Sovrascrivi il costo" per cambiarli)' if costs_kept else ''))
+    if price_lines:
+        summary.append(f'Prezzi di vendita {verb} (varianti): {prices_written}'
+                       + (f'; {prices_kept} diversi dal file lasciati com\'erano (spunta "Sovrascrivi il prezzo '
+                          f'di vendita" per cambiarli)' if prices_kept else ''))
     if not dry_run:
         summary += [
-            f'Costi scritti o cambiati (varianti): {costs_written}; immagini (indirizzi) aggiornate: {media_written}',
+            f'Immagini (indirizzi) aggiornate: {media_written}',
             'Testi del fornitore scritti per lingua: '
             + (', '.join(f'{k} {v}' for k, v in sorted(texts_written.items())) or 'nessuno'),
             f'Valori di specifiche scritti o aggiornati (tutte le lingue): {spec_writes}',

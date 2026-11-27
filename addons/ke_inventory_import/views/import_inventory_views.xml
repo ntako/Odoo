@@ -49,6 +49,8 @@
                             <field name="create_skip_values" invisible="not enrich_only or not create_missing"
                                    placeholder="Dropped"/>
                             <field name="sheet_images" invisible="not enrich_only"/>
+                            <field name="overwrite_list_price" invisible="not enrich_only"/>
+                            <field name="overwrite_cost" invisible="not enrich_only"/>
                             <field name="stock_mode" invisible="enrich_only"/>
                             <field name="stock_location_id" invisible="not stock_mode"/>
                             <field name="sublocations" invisible="not stock_mode"/>
@@ -221,6 +223,8 @@
                             <field name="create_skip_values" invisible="not enrich_only or not create_missing"
                                    placeholder="Dropped"/>
                             <field name="sheet_images" invisible="not enrich_only"/>
+                            <field name="overwrite_list_price" invisible="not enrich_only"/>
+                            <field name="overwrite_cost" invisible="not enrich_only"/>
                             <field name="dry_run" invisible="not enrich_only"/>
                         </group>
                         <group string="Opzioni" invisible="enrich_only or stock_mode">

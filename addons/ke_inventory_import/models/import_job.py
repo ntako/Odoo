@@ -1535,6 +1535,17 @@ class InventoryImportJob(models.Model):
         'Immagini incollate nel foglio',
         help='File Excel con le immagini dentro il foglio (fotolistino C4): l\'immagine sulla riga di un modello '
              'diventa l\'immagine principale dei suoi prodotti, solo se non ne hanno già una.')
+    # Aggiornamento prezzi in blocco (2026-11-27): senza spunta il file scrive solo dove manca.
+    overwrite_list_price = fields.Boolean(
+        'Sovrascrivi il prezzo di vendita',
+        help='Con la colonna "Prezzo vendita" mappata: il prezzo del file sostituisce quello in Odoo anche se c\'è '
+             'già (aggiornamento dei listini). Senza spunta lo scrive solo dove è 0. Nelle famiglie va sul prezzo '
+             'della variante. Un prezzo vuoto o 0 nel file non cambia niente.')
+    overwrite_cost = fields.Boolean(
+        'Sovrascrivi il costo',
+        help='Con la colonna "Prezzo costo" mappata: il costo del file sostituisce quello in Odoo anche se è del '
+             'magazzino o scritto a mano. Senza spunta lo scrive solo dove manca o era già del listino. Un costo '
+             'vuoto o 0 nel file non cambia niente.')
     create_skip_values = fields.Text(
         'Non creare né riattivare se',
         help='Uno per riga: se una cella della riga è uguale (es. "Dropped" nella colonna "Drop vs New" di Pure '
@@ -1613,6 +1624,7 @@ class InventoryImportJob(models.Model):
                 'create_missing': self.create_missing, 'code_suffix': self.code_suffix,
                 'brand_name': self.brand_name, 'family_from_name': self.family_from_name,
                 'create_skip_values': self.create_skip_values, 'sheet_images': self.sheet_images,
+                'overwrite_list_price': self.overwrite_list_price, 'overwrite_cost': self.overwrite_cost,
                 'stock_mode': self.stock_mode, 'qty_skip_values': self.qty_skip_values,
                 'sublocations': self.sublocations, 'stock_location_id': self.location_id.id}
 
@@ -1642,6 +1654,8 @@ class InventoryImportJob(models.Model):
         self.family_from_name = preset.family_from_name
         self.create_skip_values = preset.create_skip_values
         self.sheet_images = preset.sheet_images
+        self.overwrite_list_price = preset.overwrite_list_price
+        self.overwrite_cost = preset.overwrite_cost
         self.stock_mode = preset.stock_mode
         self.qty_skip_values = preset.qty_skip_values
         self.sublocations = preset.sublocations
@@ -1830,6 +1844,8 @@ class InventoryImportJob(models.Model):
             brand_name=(self.brand_name or '').strip(),
             family_from_name=self.family_from_name,
             create_skip_values=self.create_skip_values or '',
+            overwrite_list_price=self.overwrite_list_price,
+            overwrite_cost=self.overwrite_cost,
             sheet_images=self._sheet_images(),
             supplier_tag=(self.code_prefix or '').strip() or (self.preset_id.name or ''),
             enrich_mapping=[{
