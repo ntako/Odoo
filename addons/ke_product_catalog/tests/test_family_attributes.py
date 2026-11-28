@@ -96,3 +96,14 @@ class TestFamilyAttributes(TransactionCase):
         with self.assertRaisesRegex(Exception, 'manca la specifica'):
             self.tmpl.ke_apply_variant_attributes(['length', 'rod_power'])
         self.assertEqual(len(self.tmpl._ke_variant_attribute_lines()), 1, 'niente a metà')
+
+    def test_no_proposal_when_two_variants_have_identical_specs(self):
+        twin = self.variants[1]
+        for lang, length in (('it_IT', '2,10 m'), ('en_US', '2.10 m')):
+            self.tmpl._ke_set_specs({self.keys['length']: length, self.keys['rod_power']: 'M',
+                                     self.keys['casting_weight']: '10-30 g'}, 'supplier', lang, variant=twin)
+        skipped = []
+        self.Proposal.with_context(ke_attr_skipped=skipped).propose()
+        self.assertFalse(self.Proposal.search([('product_tmpl_id', '=', self.tmpl.id)]),
+                         'stesso articolo due volte: nessuna proposta che poi non si può applicare')
+        self.assertIn(self.tmpl.id, skipped)

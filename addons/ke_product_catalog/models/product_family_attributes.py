@@ -348,9 +348,11 @@ class ProductAttributeProposal(models.Model):
 
     def action_propose_all(self):
         # Niente @api.model: il bottone nell'intestazione della lista passa gli id selezionati.
-        created = self.browse().propose()
+        skipped = []
+        created = self.browse().with_context(ke_attr_skipped=skipped).propose()
         action = self.env['ir.actions.act_window']._for_xml_id('ke_product_catalog.action_ke_attribute_proposal')
-        action['name'] = f'Proposte di attributi ({created} da valutare)'
+        action['name'] = f'Proposte di attributi ({created} da valutare' + (
+            f', {len(skipped)} famiglie con varianti che le specifiche non distinguono' if skipped else '') + ')'
         return action
 
     # ------------------------------------------------------------------
@@ -396,6 +398,12 @@ class ProductAttributeProposal(models.Model):
         return variants, common, own, current
 
     @staticmethod
+    def _canon(value):
+        """Valore di una specifica come lo confronta "Applica" (inglese, se no la prima lingua)."""
+        value = value or {}
+        return (value.get('en_US') or next(iter(value.values()), '') or '').strip().casefold()
+
+    @staticmethod
     def _summary(pairs_by_attr, limit=6):
         out = []
         for name, values in pairs_by_attr:
@@ -427,6 +435,12 @@ class ProductAttributeProposal(models.Model):
                 continue
             codes = Tmpl._ke_pick_label_keys(values)
             if not codes:
+                continue
+            # Varianti che le specifiche non distinguono: di solito articoli diversi a cui manca la specifica
+            # che li separa (testine dello stesso amo con pesi diversi, peso assente), a volte lo stesso
+            # articolo con due codici ("PFS-1404419" e "PFS-1092619."). "Applica" fallirebbe: niente proposta.
+            if len({tuple(self._canon(values[vid].get(c)) for c in codes) for vid in vids}) < len(vids):
+                self.env.context.get('ke_attr_skipped', []).append(tid)
                 continue
             attr_ids = sorted({a for vid in vids for a, _n in current[vid]})
             now_codes = [attr_info(a)[0] for a in attr_ids]
