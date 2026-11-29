@@ -131,6 +131,9 @@ class ProductTemplate(models.Model):
                              'key_id': key.id, 'value': value, 'source': source})
                 changed += 1
             elif raw.get(row.id) != value or row.source != source:
+                # Il valore letto in questa lingua può essere il ripiego en_US: se è uguale, Odoo salta la
+                # scrittura (la lingua non veniva mai salvata e ogni import la riscriveva, 2026-11-29).
+                row.invalidate_recordset(['value'])
                 row.write({'value': value, 'source': source})
                 changed += 1
         return changed

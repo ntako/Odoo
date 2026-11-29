@@ -10,6 +10,7 @@ MAPPING_TARGETS = [
     ('_skip',         '— Ignora colonna —'),
     # --- Catalogo fornitore (2026-11-17, usati dall'arricchimento) ---
     ('_spec',              'Specifica tecnica (scegli quale)'),
+    ('_spec_text',         'Specifiche dalla descrizione, dove le colonne sono vuote (tutte, o quella scelta)'),
     ('_supplier_copy',     'Testo fornitore (scegli la lingua)'),
     ('_supplier_bullets',  'Punti elenco fornitore (scegli la lingua)'),
     ('_supplier_category', 'Categoria fornitore (più colonne unite con " / ")'),
@@ -19,6 +20,8 @@ MAPPING_TARGETS = [
     ('_supplier_family_name', 'Nome famiglia fornitore'),
     ('_brand',             'Marca'),
     ('_media_url',         'Immagine (indirizzo: galleria, senza scaricarla)'),
+    ('_pack_qty',          'Pezzi per confezione del prezzo (numero, o descrizione con "/6b", "*10b/10pcs")'),
+    ('_discount_group',    'Gruppo per lo sconto del fornitore (più colonne unite con " / ")'),
     ('_image_url',    'URL immagine prodotto (scarica e salva)'),
     ('_attribute',    'Attributo prodotto'),
     ('_category',     'Categoria (trova/crea)'),
@@ -107,7 +110,8 @@ class MappingLineExtras(models.AbstractModel):
         'ke.product.spec.key', string='Specifica',
         help='Per "Specifica tecnica": quale. Unità, conversioni e valori fissi li decide la specifica. '
              'Più colonne sulla stessa specifica: vale la prima con un valore (per i valori fissi, '
-             'es. la tecnica, si leggono tutte insieme).')
+             'es. la tecnica, si leggono tutte insieme). Per "Specifiche dalla descrizione": solo questa '
+             '(vuota: lunghezza, diametro, peso, grammatura, carico, misura amo, pezzi e colore).')
     lang_code = fields.Selection(_lang_selection, string='Lingua',
                                  help='Per testo e punti elenco del fornitore: la lingua della colonna.')
 

@@ -27,6 +27,8 @@ import re
 from odoo import fields
 
 from odoo.addons.ke_product_catalog.spec_rules import SPEC_KEYS, parse_spec, render, render_own
+
+from .spec_from_text import TextSpecs
 from odoo.addons.ke_product_catalog.models.product_supplier_texts import _split_bullets
 
 from .catalog_create import RowFamilies, apply_names, archived_index, create_families, first_value, revive
@@ -55,6 +57,47 @@ def _supplier_index(env, tag):
                                                 ['ke_supplier_code']):
         out.setdefault(v['ke_supplier_code'].strip().upper(), []).append(v['id'])
     return out
+
+
+def _discount(text):
+    """Sconto a cascata: "50+10" → 55 (%). Vuoto o non valido → 0."""
+    left = 1.0
+    for part in re.split(r'[+]', str(text or '')):
+        value = _price(part)
+        if value:
+            left *= max(0.0, 1 - min(value, 100.0) / 100)
+    return round((1 - left) * 100, 4)
+
+
+def _discount_rules(text):
+    """Righe "gruppo: sconto" (anche "gruppo = 50+10") → {gruppo in minuscolo: sconto %}."""
+    rules = {}
+    for line in str(text or '').splitlines():
+        if re.search(r'[:=]', line):
+            key, value = re.split(r'[:=]', line, maxsplit=1)
+            if key.strip():
+                rules[key.strip().casefold()] = _discount(value)
+    return rules
+
+
+def _pack(row, lines):
+    """
+    Pezzi della confezione a cui si riferisce il prezzo (2026-11-27): un numero, la sigla C4 "UM" ("CF4", "C10";
+    "PZ" e "CP" = coppia restano 1), o la descrizione Trabucco "mt.300/6b" (6 bobine), "*10b/10pcs" (10 bustine da
+    10). Altrimenti 1.
+    """
+    for line in lines:
+        text = _value(row, line).strip()
+        if not text:
+            continue
+        number = _price(text) if re.fullmatch(r'[\d.,\s]+', text) else None
+        if number and number > 1:
+            return int(round(number))
+        match = (re.search(r'[/*]\s*(\d+)\s*b\b', text, re.I)               # Trabucco "/6b", "*10b/10pcs"
+                 or re.fullmatch(r'(?:CF|C|CONF\.?)\s*(\d+)', text, re.I))      # C4 UM "CF4", "C10"
+        if match and int(match.group(1)) > 1:
+            return int(match.group(1))
+    return 1
 
 
 def _real_code(text):
@@ -175,6 +218,23 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
     vendor = env['res.partner'].browse(options['vendor_id']) if options.get('vendor_id') and cost_lines else None
     sellers = _seller_index(env, vendor) if vendor else {}
     sellers_created, sellers_updated = set(), set()
+    # Listini lordi (2026-11-27): il prezzo del file diviso per i pezzi della confezione è il prezzo della riga di
+    # listino; lo sconto del fornitore (o del suo gruppo) va nella riga, e il costo stimato è il netto.
+    pack_lines, group_lines = lines_by('_pack_qty'), lines_by('_discount_group')
+    base_discount = _discount(options.get('supplier_discount'))
+    discount_rules = _discount_rules(options.get('discount_rules'))
+    packed_rows = ruled_rows = 0
+
+    def discount_for(row):
+        parts = [v for v in (_value(row, l).strip() for l in group_lines) if v]
+        if parts:
+            whole = ' / '.join(parts).casefold()
+            if whole in discount_rules:
+                return discount_rules[whole], True
+            for part in parts:
+                if part.casefold() in discount_rules:
+                    return discount_rules[part.casefold()], True
+        return base_discount, False
     media_lines = lines_by('_media_url')
     Brand = env['ke.product.brand']
     brands = {}
@@ -186,11 +246,12 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
     for line in lines_by('_spec'):
         if line['spec']:
             spec_lines.setdefault(line['spec'], []).append(line)
+    text_specs = TextSpecs(lines_by, spec_lines, rows, _value, text_lang, options.get('color_codes'))   # specifiche dalla descrizione
     keys = {}
-    if spec_lines and not dry_run:
+    if (spec_lines or text_specs.codes) and not dry_run:
         Key = env['ke.product.spec.key'].sudo()
         keys = {c: Key._ensure(c, SPEC_KEYS[c][1], SPEC_KEYS[c][0]) if c in SPEC_KEYS
-                else Key.search([('code', '=', c)], limit=1) for c in spec_lines}
+                else Key.search([('code', '=', c)], limit=1) for c in set(spec_lines) | text_specs.codes}
     text_cols = {}
     for target, field in (('_supplier_copy', 'copy'), ('_supplier_bullets', 'bullets')):
         for line in lines_by(target):
@@ -212,12 +273,29 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
     names = {}   # template → nomi commerciali delle sue righe (famiglie: la parte comune)
     families = {}   # variante → [codice famiglia, nome, abbinata per codice, ambigua]
     # Ultima riga del file con un costo / un prezzo di vendita per ogni variante: è quella che vale.
+    # Articoli riconosciuti per codice in qualche riga del file (2026-11-27): un'altra riga non li prende solo per
+    # EAN. Listino Fonderia: "AMZPALLI12-25" (palline, non in Odoo) aveva l'EAN di "AMZ30.2-50" e ne prendeva il
+    # prezzo (91,875 € invece di 3,224) e il codice fornitore.
+    code_claimed = set()
+    for row in rows:
+        if junk_code(row):
+            continue
+        raw, ids, row_by_code = match(row)
+        if raw and ids and row_by_code:
+            code_claimed.update(ids)
+    ean_conflicts = []   # (codice del file, codice Odoo dell'articolo già preso per codice)
+
+    def own_ids(ids, row_by_code):
+        """Le varianti della riga: per EAN solo quelle che nessun'altra riga del file riconosce per codice."""
+        return ids if row_by_code or not ids else [vid for vid in ids if vid not in code_claimed]
+
     last_cost_row, last_price_row = {}, {}
     if cost_lines or price_lines:
         for n, row in enumerate(rows, 1):
             if junk_code(row):
                 continue
             raw, ids, _by_code = match(row)
+            ids = own_ids(ids, _by_code)
             if not raw or not ids:      # intestazione o riga non in Odoo: non scrive prezzi
                 continue
             row_cost = next((c for c in (_price(_value(row, l)) for l in cost_lines) if c is not None), None)
@@ -242,6 +320,11 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
             current_image = sheet_images.get(n)
             continue
         image = sheet_images.get(n) or current_image
+        kept = own_ids(ids, by_code_match)
+        if ids and not kept:
+            ean_conflicts.append((raw, ', '.join(Variant.browse(ids).mapped(lambda v: v.default_code or v.display_name))))
+            continue
+        ids = kept
         if not ids:
             unmatched += 1
             continue
@@ -252,6 +335,7 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
             if spec:
                 specs[spec_code] = spec
                 spec_found[spec_code] = spec_found.get(spec_code, 0) + 1
+        text_specs.add(row, specs)
 
         supplier_name = next((re.sub(r'\s+', ' ', _value(row, l)).strip() for l in lines_by('_supplier_name')
                               if _value(row, l).strip()), '')
@@ -261,6 +345,14 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
                 _note_family(families, vid, family_ref, family_name, by_code_match)
         brand_name = first_value(row, brand_lines, _value) or options.get('brand_name') or ''
         cost = next((c for c in (_price(_value(row, l)) for l in cost_lines) if c is not None), None)
+        gross, discount = None, 0.0
+        if cost:
+            pack = _pack(row, pack_lines)
+            discount, ruled = discount_for(row)
+            packed_rows += pack > 1
+            ruled_rows += ruled
+            gross = round(cost / pack, 4)                        # prezzo di listino al pezzo
+            cost = round(gross * (1 - discount / 100), 4)        # netto: la stima del costo
         price = next((c for c in (_price(_value(row, l)) for l in price_lines) if c is not None), None)
         urls = [u for u in (_value(row, l).strip() for l in media_lines) if u.startswith('http')]
         for variant in Variant.browse(ids):
@@ -300,6 +392,7 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
                 write_price = overwrite_price or not variant.lst_price
                 (prices_written if write_price else prices_kept).add(variant.id)
             seller_vals = None
+            final_gross = gross if final_cost else None
             if vendor and final_cost:
                 single = len(tmpl.product_variant_ids) == 1
                 seller = sellers.get(variant.id) or (single and sellers.get(('tmpl', tmpl.id)))
@@ -309,8 +402,10 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
                     pass
                 elif seller:
                     seller_vals = {}
-                    if abs((seller.price or 0.0) - final_cost) > 0.00001:
-                        seller_vals['price'] = final_cost
+                    if abs((seller.price or 0.0) - final_gross) > 0.00001:
+                        seller_vals['price'] = final_gross
+                    if abs((seller.discount or 0.0) - discount) > 0.00001:
+                        seller_vals['discount'] = discount
                     if supplier_code and seller.product_code != supplier_code:
                         seller_vals['product_code'] = supplier_code
                     if seller_vals:
@@ -327,7 +422,8 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
                 else:
                     sellers[variant.id] = env['product.supplierinfo'].create({
                         'partner_id': vendor.id, 'product_tmpl_id': tmpl.id, 'product_id': variant.id,
-                        'price': final_cost, 'min_qty': 0.0, 'product_code': supplier_code or False})
+                        'price': final_gross, 'discount': discount, 'min_qty': 0.0,
+                        'product_code': supplier_code or False})
             variant_vals = {}
             if raw and tag and (variant.ke_supplier_code != raw or variant.ke_supplier_tag != tag):
                 variant_vals.update(ke_supplier_code=raw, ke_supplier_tag=tag)
@@ -416,6 +512,10 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
                           f'mano: spunta "Sovrascrivi il costo" per cambiarli)' if costs_kept - costs_written else '')
                        + (f'; {len(costs_by_purchases)} con giacenza a costo medio lasciati com\'erano (il costo lo '
                           f'fanno gli acquisti)' if costs_by_purchases else ''))
+    if pack_lines or base_discount or discount_rules:
+        summary.append(f'Prezzi del listino: {packed_rows} righe divise per i pezzi della confezione; sconto del '
+                       f'fornitore {base_discount:g}%' + (f', sconto del gruppo su {ruled_rows} righe '
+                       f'({len(discount_rules)} gruppi)' if discount_rules else '') + '; costo stimato = netto')
     if vendor:
         summary.append(f'Listino fornitore {vendor.name}: righe {"da creare" if dry_run else "create"} {len(sellers_created)}, '
                        f'{"da aggiornare" if dry_run else "aggiornate"} {len(sellers_updated - sellers_created)} (prezzo o codice del fornitore)')
@@ -445,9 +545,13 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
     if spec_found:
         summary.append('Specifiche trovate nelle righe abbinate: ' + ', '.join(
             f'{labels[c]} {n}' for c, n in sorted(spec_found.items(), key=lambda kv: -kv[1])))
+    summary += text_specs.summary()
     if cost_conflicts:
         summary.append(f'Stesso articolo su più righe con prezzi diversi: {len(cost_conflicts)}, vale l\'ultima riga (es. '
                        + '; '.join(f'{c} {a:g} e {b:g}' for c, a, b in list(cost_conflicts.values())[:10]) + ')')
+    if ean_conflicts:
+        summary.append(f'Righe con l\'EAN di un articolo che un\'altra riga del file riconosce per codice, saltate: '
+                       f'{len(ean_conflicts)} (es. ' + '; '.join(f'{a} → {b}' for a, b in ean_conflicts[:10]) + ')')
     if junk_rows:
         summary.append(f'Righe con un codice senza lettere né cifre (es. "-"), saltate: {junk_rows}')
     if prefix:

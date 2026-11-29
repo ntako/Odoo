@@ -1547,6 +1547,19 @@ class InventoryImportJob(models.Model):
              'magazzino o scritto a mano. Senza spunta lo scrive solo dove manca o era già del listino. Un costo '
              'vuoto o 0 nel file non cambia niente. Con il costo medio i prodotti con giacenza non cambiano mai: '
              'il loro costo lo fanno gli acquisti.')
+    supplier_discount = fields.Char(
+        'Sconto del fornitore',
+        help='Sconto sul prezzo del listino, anche a cascata: "50+10" = 55%. Va nella riga di listino del fornitore '
+             '(l\'ordine lo propone) e il costo stimato è il netto. Vuoto: il listino è già netto.')
+    discount_rules = fields.Text(
+        'Sconti per gruppo',
+        help='Uno per riga, "gruppo: sconto" (es. "TR-080: 43", "Berkley / Line: 50+6"): vale per le righe con quel '
+             'valore nelle colonne mappate a "Gruppo per lo sconto"; le altre hanno lo sconto del fornitore.')
+    color_codes = fields.Text(
+        'Sigle dei colori',
+        help='Una per riga, "sigla = colore" (es. "S MAC AYU = Mackerel Ayu"): il colore delle righe che finiscono con '
+             'quella sigla, dove il file non lo dà. Vale anche senza la lettera dell\'azione davanti ("MAC AYU" per "S MAC AYU" '
+             'e "FS MAC AYU") e sopra le sigle imparate dal file. Le sigle che il file non spiega sono nel riepilogo.')
     vendor_id = fields.Many2one(
         'res.partner', 'Fornitore del listino', domain=[('supplier_rank', '>', 0)],
         help='Con la colonna "Prezzo costo" mappata: il prezzo del file diventa anche il prezzo della riga di listino '
@@ -1632,6 +1645,8 @@ class InventoryImportJob(models.Model):
                 'create_skip_values': self.create_skip_values, 'sheet_images': self.sheet_images,
                 'overwrite_list_price': self.overwrite_list_price, 'overwrite_cost': self.overwrite_cost,
                 'vendor_id': self.vendor_id.id,
+                'supplier_discount': self.supplier_discount, 'discount_rules': self.discount_rules,
+                'color_codes': self.color_codes,
                 'stock_mode': self.stock_mode, 'qty_skip_values': self.qty_skip_values,
                 'sublocations': self.sublocations, 'stock_location_id': self.location_id.id}
 
@@ -1664,6 +1679,9 @@ class InventoryImportJob(models.Model):
         self.overwrite_list_price = preset.overwrite_list_price
         self.overwrite_cost = preset.overwrite_cost
         self.vendor_id = preset.vendor_id
+        self.supplier_discount = preset.supplier_discount
+        self.discount_rules = preset.discount_rules
+        self.color_codes = preset.color_codes
         self.stock_mode = preset.stock_mode
         self.qty_skip_values = preset.qty_skip_values
         self.sublocations = preset.sublocations
@@ -1855,6 +1873,9 @@ class InventoryImportJob(models.Model):
             overwrite_list_price=self.overwrite_list_price,
             overwrite_cost=self.overwrite_cost,
             vendor_id=self.vendor_id.id,
+            supplier_discount=self.supplier_discount or '',
+            discount_rules=self.discount_rules or '',
+            color_codes=self.color_codes or '',
             sheet_images=self._sheet_images(),
             supplier_tag=(self.code_prefix or '').strip() or (self.preset_id.name or ''),
             enrich_mapping=[{

@@ -6,6 +6,8 @@
     <function model="inventory.mapping.preset" name="_ke_add_purefishing_family_lines"/>
     <!-- Trabucco, Tubertini, Lineaeffe, C4 (2026-11-20): creati una volta, poi modificabili. -->
     <function model="inventory.mapping.preset" name="_ke_create_supplier_presets"/>
+    <!-- Specifiche dalla descrizione (2026-11-28): anche nei preset già esistenti. -->
+    <function model="inventory.mapping.preset" name="_ke_add_spec_text_lines"/>
     <!-- File del magazzino (2026-11-24): giacenze di Cavallino e costi. -->
     <function model="inventory.mapping.preset" name="_ke_create_stock_preset"/>
 </odoo>

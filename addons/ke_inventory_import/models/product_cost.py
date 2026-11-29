@@ -12,7 +12,7 @@ disable_auto_revaluation. Quei costi valgono "Acquisti": i listini non li cambia
 il costo di un prodotto con giacenza a costo medio: sarebbe una rivalutazione del magazzino al prezzo di
 listino, non a quello pagato.
 """
-from odoo import fields, models
+from odoo import api, fields, models
 
 COST_SOURCES = [('supplier', 'Listino fornitore'), ('manual', 'Manuale / magazzino'),
                 ('purchase', 'Acquisti (costo medio)')]
@@ -55,3 +55,25 @@ class ProductProduct(models.Model):
         """
         self.ensure_one()
         return not self.standard_price or self.ke_cost_source == 'supplier'
+
+
+class ProductTemplate(models.Model):
+    _inherit = 'product.template'
+
+    # Nella scheda prodotto accanto al Costo, e come filtro (2026-11-27). Prodotto con una variante: la sua fonte;
+    # famiglia: il costo è per variante, si vede nella scheda della variante.
+    ke_cost_source = fields.Selection(
+        COST_SOURCES, string='Fonte del costo', compute='_compute_ke_cost_source',
+        search='_search_ke_cost_source',
+        help='Chi ha scritto il costo. Listino fornitore: l\'import di un listino, lo aggiorna il listino successivo. '
+             'Manuale / magazzino: scritto a mano nella scheda o dal file del magazzino, i listini non lo cambiano. '
+             'Acquisti: calcolato da Odoo con i ricevimenti e i costi di sbarco (costo medio).')
+
+    @api.depends('product_variant_ids.ke_cost_source')
+    def _compute_ke_cost_source(self):
+        for tmpl in self:
+            variants = tmpl.product_variant_ids
+            tmpl.ke_cost_source = variants.ke_cost_source if len(variants) == 1 else False
+
+    def _search_ke_cost_source(self, operator, value):
+        return [('product_variant_ids.ke_cost_source', operator, value)]

@@ -57,3 +57,17 @@ class TestProductSpec(TransactionCase):
         self.tmpl._ke_set_specs({self.ratio: '7.3:1'}, 'supplier', 'en_US')
         self.assertEqual(self._values('it_IT')['zz_ratio'], '7,3:1')
         self.assertEqual(self._values('en_US')['zz_ratio'], '7.3:1')
+
+    def test_language_saved_when_fallback_already_read(self):
+        """
+        Valore letto in tedesco prima di scriverlo: Odoo dava il ripiego en_US, uguale, e saltava la scrittura;
+        la lingua non veniva mai salvata e ogni import la riscriveva (1.963 valori, 2026-11-29).
+        """
+        self.env['res.lang']._activate_lang('de_DE')
+        self.tmpl._ke_set_specs({self.color: 'Bloody'}, 'supplier', 'en_US')
+        self.assertEqual(self._values('de_DE')['zz_color'], 'Bloody', 'ripiego letto e messo in cache')
+        self.assertEqual(self.tmpl._ke_set_specs({self.color: 'Bloody'}, 'supplier', 'de_DE'), 1)
+        self.env.flush_all()
+        self.env.cr.execute('SELECT value FROM ke_product_spec WHERE product_tmpl_id = %s', (self.tmpl.id,))
+        self.assertEqual(self.env.cr.fetchone()[0].get('de_DE'), 'Bloody')
+        self.assertEqual(self.tmpl._ke_set_specs({self.color: 'Bloody'}, 'supplier', 'de_DE'), 0, 'secondo giro: niente')

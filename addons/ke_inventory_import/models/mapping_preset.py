@@ -74,6 +74,9 @@ class InventoryMappingPreset(models.Model):
     overwrite_cost = fields.Boolean('Sovrascrivi il costo')
     vendor_id = fields.Many2one('res.partner', 'Fornitore del listino', domain=[('supplier_rank', '>', 0)],
                                 ondelete='set null')
+    supplier_discount = fields.Char('Sconto del fornitore')
+    discount_rules = fields.Text('Sconti per gruppo')
+    color_codes = fields.Text('Sigle dei colori')
     # Giacenze e costi dal magazzino (2026-11-24): vedi inventory.import.job.
     stock_mode = fields.Boolean('Giacenze e costi dal magazzino')
     qty_skip_values = fields.Text('Niente quantità per')
@@ -126,6 +129,7 @@ class InventoryMappingPreset(models.Model):
     _PUREFISHING_ENRICH = {
         'name': 'Pure Fishing EMEA (arricchimento)',
         'fields': [('SAP', 'default_code'), ('EAN/UPC', 'barcode'), ('SAP Description', 'name'),
+                   ('SAP Description', '_spec_text'),
                    ('Master Description', '_supplier_name'), ('Brand', '_brand'),
                    ('Master code', '_supplier_family_ref'), ('Master Description', '_supplier_family_name'),
                    ('Category', '_supplier_category'), ('SubCategory', '_supplier_category'),
@@ -189,7 +193,7 @@ class InventoryMappingPreset(models.Model):
         self.create({
             'name': conf['name'], 'delimiter': ';', 'enrich_only': True, 'code_prefix': 'PFS-',
             'match_ean': True, 'spec_text_lang': 'en_GB', 'weight_unit': 'kg', 'volume_unit': 'cm',
-            'create_skip_values': self._PUREFISHING_SKIP,
+            'create_skip_values': self._PUREFISHING_SKIP, 'color_codes': self._PUREFISHING_COLOR_CODES,
             'line_ids': [(0, 0, l) for l in lines],
         })
 
@@ -198,24 +202,52 @@ class InventoryMappingPreset(models.Model):
     # intestazione "Modello"); niente specifiche né testi in più lingue. Costo = prezzo di listino.
     _SUPPLIER_PRESETS = [
         {'name': 'Trabucco (catalogo)', 'code_prefix': 'TRA-', 'brand_name': 'Trabucco', 'family_from_name': True,
-         'fields': [('Codice Articolo', 'default_code'), ('Descrizione Articolo', 'name'), ('EAN', 'barcode'),
+         'fields': [('Codice Articolo', 'default_code'), ('Descrizione Articolo', 'name'), ('Descrizione Articolo', '_spec_text'), ('EAN', 'barcode'),
                     ('Prezzo', 'standard_price'), ('Codice Categoria Articolo', '_supplier_category')]},
         # Marca: colonna "Brand" (Tubertini, Seika, Ryobi…); vuota in 1.379 righe su 7.072 → Tubertini.
         {'name': 'Tubertini (catalogo)', 'code_prefix': 'TUB-', 'code_suffix': 'XX', 'brand_name': 'Tubertini',
          'family_from_name': True,
-         'fields': [('Codice', 'default_code'), ('Descrizione', 'name'), ('Brand', '_brand'),
+         'fields': [('Codice', 'default_code'), ('Descrizione', 'name'), ('Descrizione', '_spec_text'), ('Brand', '_brand'),
                     ('Barcode EAN13', 'barcode'), ('Gruppo', '_supplier_category'),
                     ('Prezzo Listino', 'standard_price')]},
         {'name': 'Lineaeffe (catalogo)', 'code_prefix': 'LNF-', 'brand_name': 'Lineaeffe', 'family_from_name': True,
          'fields': [('CODE', 'default_code'), ('CODICE A BARRE', 'barcode'), ('DESCRIZIONE', 'name'),
+                    ('DESCRIZIONE', '_spec_text'),
                     ('€ PRICE LIST 2026', 'standard_price')]},
         {'name': 'C4 / H.Dessault (fotolistino)', 'code_prefix': 'C4C-',
          'fields': [('CODICE', 'default_code'), ('Codice a barre', 'barcode'), ('DESCRIZIONE', 'name'),
+                    ('DESCRIZIONE', '_spec_text'),
                     ('MODELLO + link', '_supplier_family_name'), ('LINEA', '_brand'),
                     ('LINEA', '_supplier_category'), ('FAMIGLIA', '_supplier_category'),
                     ('Riservato', 'standard_price')],
          'sheet_images': True},   # 321 immagini nel foglio, una per modello (2026-11-24)
     ]
+
+    # Sigle di colore che il file Pure Fishing non spiega mai (2026-11-28), verificate sulle schede Nencini (Gravity
+    # Runner, Cast Hacker). Le altre si aggiungono a mano nel preset.
+    _PUREFISHING_COLOR_CODES = 'MAC AYU = Mackerel Ayu\nMAC AYU PHP = Mackerel Ayu Photo Print\nMAC AYU LS = Mackerel Ayu Loose Scales'
+
+    @api.model
+    def _ke_add_spec_text_lines(self):
+        """
+        Specifiche dalla descrizione (2026-11-28) nei preset già creati: la colonna della descrizione anche come
+        "Specifiche dalla descrizione", se il preset non ne ha già una. A ogni aggiornamento del modulo (una riga
+        tolta a mano ritorna: si toglie di nuovo senza problemi). Il preset Pure Fishing prende le sigle dei colori
+        note, se il suo dizionario è vuoto.
+        """
+        columns = {self._PUREFISHING_ENRICH['name']: 'SAP Description'}
+        for conf in self._SUPPLIER_PRESETS:
+            columns[conf['name']] = next((c for c, t in conf['fields'] if t == '_spec_text'), None)
+        for name, column in columns.items():
+            preset = self.search([('name', '=', name)], limit=1)
+            if not column or not preset or preset.line_ids.filtered(lambda l: l.target == '_spec_text'):
+                continue
+            seq = max(preset.line_ids.mapped('sequence') or [0]) + 10
+            self.env['inventory.mapping.preset.line'].create(
+                {'preset_id': preset.id, 'csv_column': column, 'target': '_spec_text', 'sequence': seq})
+        pf = self.search([('name', '=', self._PUREFISHING_ENRICH['name'])], limit=1)
+        if pf and not pf.color_codes:
+            pf.color_codes = self._PUREFISHING_COLOR_CODES
 
     @api.model
     def _ke_create_supplier_presets(self):

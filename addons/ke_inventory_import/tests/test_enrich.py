@@ -339,6 +339,59 @@ class TestEnrichVendorPricelist(TransactionCase):
         self.assertFalse(self._sellers(self.new))
         self.assertEqual(self.base.price, 7.0)
 
+    def test_ean_of_an_article_matched_by_code_is_skipped(self):
+        """Listino Fonderia (2026-11-27): "AMZPALLI12-25" (non in Odoo) ha l'EAN di "AMZ30.2-50"."""
+        self.listed.barcode = '2000000000017'
+        alone = self.env['product.template'].create({'name': 'ZZV solo EAN', 'barcode': '2000000000024'}).product_variant_id
+        job = self.env['inventory.import.job'].create({'enrich_only': True, 'delimiter': ';', 'dry_run': False})
+        do_enrich(job, self.env, 'Codice;EAN;Netto\n2;2000000000017;3,224\n99;2000000000017;91,875\n98;2000000000024;5\n',
+                  dict(delimiter=';', enrich_only=True, dry_run=False, match_ean=True, spec_text_lang='en_GB',
+                       weight_unit='kg', volume_unit='cm', code_prefix='ZZV-', vendor_id=self.vendor.id,
+                       enrich_mapping=[{'column': c, 'target': t, 'default': '', 'spec': '', 'lang': ''} for c, t in (
+                           ('Codice', 'default_code'), ('EAN', 'barcode'), ('Netto', 'standard_price'))]), self.env.cr)
+        self.assertEqual((self.base.price, self.base.product_code), (3.224, '2'), 'vale la riga del suo codice')
+        self.assertEqual(self._sellers(alone).price, 5.0, 'per EAN, se nessuna riga lo prende per codice: sì')
+        self.assertIn('EAN di un articolo che un\'altra riga del file riconosce per codice, saltate: 1 (es. 99 → ZZV-2)',
+                      job.error_log)
+
+    def _run_gross(self, text, dry_run=False):
+        job = self.env['inventory.import.job'].create({'enrich_only': True, 'delimiter': ';', 'dry_run': dry_run})
+        do_enrich(job, self.env, text, dict(
+            delimiter=';', enrich_only=True, dry_run=dry_run, match_ean=False, spec_text_lang='en_GB',
+            weight_unit='kg', volume_unit='cm', code_prefix='ZZV-', vendor_id=self.vendor.id,
+            supplier_discount='30+10', discount_rules='TR-080: 43\nTR-090 = 50+30',
+            enrich_mapping=[{'column': c, 'target': t, 'default': '', 'spec': '', 'lang': ''} for c, t in (
+                ('Codice', 'default_code'), ('Prezzo', 'standard_price'), ('Descrizione', '_pack_qty'),
+                ('Gruppo', '_discount_group'))]), self.env.cr)
+        return job.error_log
+
+    def test_gross_price_list_pack_and_discounts(self):
+        """Listino lordo (2026-11-27): prezzo ÷ pezzi della confezione nella riga, sconto nella riga, costo netto."""
+        from odoo.addons.ke_inventory_import.models.enrich import _discount
+        self.assertEqual(_discount('50+10'), 55.0)
+        self.assertEqual(_discount(''), 0.0)
+        from odoo.addons.ke_inventory_import.models.enrich import _pack
+        line = [{'column': 'UM', 'target': '_pack_qty', 'default': '', 'spec': '', 'lang': ''}]
+        self.assertEqual([_pack({'UM': um}, line) for um in ('CF4', 'C10', 'PZ', 'CP', '6', '')], [4, 10, 1, 1, 6, 1])
+        text = ('Codice;Prezzo;Descrizione;Gruppo\n'
+                '1;50;HISASHI HOOK 10026 * 04*0.26/200FC*10b/10pcs;TR-080\n'
+                '2;65,40;SF XPS SURF CAST. mt. 300/6b * 0,18;TR-090\n'
+                '3;20;Canna;TR-050\n')
+        log = self._run_gross(text)
+        new, listed = self._sellers(self.new), self.base
+        self.assertEqual((new.price, new.discount), (5.0, 43.0), 'ami: 50 € ÷ 10 bustine, sconto del gruppo')
+        self.assertAlmostEqual(self.new.standard_price, 2.85, places=2)
+        self.assertEqual((listed.price, listed.discount), (10.9, 65.0), 'fili: 65,40 ÷ 6 bobine, 50+30')
+        self.assertAlmostEqual(self.listed.standard_price, 3.815, places=2)
+        manual = self._sellers(self.manual)
+        self.assertEqual((manual.price, manual.discount), (20.0, 37.0), 'senza gruppo: sconto del fornitore 30+10')
+        self.assertEqual(self.manual.standard_price, 4.0, 'costo manuale: resta')
+        self.assertIn('2 righe divise per i pezzi della confezione; sconto del fornitore 37%, sconto del gruppo su 2 '
+                      'righe (2 gruppi)', log)
+        again = self._run_gross(text, dry_run=True)
+        self.assertIn('righe da creare 0, da aggiornare 0', again)
+        self.assertIn('Costi da scrivere (varianti): 0', again)
+
     def test_symbol_codes_are_skipped(self):
         """Fotolistino C4 (2026-11-27): "-" al posto del codice non abbina un articolo "ZZV--"."""
         dash = self.env['product.template'].create({'name': 'ZZV trattino', 'default_code': 'ZZV--'}).product_variant_id

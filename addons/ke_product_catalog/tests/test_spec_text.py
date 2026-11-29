@@ -1,0 +1,79 @@
+"""Specifiche dalla descrizione del fornitore (2026-11-28): casi veri dai cataloghi."""
+from odoo.tests import TransactionCase, tagged
+
+from odoo.addons.ke_product_catalog.spec_text import ColorLexicon, color_tail, specs_from_text
+
+
+def _flat(specs):
+    return {c: (round(v[1], 3), v[2]) if v[0] == 'num' else v[1] for c, v in specs.items()}
+
+
+@tagged('post_install', '-at_install')
+class TestSpecText(TransactionCase):
+
+    def test_purefishing_sap_descriptions(self):
+        self.assertEqual(_flat(specs_from_text('3D NEEDLE JIG 17CM 60G S PBS')),
+                         {'length': (17.0, 'cm'), 'weight': (60.0, 'g')}, '"3D" non è un diametro')
+        self.assertEqual(_flat(specs_from_text('3D NEEDLEFISH PULSET14CM12G S BCUDA 2p1P')),
+                         {'length': (14.0, 'cm'), 'weight': (12.0, 'g')})
+        self.assertEqual(_flat(specs_from_text('SILENCER MONO 0.18MM 150M 2.69KG FADE')),
+                         {'diameter': (0.18, 'mm'), 'length': (150.0, 'm'), 'breaking_strength': (2.69, 'kg')},
+                         '0,18 mm e 150 m, non "MM 150"; i kg di un filo sono il carico')
+        self.assertEqual(_flat(specs_from_text('BALL JIGHEAD 4/0 25G 25PCS BULK')),
+                         {'weight': (25.0, 'g'), 'hook_size': '4/0', 'pieces': '25'})
+        self.assertEqual(_flat(specs_from_text('BEAST X SPINNING ROD 2.13M 7-28G 2PCS')),
+                         {'length': (2.13, 'm'), 'casting_weight': '7-28 g', 'sections': '2'}, 'canna: 2 sezioni')
+
+    def test_italian_suppliers_unit_before_number(self):
+        self.assertEqual(_flat(specs_from_text('FF GT SPINNING MT.2,43 GR.5-20')),
+                         {'length': (2.43, 'm'), 'casting_weight': '5-20 g'})
+        self.assertEqual(_flat(specs_from_text('M.Filo Erre Tre Mt.1000 D.0,180')),
+                         {'diameter': (0.18, 'mm'), 'length': (1000.0, 'm')})
+        self.assertEqual(_flat(specs_from_text('Millenium Trx 4 4.25 M.4-8 Gr.')),
+                         {'length': (4.25, 'm'), 'casting_weight': '4-8 g'})
+        self.assertEqual(_flat(specs_from_text('TF XPS SINKING PLUS mt.150/10b * 0,16')),
+                         {'diameter': (0.16, 'mm'), 'length': (150.0, 'm')})
+        self.assertEqual(_flat(specs_from_text('R.PRO CORSARO*F*ZPK*100mm/14g*5pcs')),
+                         {'length': (10.0, 'cm'), 'weight': (14.0, 'g'), 'pieces': '5'})
+        self.assertEqual(_flat(specs_from_text('THUNDER SQUID JIG COL. RED/BLUE MIS. 3')), {'color': 'RED/BLUE'})
+        self.assertEqual(_flat(specs_from_text('CAV.ACC.YELLOW FIN CM.45 KG.15')),
+                         {'length': (45.0, 'cm'), 'breaking_strength': (15.0, 'kg')})
+
+    def test_no_false_measures(self):
+        for text in ('SCAT.POLY MOD.F005 MM.180X80X45', 'PLASTIC BOX SIZE 14X10X3,4 CM',
+                     'SCAT.X144P GIR.NICH.MOSC.ITAL.M. 4', 'Bobina Artis 3000'):
+            self.assertEqual(specs_from_text(text), {}, text)
+        self.assertNotIn('length', specs_from_text('STEEL WIND * S812M (2472|35g)'), 'codice modello')
+        self.assertEqual(_flat(specs_from_text('GENIKELP-L/662M 10-30G CBO')), {'casting_weight': '10-30 g'},
+                         '"662M" è un modello di canna, non 662 m')
+        self.assertEqual(_flat(specs_from_text('SGS2 SH.GAME 9FT/2.74M M ML 7-24G 2SEC')),
+                         {'length': (2.74, 'm'), 'casting_weight': '7-24 g', 'sections': '2'})
+        self.assertEqual(_flat(specs_from_text('Bullet weights - 5 gram - 5pcs')), {'weight': (5.0, 'g'), 'pieces': '5'})
+        self.assertEqual(_flat(specs_from_text('LF GAURA PRO CAST MT.4,20 GR.180')),
+                         {'length': (4.2, 'm'), 'casting_weight': '180 g'}, 'canna senza la parola "canna"')
+        self.assertEqual(_flat(specs_from_text('SABIKY*#04/0.37-0.33*20bx6h')), {'hook_size': '04'})
+        self.assertNotIn('hook_size', specs_from_text("Loomis & Franklin SX EURONYMPH  10'/#2-3"))
+        self.assertEqual(_flat(specs_from_text('TAKE MIMETIC SP.X MT.100 DI.0,18')),
+                         {'length': (100.0, 'm'), 'diameter': (0.18, 'mm')})
+        self.assertEqual(_flat(specs_from_text('ZZ 2,10 35g', rod=True)), {'casting_weight': '35 g'})
+
+    def test_color_codes_learned_from_the_file(self):
+        self.assertEqual(color_tail('3D NEEDLE JIG 15CM 40G S PFGD PHP'), 'S PFGD PHP')
+        self.assertEqual(color_tail('CRAFT CANNIBAL PT 6.5CM 4G ROACH 50PCS'), 'ROACH')
+        self.assertEqual(color_tail('Bobina Artis 3000'), '', 'senza misure niente sigla')
+        lexicon = ColorLexicon()
+        lexicon.learn('3D NEEDLE JIG 15CM 40G S PFGD PHP', 'Pink Flash Glow Dots Photo Print')
+        lexicon.learn('XX 8CM 5G ROACH', 'Roach')
+        lexicon.learn('YY 8CM 5G S B', 'Blue')
+        lexicon.learn('ZZ 8CM 5G S B', 'Black')
+        self.assertEqual(lexicon.lookup('3D NEEDLE JIG 9CM 20G S PFGD PHP')[0], 'Pink Flash Glow Dots Photo Print')
+        self.assertEqual(lexicon.lookup('CRAFT CANNIBAL PT 6.5CM 4G ROACH 50PCS')[0], 'Roach')
+        self.assertEqual(lexicon.lookup('3D NEEDLE JIG 9CM 20G S PBS'), (None, 'S PBS'), 'sigla mai spiegata')
+        self.assertIsNone(lexicon.lookup('WW 8CM 5G S B')[0], 'sigla con due colori diversi: non si usa')
+        self.assertEqual(lexicon.lookup('ROD 2.13M 7-28G Spin'), (None, ''), 'non assomiglia a una sigla di colore')
+        lexicon.teach('MAC AYU', 'Mackerel Ayu')
+        lexicon.teach('S B', 'Blue')
+        self.assertEqual(lexicon.lookup('3D NEEDLE JIG 15CM 40G S MAC AYU')[0], 'Mackerel Ayu',
+                         'sigla del dizionario anche con la lettera dell\'azione davanti')
+        self.assertEqual(lexicon.lookup('WW 8CM 5G S B')[0], 'Blue', 'il dizionario vale sopra le sigle imparate')
+        self.assertIsNone(lexicon.lookup('GRAVITY RUNNER 10CM 37G FS MAC AYU PHP')[0], 'sigla diversa ("… PHP")')

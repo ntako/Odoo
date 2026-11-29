@@ -52,6 +52,9 @@
                             <field name="overwrite_list_price" invisible="not enrich_only"/>
                             <field name="overwrite_cost" invisible="not enrich_only"/>
                             <field name="vendor_id" invisible="not enrich_only" options="{'no_create': True}"/>
+                            <field name="supplier_discount" invisible="not enrich_only" placeholder="50+10"/>
+                            <field name="discount_rules" invisible="not enrich_only" placeholder="TR-080: 43&#10;TR-090: 65"/>
+                            <field name="color_codes" invisible="not enrich_only" placeholder="S MAC AYU = Mackerel Ayu"/>
                             <field name="stock_mode" invisible="enrich_only"/>
                             <field name="stock_location_id" invisible="not stock_mode"/>
                             <field name="sublocations" invisible="not stock_mode"/>
@@ -73,7 +76,7 @@
                             <field name="sequence" widget="handle"/>
                             <field name="target" string="Campo destinazione"/>
                             <field name="spec_key_id" options="{'no_create': True}"
-                                   invisible="target != '_spec'" required="target == '_spec'"/>
+                                   invisible="target not in ('_spec', '_spec_text')" required="target == '_spec'"/>
                             <field name="lang_code"
                                    invisible="target not in ('_supplier_copy', '_supplier_bullets')"
                                    required="target in ('_supplier_copy', '_supplier_bullets')"/>
@@ -227,6 +230,9 @@
                             <field name="overwrite_list_price" invisible="not enrich_only"/>
                             <field name="overwrite_cost" invisible="not enrich_only"/>
                             <field name="vendor_id" invisible="not enrich_only" options="{'no_create': True}"/>
+                            <field name="supplier_discount" invisible="not enrich_only" placeholder="50+10"/>
+                            <field name="discount_rules" invisible="not enrich_only" placeholder="TR-080: 43&#10;TR-090: 65"/>
+                            <field name="color_codes" invisible="not enrich_only" placeholder="S MAC AYU = Mackerel Ayu"/>
                             <field name="dry_run" invisible="not enrich_only"/>
                         </group>
                         <group string="Opzioni" invisible="enrich_only or stock_mode">
@@ -282,7 +288,7 @@
                             <field name="sequence" widget="handle"/>
                             <field name="target" string="Campo destinazione"/>
                             <field name="spec_key_id" options="{'no_create': True}"
-                                   invisible="target != '_spec'" required="target == '_spec'"/>
+                                   invisible="target not in ('_spec', '_spec_text')" required="target == '_spec'"/>
                             <field name="lang_code"
                                    invisible="target not in ('_supplier_copy', '_supplier_bullets')"
                                    required="target in ('_supplier_copy', '_supplier_bullets')"/>

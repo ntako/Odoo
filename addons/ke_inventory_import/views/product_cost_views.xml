@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fonte del costo nella scheda prodotto e come filtro (2026-11-27). -->
+<odoo>
+    <!-- Scheda prodotto (e scheda variante, che la eredita): sotto il Costo. -->
+    <record id="product_template_form_view_cost_source" model="ir.ui.view">
+        <field name="name">product.template.form.ke.cost.source</field>
+        <field name="model">product.template</field>
+        <field name="inherit_id" ref="product.product_template_form_view"/>
+        <field name="arch" type="xml">
+            <div name="standard_price_uom" position="after">
+                <field name="ke_cost_source" readonly="1"
+                       invisible="type == 'combo' or (not is_product_variant and product_variant_count &gt; 1)"/>
+            </div>
+        </field>
+    </record>
+
+    <!-- Modifica rapida della variante (famiglie): sotto il Costo. -->
+    <record id="product_variant_easy_edit_view_cost_source" model="ir.ui.view">
+        <field name="name">product.product.easy.edit.ke.cost.source</field>
+        <field name="model">product.product</field>
+        <field name="inherit_id" ref="product.product_variant_easy_edit_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='standard_price']/.." position="after">
+                <field name="ke_cost_source" readonly="1"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Filtri nell'elenco prodotti (anche delle varianti, che eredita la ricerca). -->
+    <record id="product_template_search_view_cost_source" model="ir.ui.view">
+        <field name="name">product.template.search.ke.cost.source</field>
+        <field name="model">product.template</field>
+        <field name="inherit_id" ref="product.product_template_search_view"/>
+        <field name="arch" type="xml">
+            <filter name="services" position="after">
+                <separator/>
+                <filter string="Costo da listino fornitore" name="ke_cost_supplier"
+                        domain="[('ke_cost_source', '=', 'supplier')]"/>
+                <filter string="Costo manuale / magazzino" name="ke_cost_manual"
+                        domain="[('ke_cost_source', '=', 'manual')]"/>
+                <filter string="Costo dagli acquisti" name="ke_cost_purchase"
+                        domain="[('ke_cost_source', '=', 'purchase')]"/>
+                <filter string="Senza costo" name="ke_cost_missing" domain="[('standard_price', '=', 0)]"/>
+            </filter>
+        </field>
+    </record>
+</odoo>
