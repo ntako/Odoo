@@ -1,6 +1,6 @@
 {
     'name': 'KE Amazon Sync',
-    'version': '19.0.1.9.0',
+    'version': '19.0.1.10.0',
     'category': 'Inventory/Configuration',
     'summary': 'Sincronizzazione prodotti con Amazon Seller Central',
     # Esplicita per evitare che Odoo usi README.md come descrizione: senza

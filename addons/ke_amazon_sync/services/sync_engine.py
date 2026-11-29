@@ -3400,8 +3400,8 @@ class SyncEngine:
             cost_copied = bool(cost and not variant.standard_price)
             if cost_copied:
                 cost_vals = {'standard_price': cost}
-                if 'ke_cost_source' in variant._fields:   # ke_inventory_import: con la sua fonte (listino/manuale)
-                    cost_vals['ke_cost_source'] = mv.ke_cost_source
+                if 'ke_cost_source' in variant._fields:   # ke_inventory_import: la fonte del doppione, se l'aveva
+                    cost_vals['ke_cost_source'] = mv.ke_cost_source or 'amazon'
                 variant.write(cost_vals)
             manual_listings = self.env['ke.amazon.listing'].sudo().search([('product_id', '=', mv.id)])
             # Spostati dall'import: non diventano "Abbinato a mano".

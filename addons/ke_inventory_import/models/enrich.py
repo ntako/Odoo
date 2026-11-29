@@ -83,8 +83,8 @@ def _discount_rules(text):
 def _pack(row, lines):
     """
     Pezzi della confezione a cui si riferisce il prezzo (2026-11-27): un numero, la sigla C4 "UM" ("CF4", "C10";
-    "PZ" e "CP" = coppia restano 1), o la descrizione Trabucco "mt.300/6b" (6 bobine), "*10b/10pcs" (10 bustine da
-    10). Altrimenti 1.
+    "PZ" e "CP" = coppia restano 1), o la descrizione Trabucco "mt.300/6b" (6 bobine), "*10b/10pcs" o "10bx15pz" (10
+    bustine). Altrimenti 1.
     """
     for line in lines:
         text = _value(row, line).strip()
@@ -93,9 +93,15 @@ def _pack(row, lines):
         number = _price(text) if re.fullmatch(r'[\d.,\s]+', text) else None
         if number and number > 1:
             return int(round(number))
-        match = (re.search(r'[/*]\s*(\d+)\s*b\b', text, re.I)               # Trabucco "/6b", "*10b/10pcs"
-                 or re.fullmatch(r'(?:CF|C|CONF\.?)\s*(\d+)', text, re.I))      # C4 UM "CF4", "C10"
+        # Trabucco: un numero seguito da "b" (bustine, bobine) e non da un'altra lettera: "/6b", "*10b/10pcs",
+        # "10bx15pz", "10b/150mt", "*6bx250mt", "3pcsx10b"; "1BB" (cuscinetti) no. C4 UM: "CF4", "C10".
+        match = (re.search(r'(?:(?<![\w.,])|(?<=[xX]))(\d{1,3})\s*b(?![a-wyz])', text, re.I)
+                 or re.fullmatch(r'(?:CF|C|CONF\.?)\s*(\d+)', text, re.I))
         if match and int(match.group(1)) > 1:
+            return int(match.group(1))
+        # Trabucco "* 10pcs" senza bustine (scatola da 10, si vende il pezzo): solo da 4 in su, "2pcs" è un set.
+        match = re.search(r'(?<![\w/.,])(\d{1,3})\s*pcs\b', text, re.I)
+        if match and int(match.group(1)) >= 4:
             return int(match.group(1))
     return 1
 

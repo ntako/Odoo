@@ -10,7 +10,7 @@ tra i prodotti attivi, in quest'ordine:
 Una chiave che porta a più prodotti non vale; senza un prodotto solo la riga è "non trovata".
 
 Per ogni prodotto riconosciuto:
-- costo: scritto come costo manuale (product_cost.py: i listini non lo cambiano più); prezzo vuoto o 0 = niente;
+- costo: fonte "File del magazzino" (product_cost.py: i listini non lo cambiano più); prezzo vuoto o 0 = niente;
 - quantità: la posizione scelta (es. CAV/Arundo) e le sue sotto-posizioni prendono le quantità del file,
   per ubicazione (sotto-posizione creata se manca; righe dello stesso articolo sommate); le altre
   sotto-posizioni per quell'articolo vanno a zero. Gli articoli che non sono nel file non si toccano.
@@ -164,7 +164,7 @@ def do_stock(job, env, file_string, options, cr, cancel_event=None):
     Variant = env['product.product']
     to_cost = {vid: c for vid, c in costs.items()
                if abs((Variant.browse(vid).standard_price or 0.0) - c) > 0.00001
-               or Variant.browse(vid).ke_cost_source not in ('manual', 'purchase')}
+               or Variant.browse(vid).ke_cost_source not in ('warehouse', 'purchase')}
     cost_changed = sum(1 for vid, c in to_cost.items() if abs((Variant.browse(vid).standard_price or 0.0) - c) > 0.00001)
     not_storable = [vid for vid in qty_plan if not Variant.browse(vid).is_storable]
     for vid in not_storable:
@@ -182,7 +182,7 @@ def do_stock(job, env, file_string, options, cr, cancel_event=None):
         f'Righe nel file: {len(rows)}; riconosciute: {sum(how_count.values())} '
         f'({", ".join(f"{h} {c}" for h, c in how_count.most_common())}); non trovate: {len(unmatched)}',
         f'Costi (prodotti con prezzo nel file: {len(costs)}): {cost_changed} {"da cambiare" if dry_run else "cambiati"}, '
-        f'{len(to_cost) - cost_changed} uguali segnati come costo manuale (i listini non li cambiano più)',
+        f'{len(to_cost) - cost_changed} uguali segnati come costo del magazzino (i listini non li cambiano più)',
         f'Quantità: {len(qty_plan)} prodotti, {pieces:g} pezzi'
         + (f'; {moves["locations"]} ubicazioni nuove, {moves["quants"]} giacenze cambiate' if not dry_run else '')
         + f'; righe senza quantità per "Niente quantità per": {skipped_qty}',
@@ -201,12 +201,12 @@ def do_stock(job, env, file_string, options, cr, cancel_event=None):
 
 
 def _write_costs(env, to_cost, cr):
-    Variant = env['product.product'].with_context(ke_cost_source='manual')
+    Variant = env['product.product'].with_context(ke_cost_source='warehouse')
     by_cost = defaultdict(list)
     for vid, cost in to_cost.items():
         by_cost[cost].append(vid)
     for i, (cost, vids) in enumerate(by_cost.items(), 1):
-        Variant.browse(vids).write({'standard_price': cost, 'ke_cost_source': 'manual'})
+        Variant.browse(vids).write({'standard_price': cost, 'ke_cost_source': 'warehouse'})
         if i % _CHUNK == 0:
             cr.commit()
             env.invalidate_all()

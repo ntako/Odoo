@@ -373,6 +373,11 @@ class TestEnrichVendorPricelist(TransactionCase):
         from odoo.addons.ke_inventory_import.models.enrich import _pack
         line = [{'column': 'UM', 'target': '_pack_qty', 'default': '', 'spec': '', 'lang': ''}]
         self.assertEqual([_pack({'UM': um}, line) for um in ('CF4', 'C10', 'PZ', 'CP', '6', '')], [4, 10, 1, 1, 6, 1])
+        descs = ('HISASHI HOOK 3282 * 10bx15pz * 08', 'MAX PLUS LINE * PHANTOM 10b/150mt * 0,50',
+                 'SF XPS SURF TAPER LINE SC*6bx250mt*0,20/0,50', 'PROSURF MINI-TRAVE IMPACT*SMALL*3pcsx10b',
+                 'mt.1000/2b*0,40', 'MUL.JADE-LINE RD 1BB C/FILO M.10', 'VIGOR CARP 1B.B. 2BOB', 'AIRTEK * 30/L * 10pcs',
+                 'GENIUS * P/ROUBA SIMPLE 2pcs', 'METHOD M/20gr*2pcsX5bl')
+        self.assertEqual([_pack({'UM': d}, line) for d in descs], [10, 10, 6, 10, 2, 1, 1, 10, 1, 1])
         text = ('Codice;Prezzo;Descrizione;Gruppo\n'
                 '1;50;HISASHI HOOK 10026 * 04*0.26/200FC*10b/10pcs;TR-080\n'
                 '2;65,40;SF XPS SURF CAST. mt. 300/6b * 0,18;TR-090\n'

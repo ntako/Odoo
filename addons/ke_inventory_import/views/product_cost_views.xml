@@ -36,8 +36,12 @@
                 <separator/>
                 <filter string="Costo da listino fornitore" name="ke_cost_supplier"
                         domain="[('ke_cost_source', '=', 'supplier')]"/>
-                <filter string="Costo manuale / magazzino" name="ke_cost_manual"
+                <filter string="Costo dal file del magazzino" name="ke_cost_warehouse"
+                        domain="[('ke_cost_source', '=', 'warehouse')]"/>
+                <filter string="Costo scritto a mano" name="ke_cost_manual"
                         domain="[('ke_cost_source', '=', 'manual')]"/>
+                <filter string="Costo dal Full Import Amazon" name="ke_cost_amazon"
+                        domain="[('ke_cost_source', '=', 'amazon')]"/>
                 <filter string="Costo dagli acquisti" name="ke_cost_purchase"
                         domain="[('ke_cost_source', '=', 'purchase')]"/>
                 <filter string="Senza costo" name="ke_cost_missing" domain="[('standard_price', '=', 0)]"/>

@@ -79,7 +79,7 @@ class TestStockCost(TransactionCase):
         self.assertEqual(self._qty(self.pf), 3, 'Pure Fishing: quantità non toccata')
         self.assertEqual(self.pf.standard_price, 5.85, 'Pure Fishing: costo sì (codice senza zeri e prefisso)')
         self.assertEqual(self._qty(self.other), 5, 'prodotto fuori dal file non toccato')
-        self.assertEqual((self.reel.standard_price, self.reel.ke_cost_source), (11.97, 'manual'))
+        self.assertEqual((self.reel.standard_price, self.reel.ke_cost_source), (11.97, 'warehouse'))
         self.assertIn('non trovate: 1', job.error_log)
 
     def test_ean_wins_over_swapped_asin(self):
@@ -94,7 +94,7 @@ class TestStockCost(TransactionCase):
 
     def test_supplier_price_list_keeps_manual_cost(self):
         self._run([self._row('9301015', '2032895101731', '', '', '', '9,23')])
-        self.assertEqual(self.reel.ke_cost_source, 'manual')
+        self.assertEqual(self.reel.ke_cost_source, 'warehouse')
         self.other.standard_price = 0
         self.other.ke_cost_source = False
         self.lure.with_context(ke_cost_source='supplier').standard_price = 2.0

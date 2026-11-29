@@ -14,8 +14,10 @@ listino, non a quello pagato.
 """
 from odoo import api, fields, models
 
-COST_SOURCES = [('supplier', 'Listino fornitore'), ('manual', 'Manuale / magazzino'),
-                ('purchase', 'Acquisti (costo medio)')]
+# Fonti separate (2026-11-29): prima "Manuale / magazzino" univa scritto a mano, file del magazzino e costi copiati dal
+# Full Import Amazon. Solo "Listino fornitore" si aggiorna con i listini; le altre restano.
+COST_SOURCES = [('supplier', 'Listino fornitore'), ('warehouse', 'File del magazzino'), ('manual', 'Scritto a mano'),
+                ('amazon', 'Full Import Amazon'), ('purchase', 'Acquisti (costo medio)')]
 
 
 class ProductProduct(models.Model):
@@ -23,9 +25,10 @@ class ProductProduct(models.Model):
 
     ke_cost_source = fields.Selection(
         COST_SOURCES, string='Fonte del costo', copy=False,
-        help='Listino fornitore: aggiornato a ogni import del listino. Manuale / magazzino: il listino non lo '
-             'cambia più (scritto a mano o dal file del magazzino). Acquisti: calcolato da Odoo con i ricevimenti '
-             'degli ordini d\'acquisto e i costi di sbarco (costo medio); il listino non lo cambia.')
+        help='Listino fornitore: aggiornato a ogni import del listino. File del magazzino: scritto o confermato dal '
+             'file "Giacenze e costi". Scritto a mano: nella scheda prodotto. Full Import Amazon: copiato da un '
+             'prodotto doppione unito nella variante. Acquisti: calcolato da Odoo con i ricevimenti e i costi di '
+             'sbarco (costo medio). Solo i costi da listino (o mancanti) cambiano con i listini.')
 
     def write(self, vals):
         if 'standard_price' in vals and 'ke_cost_source' not in vals:
