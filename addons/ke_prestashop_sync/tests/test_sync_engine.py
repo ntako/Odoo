@@ -158,7 +158,8 @@ class FakePsClient:
     def get_or_create_product_option(self, name):
         return 900
 
-    def get_or_create_option_value(self, option_id, value):
+    def get_or_create_option_value(self, option_id, value, position=None):
+        self.option_positions = getattr(self, 'option_positions', {}) | {value: position}
         return 901
 
     def create_combination(self, **kwargs):
@@ -917,6 +918,15 @@ class TestPsFamilyModes(TransactionCase):
                 patch.object(SyncEngine, '_ps_manufacturer_id', return_value=0):
             return self.engine._export_variants_separately(self.tmpl, []) if self.engine._separate_variants() \
                 else self.engine._export_configurable(self.tmpl, [])
+
+    def test_combinations_created_in_value_order(self):
+        """Combinazioni nuove nell'ordine dei valori (Blu prima di Rosso se viene prima), con la posizione."""
+        self.params.set_param('ke_prestashop_sync.family_mode', 'combinations')
+        self.red.product_template_attribute_value_ids.product_attribute_value_id.sequence = 2
+        self.blue.product_template_attribute_value_ids.product_attribute_value_id.sequence = 1
+        self._export()
+        self.assertEqual([c['reference'] for c in self.client.created_combinations], ['ZZT-B', 'ZZT-R'])
+        self.assertEqual(self.client.option_positions, {'Blu': 1, 'Rosso': 2})
 
     def test_combinations_retire_old_variant_products(self):
         self.params.set_param('ke_prestashop_sync.family_mode', 'combinations')

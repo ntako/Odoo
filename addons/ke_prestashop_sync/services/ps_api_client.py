@@ -802,8 +802,11 @@ class PsApiClient:
 </prestashop>""".encode('utf-8')
         return self._post_xml('product_options', xml)
 
-    def get_or_create_option_value(self, option_id, value_name):
-        """Trova o crea un product_option_value (es. 'M') dentro un gruppo PS."""
+    def get_or_create_option_value(self, option_id, value_name, position=None):
+        """
+        Trova o crea un product_option_value (es. 'M') dentro un gruppo PS. position: la sua posizione nel
+        gruppo (ordine nel menu delle combinazioni), corretta anche su un valore esistente (2026-11-29).
+        """
         data = self._get_json('product_option_values', {
             'filter[id_attribute_group]': f'[{option_id}]',
         })
@@ -815,18 +818,21 @@ class PsApiClient:
                 continue
             names = val.get('name', [])
             if isinstance(names, str):
-                if names.lower() == value_name.lower():
-                    return int(val['id'])
-            elif isinstance(names, list):
-                for n in names:
-                    if (int(n.get('id', 0)) == self._lang_id
-                            and n.get('value', '').lower() == value_name.lower()):
-                        return int(val['id'])
+                names = [{'id': self._lang_id, 'value': names}]
+            if not isinstance(names, list):
+                continue
+            if any(int(n.get('id', 0)) == self._lang_id and (n.get('value') or '').lower() == value_name.lower()
+                   for n in names):
+                if position and str(val.get('position')) != str(position):
+                    self._update_resource_fields('product_option_values', val['id'], {
+                        './/product_option_value/position': str(position)})
+                return int(val['id'])
         val_cdata = value_name.replace(']]>', ']]&gt;')
+        position_xml = f'\n    <position>{int(position)}</position>' if position else ''
         xml = f"""<?xml version="1.0" encoding="UTF-8"?>
 <prestashop xmlns:xlink="http://www.w3.org/1999/xlink">
   <product_option_value>
-    <id_attribute_group>{option_id}</id_attribute_group>
+    <id_attribute_group>{option_id}</id_attribute_group>{position_xml}
     <name><language id="{self._lang_id}"><![CDATA[{val_cdata}]]></language></name>
   </product_option_value>
 </prestashop>""".encode('utf-8')

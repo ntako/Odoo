@@ -23,6 +23,7 @@ from odoo import api, fields, models
 from odoo.exceptions import UserError
 
 from ..spec_rules import SPEC_KEYS
+from ..spec_text import value_sort_key
 from .product_family_move import NO_AUTO_VARIANTS, QUIET
 
 # Valore di un attributo che la variante nuova non sa ancora (nessuna specifica): uno per lingua.
@@ -44,6 +45,39 @@ class ProductAttribute(models.Model):
         """Specifica dell'attributo: quella salvata o, per gli attributi più vecchi, dal nome inglese."""
         self.ensure_one()
         return self.ke_spec_code or _CODE_BY_EN.get((self.with_context(lang='en_US').name or '').casefold(), '')
+
+    def _ke_sort_values(self):
+        """
+        Valori degli attributi delle specifiche in ordine di grandezza (sequenza 1, 2, 3…), che è l'ordine
+        nella scheda, nei nomi delle varianti e nei menu delle combinazioni su PrestaShop (2026-11-29).
+        Nomi letti in SQL (migliaia di valori per attributo); scrive solo le sequenze che cambiano. Durante
+        "Applica" su più proposte (contesto ke_attr_sort_later: un set) si rimanda alla fine del lotto.
+        """
+        later = self.env.context.get('ke_attr_sort_later')
+        if later is not None:
+            later.update(self.ids)
+            return
+        changed = []
+        for attr in self:
+            code = attr._ke_code()
+            if not code:
+                continue
+            self.env.flush_all()
+            self.env.cr.execute("SELECT id, name->>'en_US', sequence FROM product_attribute_value "
+                                "WHERE attribute_id = %s", (attr.id,))
+            rows = sorted(self.env.cr.fetchall(), key=lambda r: (value_sort_key(r[1], code), r[0]))
+            changed += [(vid, seq) for seq, (vid, _name, current) in enumerate(rows, 1) if current != seq]
+        if changed:
+            # In SQL: un valore nuovo sposta tutti quelli dopo, e la write ORM costa ~2 ms l'una (controlli
+            # sulle varianti che lo usano). La sequenza decide solo l'ordine: nessun campo calcolato da rifare.
+            for start in range(0, len(changed), 5000):
+                chunk = changed[start:start + 5000]
+                self.env.cr.execute(
+                    "UPDATE product_attribute_value v SET sequence = c.seq FROM (VALUES %s) AS c(id, seq) "
+                    "WHERE v.id = c.id" % ','.join(['(%s, %s)'] * len(chunk)),
+                    [x for pair in chunk for x in pair])
+            self.env['product.attribute.value'].invalidate_model(['sequence'])
+            self.env['product.template.attribute.value'].invalidate_model()
 
 
 class ProductTemplate(models.Model):
@@ -75,6 +109,11 @@ class ProductTemplate(models.Model):
 
     def _ke_variant_attribute_lines(self):
         return self.attribute_line_ids.filtered(lambda l: l.attribute_id.create_variant != 'no_variant')
+
+    def _ke_variant_attribute_ids(self):
+        """Attributi che creano varianti sulle righe del prodotto, anche archiviate (quelli che "Applica" cambia)."""
+        return self.with_context(active_test=False).attribute_line_ids.attribute_id.filtered(
+            lambda a: a.create_variant != 'no_variant').ids
 
     def _ke_has_spec_attributes(self):
         """Famiglia con più attributi delle specifiche (quelli messi da ke_apply_variant_attributes)."""
@@ -169,6 +208,7 @@ class ProductTemplate(models.Model):
             for variant in changed.with_context(**NO_AUTO_VARIANTS):
                 variant.product_template_attribute_value_ids = [(6, 0, new_ptavs[variant])]
                 self.env.flush_all()
+        kept.attribute_id._ke_sort_values()
         for line in old_lines - kept:
             self._ke_drop_values(line, line.product_template_value_ids, archive_line=True)
         tmpl._ke_prune_attribute_values()
@@ -253,6 +293,8 @@ class ProductTemplate(models.Model):
                 ptav_ids.append(ptav.id)
             created |= Product.create(dict(vals, product_tmpl_id=tmpl.id,
                                            product_template_attribute_value_ids=[(6, 0, ptav_ids)]))
+        if created:
+            lines.attribute_id._ke_sort_values()
         return created
 
 
@@ -287,33 +329,65 @@ class ProductAttributeProposal(models.Model):
             return todo._apply_in_background()
         done, errors = 0, []
         commit = self.env.context.get('ke_attr_commit')
-        for rec_id in todo.ids:
-            rec = self.browse(rec_id)
-            tmpl = rec.product_tmpl_id
-            label = rec.tmpl_name or tmpl.display_name
-            codes = (rec.codes or '').split(',')
-            try:
-                if not tmpl.active:
-                    raise UserError('prodotto archiviato')
-                now = tmpl._ke_pick_label_keys(tmpl._ke_variant_spec_values())
-                if now != codes:
-                    raise UserError('le specifiche sono cambiate dal calcolo, premi "Calcola proposte"')
-                with self.env.cr.savepoint():
-                    tmpl.ke_apply_variant_attributes(codes)
-                    rec.write({'state': 'applied', 'apply_error': False})
-                done += 1
-            except Exception as exc:   # noqa: BLE001 — una proposta che fallisce non ferma le altre
-                errors.append(f'{label}: {exc}')
-                rec.write({'apply_error': str(exc)[:500]})
+        # Riordino dei valori una volta per attributo, a fine lotto (rifatto a ogni proposta era metà del tempo).
+        to_sort = set()
+        self = self.with_context(ke_attr_sort_later=to_sort)
+        # "Prodotti collegati" dell'attributo (product_tmpl_ids, salvato): Odoo lo ricalcola leggendo tutte le
+        # righe dell'attributo a ogni proposta (il vecchio "Variante" ne ha migliaia: 40% del tempo). Ricalcolato
+        # una volta ogni _APPLY_CHUNK proposte per gli attributi toccati (2026-11-29).
+        Attr = self.env['product.attribute']
+        tmpl_ids_field = Attr._fields['product_tmpl_ids']
+        all_attrs = Attr.with_context(active_test=False).search([('create_variant', '!=', 'no_variant')])
+        ids = todo.ids
+        for start in range(0, len(ids), self._APPLY_CHUNK):
+            touched = set()
+            with self.env.protecting([tmpl_ids_field], all_attrs):
+                for rec_id in ids[start:start + self._APPLY_CHUNK]:
+                    ok, error = self.browse(rec_id)._apply_one(touched)
+                    done += ok
+                    if error:
+                        errors.append(error)
+                    if commit:
+                        self.env.cr.commit()
+                        self.env.invalidate_all()
+            self.env.add_to_compute(tmpl_ids_field, Attr.browse(touched).exists())
+            self.env.flush_all()
             if commit:
                 self.env.cr.commit()
-                self.env.invalidate_all()
+        Attr.browse(to_sort).exists().with_context(ke_attr_sort_later=None)._ke_sort_values()
+        if commit:
+            self.env.cr.commit()
         message = f'{done} famiglie con gli attributi nuovi.' + (
             ' Non applicate: ' + ' | '.join(errors[:10]) if errors else '')
         return {'type': 'ir.actions.client', 'tag': 'display_notification',
                 'params': {'title': 'Proposte di attributi', 'type': 'warning' if errors else 'success',
                            'sticky': bool(errors), 'message': message,
                            'next': {'type': 'ir.actions.client', 'tag': 'soft_reload'}}}
+
+    _APPLY_CHUNK = 50
+
+    def _apply_one(self, touched):
+        """Una proposta, per intero o niente. touched: si aggiunge gli attributi con varianti. (1|0, errore)"""
+        self.ensure_one()
+        tmpl = self.product_tmpl_id
+        label = self.tmpl_name or tmpl.display_name
+        codes = (self.codes or '').split(',')
+        touched.update(tmpl._ke_variant_attribute_ids())
+        try:
+            if not tmpl.active:
+                raise UserError('prodotto archiviato')
+            now = tmpl._ke_pick_label_keys(tmpl._ke_variant_spec_values())
+            if now != codes:
+                raise UserError('le specifiche sono cambiate dal calcolo, premi "Calcola proposte"')
+            with self.env.cr.savepoint():
+                tmpl.ke_apply_variant_attributes(codes)
+                self.write({'state': 'applied', 'apply_error': False})
+        except Exception as exc:   # noqa: BLE001 — una proposta che fallisce non ferma le altre
+            self.write({'apply_error': str(exc)[:500]})
+            return 0, f'{label}: {exc}'
+        finally:
+            touched.update(tmpl._ke_variant_attribute_ids())
+        return 1, None
 
     def _apply_in_background(self):
         import logging

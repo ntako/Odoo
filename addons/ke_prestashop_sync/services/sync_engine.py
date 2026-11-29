@@ -1133,12 +1133,27 @@ class SyncEngine:
             lines.append(f'[IMG] {variant.display_name}: {uploaded} immagini')
         return uploaded
 
+    @staticmethod
+    def _variants_in_value_order(tmpl):
+        """
+        Varianti in ordine di valori (primo attributo, poi il secondo…): le combinazioni nuove nascono in
+        quest'ordine, che è quello delle righe nella tabella delle combinazioni del negozio (2026-11-29).
+        """
+        def key(variant):
+            return [(p.attribute_line_id.sequence, p.attribute_line_id.id, p.product_attribute_value_id.sequence,
+                     p.product_attribute_value_id.id)
+                    for p in variant.product_template_attribute_value_ids.sorted(
+                        lambda p: (p.attribute_line_id.sequence, p.attribute_line_id.id))]
+        return tmpl.product_variant_ids.sorted(lambda v: (key(v), v.id))
+
     def _ps_option_value_ids(self, variant):
         """Id PS dei valori attributo della variante (gruppi e valori creati se mancano)."""
         ids = []
         for ptav in variant.product_template_attribute_value_ids:
             opt_id = self.client.get_or_create_product_option(ptav.attribute_id.name)
-            ids.append(self.client.get_or_create_option_value(opt_id, ptav.product_attribute_value_id.name))
+            value = ptav.product_attribute_value_id
+            # Posizione = sequenza in Odoo (valori delle specifiche in ordine di grandezza).
+            ids.append(self.client.get_or_create_option_value(opt_id, value.name, value.sequence or None))
         return ids
 
     def _export_configurable(self, tmpl, lines):
@@ -1177,7 +1192,7 @@ class SyncEngine:
 
         parent_price = vals['price']
         ok_combos = err_combos = 0
-        for variant in tmpl.product_variant_ids:
+        for variant in self._variants_in_value_order(tmpl):
             impact = round(self._ps_price(variant) - parent_price, 6)
             try:
                 if variant.ps_combination_id:

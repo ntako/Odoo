@@ -1,7 +1,7 @@
 """Specifiche dalla descrizione del fornitore (2026-11-28): casi veri dai cataloghi."""
 from odoo.tests import TransactionCase, tagged
 
-from odoo.addons.ke_product_catalog.spec_text import ColorLexicon, color_tail, specs_from_text
+from odoo.addons.ke_product_catalog.spec_text import ColorLexicon, color_tail, specs_from_text, value_sort_key
 
 
 def _flat(specs):
@@ -77,3 +77,15 @@ class TestSpecText(TransactionCase):
                          'sigla del dizionario anche con la lettera dell\'azione davanti')
         self.assertEqual(lexicon.lookup('WW 8CM 5G S B')[0], 'Blue', 'il dizionario vale sopra le sigle imparate')
         self.assertIsNone(lexicon.lookup('GRAVITY RUNNER 10CM 37G FS MAC AYU PHP')[0], 'sigla diversa ("… PHP")')
+
+    def test_value_sort_key(self):
+        """Valori in ordine di grandezza, non di creazione (2026-11-29)."""
+        def ordered(values, code=None):
+            return sorted(values, key=lambda v: value_sort_key(v, code))
+        self.assertEqual(ordered(['15 cm', '9 cm', '17 cm', '6 cm']), ['6 cm', '9 cm', '15 cm', '17 cm'])
+        self.assertEqual(ordered(['0,25 mm', '0,3 mm', '0,12 mm', '0,053 mm']),
+                         ['0,053 mm', '0,12 mm', '0,25 mm', '0,3 mm'])
+        self.assertEqual(ordered(['1 kg', '500 g', '20 - 60 g']), ['20 - 60 g', '500 g', '1 kg'])
+        self.assertEqual(ordered(['Rosa', '10 g', 'Blue Green']), ['10 g', 'Blue Green', 'Rosa'])
+        self.assertEqual(ordered(['1/0', '4', '2/0', '1', '10', '#6'], 'hook_size'),
+                         ['10', '#6', '4', '1', '1/0', '2/0'])

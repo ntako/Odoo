@@ -59,6 +59,21 @@ class TestFamilyAttributes(TransactionCase):
                          'nessuna variante nuova o archiviata')
         self.assertFalse(self._proposal(), 'già i suoi attributi: nessuna proposta')
 
+    def test_values_sorted_by_size(self):
+        """Valori dell'attributo in ordine di grandezza anche se creati in un altro ordine (2026-11-29)."""
+        attr = self.tmpl._ke_spec_attribute('length')
+        Value = self.env['product.attribute.value']
+        for name in ('3,00 m', '1,80 m'):
+            Value.create({'attribute_id': attr.id, 'name': name})
+        proposal = self._proposal()
+        proposal.with_context(ke_attr_foreground=True).action_apply()
+        self.assertEqual(proposal.state, 'applied', proposal.apply_error)
+        names = attr.with_context(lang='it_IT').value_ids.sorted().mapped('name')
+        self.assertEqual(names, ['1,80 m', '2,10 m', '2,40 m', '3,00 m'])
+        line = self.tmpl.attribute_line_ids.filtered(lambda l: l.attribute_id == attr)
+        self.assertEqual(line.with_context(lang='it_IT').product_template_value_ids.sorted().mapped('name'),
+                         ['2,10 m', '2,40 m'])
+
     def test_discarded_not_proposed_again(self):
         self._proposal().action_discard()
         self.assertFalse(self._proposal())

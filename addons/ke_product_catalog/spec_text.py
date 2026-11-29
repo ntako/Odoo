@@ -245,3 +245,34 @@ class ColorLexicon:
         first = key.split(' ')[0] if key else ''
         alike = first and len(first) <= 3 and any(k != key and k.split(' ')[0] == first for k in self._seen)
         return None, tail if alike else ''
+
+
+# Ordine dei valori di un attributo (2026-11-29): per grandezza, non per data di creazione ("6 cm, 9 cm,
+# 15 cm", non "15 cm, 9 cm, 6 cm"). Unità diverse ricondotte a una sola; il primo numero del testo decide.
+_SORT_UNITS = {'mm': 0.001, 'cm': 0.01, 'm': 1, 'mt': 1, 'km': 1000, 'g': 1, 'gr': 1, 'kg': 1000,
+               'oz': 28.35, 'lb': 453.6, 'lbs': 453.6}
+_SORT_NUM = re.compile(r'(\d+(?:[.,]\d+)?)\s*([a-z]{1,3})?(?![a-z])', re.I)
+_SORT_HOOK = re.compile(r'^\s*#?\s*(\d{1,2})\s*/\s*0\b')
+
+
+def value_sort_key(text, code=None):
+    """
+    Chiave per ordinare i valori di una specifica: prima i numerici, dal più piccolo; poi i testi in ordine
+    alfabetico. Misura dell'amo dalla più piccola: 10, 8 … 1, poi 1/0, 2/0 … (più grande il numero, più
+    piccolo l'amo, fino a 1; poi n/0 cresce).
+    """
+    text = (text or '').strip()
+    folded = text.casefold()
+    if code == 'hook_size':
+        hook = _SORT_HOOK.match(text)
+        if hook:
+            return (0, int(hook.group(1)), folded)
+        found = _SORT_NUM.search(text)
+        if found:
+            return (0, -_num(found.group(1)), folded)
+        return (1, 0, folded)
+    found = _SORT_NUM.search(text)
+    if not found:
+        return (1, 0, folded)
+    factor = _SORT_UNITS.get((found.group(2) or '').lower(), 1)
+    return (0, _num(found.group(1)) * factor, folded)
