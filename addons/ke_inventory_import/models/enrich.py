@@ -497,6 +497,10 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
                 tmpl.ke_supplier_name = name
                 names_written += 1
     families_written = _write_families(Variant, families) if families and not dry_run else 0
+    # Specifiche uguali su tutte le varianti: una riga sul prodotto (ke_product_catalog, 2026-12-01).
+    specs_merged = 0
+    if spec_writes and not dry_run:
+        specs_merged = env['product.template'].browse(list(seen))._ke_merge_common_specs()
     if created and touched and not dry_run:
         created['names'] = apply_names(env, touched, cr)
     ambiguous = sum(1 for f in families.values() if f[3])
@@ -534,7 +538,8 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
             f'Immagini (indirizzi) aggiornate: {media_written}',
             'Testi del fornitore scritti per lingua: '
             + (', '.join(f'{k} {v}' for k, v in sorted(texts_written.items())) or 'nessuno'),
-            f'Valori di specifiche scritti o aggiornati (tutte le lingue): {spec_writes}',
+            f'Valori di specifiche scritti o aggiornati (tutte le lingue): {spec_writes}'
+            + (f'; righe uguali su tutte le varianti spostate sul prodotto: {specs_merged}' if specs_merged else ''),
             f'Prodotti con dimensioni/peso completati: {dims_written}',
             f'Nomi commerciali del fornitore scritti: {names_written}',
         ]

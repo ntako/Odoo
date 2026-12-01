@@ -41,7 +41,9 @@
                         <list editable="bottom" decoration-muted="not website_visible">
                             <field name="sequence" column_invisible="True"/>
                             <field name="key_id" options="{'no_create': True}"/>
-                            <field name="product_id" optional="show"
+                            <field name="variant_label" optional="show"
+                                   column_invisible="parent.product_variant_count &lt;= 1"/>
+                            <field name="product_id" string="Variante (scheda)" optional="hide"
                                    column_invisible="parent.product_variant_count &lt;= 1"/>
                             <field name="value"/>
                             <field name="source" readonly="1" optional="show"/>
@@ -50,6 +52,29 @@
                     </field>
                 </page>
             </xpath>
+        </field>
+    </record>
+
+    <!-- Scheda della variante: solo le sue specifiche (più quelle del prodotto che valgono per tutte); si modificano
+         dalla scheda del prodotto. -->
+    <record id="product_normal_form_view_ke_variant_specs" model="ir.ui.view">
+        <field name="name">product.product.form.ke.variant.specs</field>
+        <field name="model">product.product</field>
+        <field name="inherit_id" ref="product.product_normal_form_view"/>
+        <field name="arch" type="xml">
+            <field name="ke_spec_ids" position="replace">
+                <field name="ke_variant_spec_ids" readonly="1">
+                    <list decoration-muted="not website_visible">
+                        <field name="sequence" column_invisible="True"/>
+                        <field name="key_id"/>
+                        <field name="value"/>
+                        <field name="scope_label"/>
+                        <field name="source" optional="show"/>
+                        <field name="website_visible" string="Sul sito" optional="hide"/>
+                    </list>
+                </field>
+                <div class="text-muted">Le specifiche si modificano dalla scheda del prodotto.</div>
+            </field>
         </field>
     </record>
 </odoo>

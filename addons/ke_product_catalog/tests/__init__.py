@@ -11,3 +11,4 @@ from . import test_family_move
 from . import test_family_names
 from . import test_family_attributes
 from . import test_spec_text
+from . import test_spec_merge

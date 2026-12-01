@@ -4621,6 +4621,7 @@ class SyncEngine:
                  + (' senza specifiche Amazon' if missing_before else '') + f', {len(asins)} ASIN da leggere.']
         updated = empty = errors = 0
         found = {}
+        merge_tmpl_ids = set()   # famiglie lette: le specifiche uguali su tutte le varianti vanno sul prodotto
 
         for n, start in enumerate(range(0, len(asins), self._CAT_MAP_BATCH_SIZE), 1):
             batch = asins[start:start + self._CAT_MAP_BATCH_SIZE]
@@ -4645,6 +4646,8 @@ class SyncEngine:
                     if primary:
                         own.update({k: '' for c, k in keys.items() if c not in values})
                     changed = tmpl._ke_set_specs(own, 'amazon', lang, variant=target)
+                    if target:
+                        merge_tmpl_ids.add(tmpl.id)
                     for other in site_langs:
                         neutral = {keys[c]: spec_rules.render(v, other) for c, v in values.items()}
                         changed += tmpl._ke_set_specs({k: v for k, v in neutral.items() if v}, 'amazon',
@@ -4666,6 +4669,10 @@ class SyncEngine:
             f'{labels[c]} {n}' for c, n in sorted(found.items(), key=lambda kv: -kv[1])))
         lines.append(f'Varianti aggiornate: {updated}; senza specifiche utili su Amazon: {empty}; '
                      f'ASIN non letti: {errors}.')
+        # Una specifica uguale su tutte le varianti si salva una volta sul prodotto (ke_product_catalog, 2026-12-01).
+        merged = self.env['product.template'].browse(list(merge_tmpl_ids))._ke_merge_common_specs()
+        if merged:
+            lines.append(f'Specifiche uguali su tutte le varianti spostate sul prodotto: {merged} righe in meno.')
         log_rec.write({'products_total': len(variant_asin), 'products_updated': updated,
                        'products_skipped': empty, 'products_error': errors, 'log_lines': '\n'.join(lines)})
         self.env.cr.commit()
