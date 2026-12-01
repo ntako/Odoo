@@ -8,6 +8,8 @@
             <list create="false" decoration-muted="state != 'pending'" decoration-danger="apply_error">
                 <header>
                     <button name="action_propose_all" type="object" string="Calcola proposte" display="always"/>
+                    <button name="action_specs_from_names" type="object" string="Specifiche dai nomi delle varianti" display="always"
+                            confirm="Per le famiglie che hanno ancora solo &quot;Variante&quot;: le misure e la parte che cambia nel nome di ogni variante diventano specifiche (fonte &quot;Nome della variante&quot;, mai sopra quelle del fornitore o manuali). Poi si ricalcolano le proposte. Procedere?"/>
                     <button name="action_apply" type="object" string="Applica"
                             confirm="Le famiglie scelte prendono un attributo per specifica. Le varianti restano le stesse (giacenze, ASIN, codici, combinazioni PrestaShop): cambiano solo attributi e valori. Procedere?"/>
                     <button name="action_discard" type="object" string="Scarta"/>

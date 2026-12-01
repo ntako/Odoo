@@ -277,6 +277,9 @@ def _number_spec(code, text):
         # Limiti in m (auto_m), in g (auto_g) o nell'unità di arrivo.
         check = base / 1000 if out_unit == 'auto_m' else base if out_unit == 'auto_g' else number
         if low <= check <= high:
+            # Grammi sotto 10 con due decimali (2026-12-01): galleggianti da 1,75 g e 1,8 g restano diversi.
+            if unit_out == 'g' and number < 10:
+                return ('num', number, unit_out, 2)
             return ('num', number, unit_out, 1 if unit_out in ('cm', 'g') else digits)
         return None
     # Numero senza unità: si intende già nell'unità di arrivo.

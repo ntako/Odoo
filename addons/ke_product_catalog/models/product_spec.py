@@ -3,7 +3,8 @@ from collections import defaultdict
 from odoo import api, fields, models
 
 # Priorità delle fonti (2026-11-17): una fonte non sovrascrive i valori di una più affidabile.
-SOURCE_RANK = {'amazon': 1, 'supplier': 2, 'manual': 3}
+# "Nome della variante" (2026-12-01): letta dal nome, sopra Amazon e sotto il fornitore.
+SOURCE_RANK = {'amazon': 1, 'name': 2, 'supplier': 3, 'manual': 4}
 
 
 class ProductSpecKey(models.Model):
@@ -74,7 +75,7 @@ class ProductSpec(models.Model):
                              ondelete='cascade')
     value = fields.Char('Valore', required=True, translate=True)
     source = fields.Selection(
-        [('amazon', 'Amazon'), ('supplier', 'Fornitore'), ('manual', 'Manuale')],
+        [('amazon', 'Amazon'), ('name', 'Nome della variante'), ('supplier', 'Fornitore'), ('manual', 'Manuale')],
         string='Fonte', required=True, default='manual')
     sequence = fields.Integer(related='key_id.sequence', store=True)
     website_visible = fields.Boolean(related='key_id.website_visible')

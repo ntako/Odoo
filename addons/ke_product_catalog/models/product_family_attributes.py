@@ -420,6 +420,17 @@ class ProductAttributeProposal(models.Model):
         self.filtered(lambda p: p.state == 'discarded').write({'state': 'pending'})
         return True
 
+    def action_specs_from_names(self):
+        """Specifiche dai nomi delle varianti per le famiglie senza attributi delle specifiche, poi le proposte."""
+        families = self.env['product.template']._ke_families_without_spec_attributes()
+        stats = families.ke_specs_from_variant_names()
+        action = self.action_propose_all()
+        codes = ', '.join(f'{SPEC_KEYS[c][1]["it_IT"] if c in SPEC_KEYS else c} {n}'
+                          for c, n in sorted(stats['by_code'].items(), key=lambda x: -x[1]))
+        action['name'] += (f' — dai nomi delle varianti: {stats["values"]} valori in {stats["families"]} famiglie'
+                           + (f' ({codes})' if codes else ''))
+        return action
+
     def action_propose_all(self):
         # Niente @api.model: il bottone nell'intestazione della lista passa gli id selezionati.
         skipped = []
@@ -453,7 +464,7 @@ class ProductAttributeProposal(models.Model):
         cr.execute("""
             SELECT s.product_tmpl_id, s.product_id, k.code, s.value FROM ke_product_spec s
               JOIN ke_product_spec_key k ON k.id = s.key_id
-             WHERE s.source IN ('supplier', 'manual') AND s.product_tmpl_id = ANY(%s)""", (list(variants),))
+             WHERE s.source IN ('supplier', 'manual', 'name') AND s.product_tmpl_id = ANY(%s)""", (list(variants),))
         common, own = defaultdict(dict), defaultdict(dict)
         for tid, vid, code, value in cr.fetchall():
             if vid:

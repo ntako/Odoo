@@ -41,15 +41,16 @@ _TRABUCCO_DIAMETER = re.compile(r'\*\s*(0[.,]\d{1,3})(?![\d.,])')
 _LEN = {'mm': 'mm', 'cm': 'cm', 'm': 'm', 'mt': 'm'}
 _MASS = {'g': 'g', 'gr': 'g', 'gram': 'g', 'grams': 'g', 'kg': 'kg'}
 _ROD_WORDS = re.compile(r'\b(rod|rods|canna|canne|cann\.|combo|combos)\b', re.I)
-# "4/0", "#06"; non "#04/0.37" (Sabiki: amo 4, poi i diametri) né "#2-3" (classe di una coda di topo).
-_HOOK = re.compile(r'(?<![\d/])(\d{1,2}/0)(?![\d/.,])|#\s*(\d{1,2}(?:/0(?![.,\d]))?)(?![\d-])')
+# "4/0", "#06"; non "#2.5" (misura di una totanara), non "#04/0.37" (Sabiki: amo 4, poi i diametri) né "#2-3" (classe di una coda di topo).
+_HOOK = re.compile(r'(?<![\d/])(\d{1,2}/0)(?![\d/.,])|#\s*(\d{1,2}(?:/0(?![.,\d]))?)(?![\d-]|[.,]\d)')
 # "25PCS", "Pz.5"; non "Lb 200 Pz.3" né "Size 10-20 Pz.15" (il numero prima non è dei pezzi: "Pz." ha il suo).
 _PIECES = re.compile(r'(?<![\d.,])(\d{1,4})\s*(?:PCS|PZ|PC)\b(?!\.\s*\d)|\bPZ\.?\s*(\d{1,4})\b', re.I)
 # Classe della coda di una canna o di un mulinello da mosca (2026-12-01): "#7" dopo la lunghezza in piedi
 # ("9'#8", "12'0/#7\"", "10'6 #7/8\"", "7'6(3pcs)/#4\"") o due classi vicine ("#2/3", "#7/9"). Non è la misura
 # dell'amo. "#1/4,7x10mm" (stopper) e "#4/10mm" no: classi lontane o seguite da una misura.
-_FLY_CLASS = re.compile(r'''(?:['"/]|\d'\d{0,2})\s*#\s*(\d{1,2}(?:[/-]\d{1,2})?)(?![\d.,])''')
-_FLY_PAIR = re.compile(r'(?<![\w/])#\s*(\d{1,2})/(\d{1,2})(?![\d.,/])')
+# Solo dopo la lunghezza in piedi (2026-12-01): "2.5g/#04" di un'esca è l'amo, non una classe da mosca.
+_FLY_CLASS = re.compile(r'''\d'(?:\d{1,2})?(?:''|")?\s*/?\s*#\s*(\d{1,2}(?:[/-]\d{1,2})?)(?![\d.,])''')
+_FLY_PAIR = re.compile(r'(?<![\w/])#\s*(\d{1,2})([/-])(\d{1,2})(?![\d.,/]|\s*(?:kg|lbs?|g|oz)\b)', re.I)
 _COLOR = re.compile(r'\bCOL\.?\s*([^*|]+?)(?=\s+(?:MIS|CM|MM|MT|GR|G|KG|D|DIAM)\b\.?|\s*[*|]|$)', re.I)
 _NOISE = re.compile(r'\b(\d+\s*(?:PCS|PZ|PC)|BULK|PZ\.?\s*\d+|\d+p\d+\w*)\b', re.I)
 
@@ -62,8 +63,8 @@ def _fly_class(text):
         if not high or 0 < int(high) - int(low) <= 2:
             return m.group(1), m.span()
     m = _FLY_PAIR.search(text)
-    if m and 0 < int(m.group(2)) - int(m.group(1)) <= 2:
-        return f'{m.group(1)}/{m.group(2)}', m.span()
+    if m and 0 < int(m.group(3)) - int(m.group(1)) <= 2:
+        return f'{m.group(1)}{m.group(2)}{m.group(3)}', m.span()
     return None
 
 
@@ -95,7 +96,8 @@ def _quantities(text):
                 rank = 1 if not before.group(3) else 3
                 ranked.append((rank, before.group(2), before.start(2), m.end()))
         after = _AFTER.match(text, m.end())
-        if after and unit != 'm' and (after.group(2) or not (after.group(1) or after.group(3))):
+        # "Ø 0,16": il simbolo del diametro vale anche staccato dal numero.
+        if after and unit != 'm' and (after.group(2) or unit == 'ø' or not (after.group(1) or after.group(3))):
             # "M.4-8" non è una lunghezza ("4.25 M.4-8 Gr."): "M" da sola vale solo dopo il numero.
             ranked.append((2, after.group(4), m.start(), after.end()))
         ranked.sort(key=lambda r: r[0])

@@ -58,7 +58,7 @@ class ProductTemplate(models.Model):
         self.env.cr.execute("""
             SELECT s.product_id, k.code, s.value FROM ke_product_spec s
               JOIN ke_product_spec_key k ON k.id = s.key_id
-             WHERE s.product_tmpl_id = %s AND s.source IN ('supplier', 'manual')""", (self.id,))
+             WHERE s.product_tmpl_id = %s AND s.source IN ('supplier', 'manual', 'name')""", (self.id,))
         common, own = {}, {}
         for product_id, code, value in self.env.cr.fetchall():
             (own.setdefault(product_id, {}) if product_id else common)[code] = value or {}

@@ -980,7 +980,7 @@ class SyncEngine:
             SELECT s.product_id, k.id, k.name, s.value FROM ke_product_spec s
               JOIN ke_product_spec_key k ON k.id = s.key_id
              WHERE s.product_tmpl_id = %s AND k.active AND k.website_visible
-               AND s.source IN ('supplier', 'manual')
+               AND s.source IN ('supplier', 'manual', 'name')
              ORDER BY k.sequence, k.id, s.id""", (tmpl.id,))
         return self.env.cr.fetchall()
 

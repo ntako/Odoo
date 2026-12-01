@@ -1,0 +1,183 @@
+"""
+Specifiche dai nomi delle varianti (2026-12-01).
+
+Famiglie che hanno ancora solo "Variante" (o "Taglia", "Colore" generici) e nessuna specifica del fornitore
+che distingua le varianti: le informazioni stanno solo nel nome della variante ("300 MT - 0.20mm",
+"Micro Barb 10bx15pz 12", "BSRD 80mm/24,5g 5pcs"). Da lì:
+
+1. misure con unità (spec_text.specs_from_text: diametro, lunghezza, peso, grammatura, carico, pezzi…);
+2. la parte che cambia tra le varianti (tolte le parole uguali in tutte), con il significato dato dalla
+   categoria del sito: amo → misura amo ("12", "1/0"), mulinello → misura ("4000", "S.20"), egi → misura
+   ("3,5"), minuteria → misura, abbigliamento/subacquea → taglia ("XL", "42/43"), esca artificiale → colore
+   ("BSRD", "Red Head"). Solo se TUTTE le varianti della famiglia hanno una parte che rispetta la regola.
+
+Fonte "Nome della variante" (name): sotto fornitore e manuale (non li tocca mai, e un import del fornitore la
+sostituisce), sopra Amazon (Namaka Ocean: il nome diceva 5,6 kg, Amazon 0,5 kg). Si scrive solo dove la
+variante non ha già un valore del fornitore o manuale. Poi le uguali vanno sul prodotto e le proposte di
+attributi le usano come quelle del fornitore.
+"""
+import re
+from collections import Counter
+
+from odoo import api, models
+
+from ..spec_rules import SPEC_KEYS, parse_spec, render, render_own
+from ..spec_text import is_rod, specs_from_text
+
+_SIZE = r'(?:XXS|XS|S|M|L|XL|XXL|XXXL|[2-5]XL)'
+# (categoria del sito, specifica, valore ammesso per la parte che cambia, pulizia del valore)
+REMAINDER_RULES = [
+    (re.compile(r'/ Ami\b', re.I), 'hook_size',
+     re.compile(r'(?:N\.?\s*|#\s*)?(\d{1,2}(?:/0)?)', re.I)),
+    (re.compile(r'/ Mulinelli\b', re.I), 'size',
+     re.compile(r'(?:S\.?\s*|SIZE\s*|MISURA\s*)?(\d{1,2}[.,]\d{3}|\d{2,5})', re.I)),
+    (re.compile(r'/ Esche artificiali / Egi\b', re.I), 'size',
+     re.compile(r'(?:#|N\.?\s*|S\.?\s*)?(\d(?:[.,]\d)?)', re.I)),
+    (re.compile(r'/ Minuteria\b', re.I), 'size',
+     re.compile(r'(?:N\.?\s*|#\s*|SZ\.?\s*)?(\d{1,2}(?:/0)?)', re.I)),
+    (re.compile(r'Abbigliamento|Guanti|calzature|Subacquea', re.I), 'size',
+     re.compile(rf'({_SIZE}(?:\s*/\s*{_SIZE})?|\d{{2}}(?:\s*[/-]\s*\d{{2}})?)', re.I)),
+    (re.compile(r'/ Esche artificiali\b', re.I), 'color',
+     # Niente cifre: "Gr.90", "set3", "SAV-64043" non sono colori.
+     re.compile(r'(?:COL\.?\s*)?([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ /&\-\.\']{0,40})', re.I)),
+]
+# Taglie da abbigliamento in qualsiasi categoria (guanti, stivali, giacche non ancora classificati).
+_SIZE_ANYWHERE = re.compile(rf'({_SIZE}(?:\s*/\s*{_SIZE})?)', re.I)
+_TOKEN = re.compile(r'\S+')
+_ROD_CATEG = re.compile(r'/ Canne\b', re.I)
+_LINE_CATEG = re.compile(r'/ Fili\b', re.I)
+
+
+def remainders(labels):
+    """La parte di ogni etichetta che non è uguale in tutte (parole intere, nell'ordine)."""
+    tokens = [_TOKEN.findall(l or '') for l in labels]
+    if not tokens:
+        return []
+    common = Counter(tokens[0])
+    for tk in tokens[1:]:
+        common &= Counter(tk)
+    out = []
+    for tk in tokens:
+        left = Counter(common)
+        rest = []
+        for t in tk:
+            if left[t]:
+                left[t] -= 1
+            else:
+                rest.append(t)
+        out.append(' '.join(rest).strip(' -–/|,;'))
+    return out
+
+
+def remainder_specs(categ, labels):
+    """[codice, [valore per etichetta]] della parte che cambia, se la regola vale per tutte; altrimenti None."""
+    parts = remainders(labels)
+    if not parts or not all(parts) or len(set(p.casefold() for p in parts)) < 2:
+        return None
+    # Prima le taglie (S/M/L sono anche parole: "Seika Mangianza S, M, L" non sono colori).
+    rules = [('size', _SIZE_ANYWHERE)]
+    rules += [(code, rx) for categ_rx, code, rx in REMAINDER_RULES if categ_rx.search(categ or '')]
+    for code, rx in rules:
+        values = []
+        for part in parts:
+            m = rx.fullmatch(part)
+            if not m:
+                break
+            value = m.group(1).strip()
+            # "01" → "1" (ami, girelle); "1/0" e "0,5" restano.
+            values.append(value.lstrip('0') if re.fullmatch(r'0+\d+', value) else value)
+        else:
+            return code, values
+    return None
+
+
+class ProductTemplate(models.Model):
+    _inherit = 'product.template'
+
+    def _ke_variant_labels(self):
+        """{variante: etichetta}: i valori degli attributi che creano varianti (come nel nome)."""
+        self.ensure_one()
+        out = {}
+        for variant in self.product_variant_ids:
+            ptavs = variant.product_template_attribute_value_ids.filtered(
+                lambda p: p.attribute_id.create_variant != 'no_variant')
+            out[variant] = ' '.join(n for n in ptavs.with_context(lang='it_IT').mapped('name') if n)
+        return out
+
+    def _ke_specs_from_names(self):
+        """{variante: {codice: spec}} letti dalle etichette della famiglia (vedi il docstring del file)."""
+        self.ensure_one()
+        labels = self._ke_variant_labels()
+        if len(labels) < 2:
+            return {}
+        categ = self.categ_id.complete_name or ''
+        rod = True if (_ROD_CATEG.search(categ) or is_rod(self.name) or is_rod(self.ke_supplier_category)) else None
+        # Fili: i kg sono il carico di rottura anche se l'etichetta non dice "filo" ("1.9kg | 4lb | 100m").
+        line = ' line' if _LINE_CATEG.search(categ) else ''
+        found = {v: specs_from_text(label + line, rod=rod) for v, label in labels.items()}
+        extra = remainder_specs(categ, list(labels.values()))
+        if extra:
+            code, values = extra
+            for variant, value in zip(labels, values):
+                if code not in found[variant]:
+                    spec = parse_spec(code, [value], 'en_GB')
+                    if spec:
+                        found[variant][code] = spec
+        return {v: s for v, s in found.items() if s}
+
+    @api.model
+    def _ke_families_without_spec_attributes(self):
+        """Famiglie attive con più varianti e nessun attributo delle specifiche (solo "Variante" e simili)."""
+        self.env.flush_all()
+        self.env.cr.execute("""
+            WITH fam AS (SELECT pp.product_tmpl_id t FROM product_product pp
+                           JOIN product_template pt ON pt.id = pp.product_tmpl_id
+                          WHERE pp.active AND pt.active GROUP BY 1 HAVING count(*) > 1)
+            SELECT t FROM fam WHERE t NOT IN (
+                SELECT ptal.product_tmpl_id FROM product_template_attribute_line ptal
+                  JOIN product_attribute pa ON pa.id = ptal.attribute_id
+                 WHERE pa.create_variant != 'no_variant' AND COALESCE(pa.ke_spec_code, '') != '')
+            ORDER BY t""")
+        return self.browse([r[0] for r in self.env.cr.fetchall()])
+
+    def ke_specs_from_variant_names(self, dry_run=False):
+        """
+        Scrive le specifiche lette dai nomi delle varianti (fonte "Nome della variante") dove la variante non ha
+        già un valore del fornitore o manuale. Ritorna {'families', 'values', 'by_code': {codice: n}}.
+        """
+        Key = self.env['ke.product.spec.key'].sudo()
+        keys = {}
+        langs = sorted(self.env['res.lang'].search([]).mapped('code'), key=lambda l: (l == 'en_US', l))
+        self.env.flush_all()
+        self.env.cr.execute("""
+            SELECT s.product_tmpl_id, s.product_id, k.code FROM ke_product_spec s
+              JOIN ke_product_spec_key k ON k.id = s.key_id
+             WHERE s.source IN ('supplier', 'manual') AND s.product_tmpl_id = ANY(%s)""", (self.ids,))
+        strong_tmpl, strong_var = set(), set()
+        for tid, vid, code in self.env.cr.fetchall():
+            (strong_var.add((vid, code)) if vid else strong_tmpl.add((tid, code)))
+        families, written, by_code = 0, 0, Counter()
+        for tmpl in self:
+            found = tmpl._ke_specs_from_names()
+            todo = {v: {c: s for c, s in specs.items()
+                        if (v.id, c) not in strong_var and (tmpl.id, c) not in strong_tmpl}
+                    for v, specs in found.items()}
+            todo = {v: s for v, s in todo.items() if s}
+            if not todo:
+                continue
+            families += 1
+            for variant, specs in todo.items():
+                by_code.update(list(specs))
+                written += len(specs)
+                if dry_run:
+                    continue
+                for code in specs:
+                    if code not in keys:
+                        keys[code] = Key._ensure(code, SPEC_KEYS[code][1], SPEC_KEYS[code][0]) if code in SPEC_KEYS \
+                            else Key.search([('code', '=', code)], limit=1)
+                for lang in langs:
+                    values = {keys[c]: render(s, lang) or render_own(s) for c, s in specs.items() if keys.get(c)}
+                    tmpl._ke_set_specs({k: v for k, v in values.items() if v}, 'name', lang, variant=variant)
+        if not dry_run and families:
+            self._ke_merge_common_specs()
+        return {'families': families, 'values': written, 'by_code': dict(by_code)}

@@ -55,8 +55,14 @@ class TestSpecText(TransactionCase):
         self.assertNotIn('hook_size', specs_from_text("Loomis & Franklin SX EURONYMPH  10'/#2-3"))
         # Canne e mulinelli da mosca: "#7" è la classe della coda (Libbraggio), non la misura dell'amo.
         for text, rating in (("12'0/#7\"", '#7'), ("9'#8", '#8'), ("9'6'' #4/5", '#4/5'), ("10'6 #7/8\"", '#7/8'),
-                             ('MUL. LMF FLY REEL ADR #2/3', '#2/3'), ("10'/#2-3", '#2-3')):
+                             ('MUL. LMF FLY REEL ADR #2/3', '#2/3'), ("10'/#2-3", '#2-3'), ('#4-5', '#4-5')):
             self.assertEqual(_flat(specs_from_text(text, ['hook_size', 'line_rating'])), {'line_rating': rating}, text)
+        self.assertEqual(_flat(specs_from_text('C01 2.5g/#04 10bx2pcs', ['hook_size', 'line_rating'])),
+                         {'hook_size': '04'}, 'esca: "/#04" è l\'amo')
+        self.assertNotIn('hook_size', specs_from_text('#2.5 – IKW'), 'totanara: #2.5 è la misura')
+        self.assertEqual(_flat(specs_from_text('2xTREBLE #8/9kg/30cm', ['hook_size', 'line_rating'])),
+                         {'hook_size': '8'}, '"#8/9kg": amo 8 e 9 kg, non una classe')
+        self.assertEqual(_flat(specs_from_text('150 MT – Ø 0,16 - kg 4,5', ['diameter'])), {'diameter': (0.16, 'mm')})
         self.assertEqual(_flat(specs_from_text('OVAL 10bx6pz #1/4,7x10mm', ['hook_size', 'line_rating'])),
                          {'hook_size': '1'}, 'stopper: "#1/4" non è una classe da mosca')
         # Il numero prima di "Pz." non è dei pezzi: "Pz." ha il suo.
@@ -98,3 +104,24 @@ class TestSpecText(TransactionCase):
         self.assertEqual(ordered(['Rosa', '10 g', 'Blue Green']), ['10 g', 'Blue Green', 'Rosa'])
         self.assertEqual(ordered(['1/0', '4', '2/0', '1', '10', '#6'], 'hook_size'),
                          ['10', '#6', '4', '1', '1/0', '2/0'])
+
+
+@tagged('post_install', '-at_install')
+class TestSpecsFromVariantNames(TransactionCase):
+    """La parte che cambia tra i nomi delle varianti, letta secondo la categoria del sito (2026-12-01)."""
+
+    def test_remainder_by_category(self):
+        from odoo.addons.ke_product_catalog.models.product_family_spec_names import remainder_specs
+        self.assertEqual(remainder_specs('Pesca / Ami / Acque interne',
+                                         ['Micro Barb 10bx15pz 12', 'Micro Barb 10bx15pz 14', 'Micro Barb 10bx15pz 08']),
+                         ('hook_size', ['12', '14', '8']))
+        self.assertEqual(remainder_specs('Pesca / Mulinelli / Frizione anteriore', ['S.20', 'S.30', '8.000']),
+                         ('size', ['20', '30', '8.000']))
+        self.assertEqual(remainder_specs('Pesca / Esche artificiali / Hard baits',
+                                         ['BSRD 80mm/24,5g 5pcs', 'BAR 80mm/24,5g 5pcs']), ('color', ['BSRD', 'BAR']))
+        self.assertEqual(remainder_specs('Pesca / Esche artificiali / Hard baits', ['S', 'M', 'L']),
+                         ('size', ['S', 'M', 'L']), 'S/M/L sono taglie, non colori')
+        self.assertIsNone(remainder_specs('Pesca / Esche artificiali / Jigs', ['Gr.90', 'Gr.150']),
+                          'con cifre non è un colore')
+        self.assertIsNone(remainder_specs('Pesca / Mulinelli', ['4500', '4500 SPARE SPOOL', '5500']),
+                          'mulinelli e bobine mescolati: niente')
