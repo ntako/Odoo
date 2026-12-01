@@ -22,7 +22,7 @@ from collections import Counter
 from odoo import api, models
 
 from ..spec_rules import SPEC_KEYS, parse_spec, render, render_own
-from ..spec_text import is_rod, specs_from_text
+from ..spec_text import specs_from_text
 
 _SIZE = r'(?:XXS|XS|S|M|L|XL|XXL|XXXL|[2-5]XL)'
 # (categoria del sito, specifica, valore ammesso per la parte che cambia, pulizia del valore)
@@ -46,6 +46,7 @@ _SIZE_ANYWHERE = re.compile(rf'({_SIZE}(?:\s*/\s*{_SIZE})?)', re.I)
 _TOKEN = re.compile(r'\S+')
 _ROD_CATEG = re.compile(r'/ Canne\b', re.I)
 _LINE_CATEG = re.compile(r'/ Fili\b', re.I)
+_FEET = re.compile(r"\d\s*'")
 
 
 def remainders(labels):
@@ -111,10 +112,22 @@ class ProductTemplate(models.Model):
         if len(labels) < 2:
             return {}
         categ = self.categ_id.complete_name or ''
-        rod = True if (_ROD_CATEG.search(categ) or is_rod(self.name) or is_rod(self.ke_supplier_category)) else None
+        # Canna solo dalla categoria del sito: "Combo Off Shore 25g" è un'esca (2026-12-01, produzione).
+        rod = bool(_ROD_CATEG.search(categ))
         # Fili: i kg sono il carico di rottura anche se l'etichetta non dice "filo" ("1.9kg | 4lb | 100m").
         line = ' line' if _LINE_CATEG.search(categ) else ''
-        found = {v: specs_from_text(label + line, rod=rod) for v, label in labels.items()}
+        found = {}
+        for variant, label in labels.items():
+            specs = specs_from_text(label + line, rod=rod)
+            # Grammatura di lancio solo come intervallo su una canna: un peso da solo nel nome di una canna è il
+            # peso della canna (Greys, Hardy: "92 g"), su un amo "Gr. 4-10" è la misura.
+            cast = specs.get('casting_weight')
+            if cast and not (rod and '-' in str(cast[1])):
+                del specs['casting_weight']
+            # Misure in piedi e pollici ("9' 6\" #5"): "6\"" letto come 15,2 cm non è la lunghezza.
+            if _FEET.search(label):
+                specs.pop('length', None)
+            found[variant] = specs
         extra = remainder_specs(categ, list(labels.values()))
         if extra:
             code, values = extra
