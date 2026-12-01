@@ -125,3 +125,17 @@ class TestSpecsFromVariantNames(TransactionCase):
                           'con cifre non è un colore')
         self.assertIsNone(remainder_specs('Pesca / Mulinelli', ['4500', '4500 SPARE SPOOL', '5500']),
                           'mulinelli e bobine mescolati: niente')
+
+    def test_c4_price_list(self):
+        """Fotolistino C4 (2026-12-01): taglia, durezza, montaggio, spessore."""
+        from odoo.addons.ke_product_catalog.spec_rules import parse_spec
+        self.assertEqual(_flat(specs_from_text('Pinne UP AUREA soft - tg.36/37 - smontata', ['size', 'stiffness'])),
+                         {'size': '36/37', 'stiffness': 'SOFT'})
+        self.assertEqual(specs_from_text('Pinne UP soft - tg.36/37')['assembly'][1], ['assembled'])
+        self.assertEqual(specs_from_text('Pinne FBG 20 UP black-36/37 - smontate')['assembly'][1], ['unassembled'])
+        self.assertEqual(_flat(specs_from_text('Guanti ZERO DRY 2.0mm ML')), {'size': 'ML'}, 'neoprene: niente diametro')
+        self.assertEqual(_flat(specs_from_text('Muta CAMOSKIN MED 3mm giacca - tg.1', ['size'])), {'size': '1'})
+        self.assertEqual(parse_spec('stiffness', ['25.0']), ('text_all', '25'))
+        self.assertEqual(parse_spec('stiffness', ['MEDIUM / SOFT']), ('text_all', 'MEDIUM/SOFT'))
+        self.assertIsNone(parse_spec('stiffness', ['5 mm']))
+        self.assertEqual(parse_spec('thickness', ['5 mm']), ('num', 5.0, 'mm', 1))

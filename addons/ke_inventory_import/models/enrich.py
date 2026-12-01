@@ -750,7 +750,12 @@ def _note_family(families, vid, ref, name, by_code):
     if current is None or (by_code and not current[2]):
         families[vid] = [ref, name, by_code, False]
     elif current[2] == by_code and current[0] != ref:
-        current[3] = True
+        if by_code:
+            # Lo stesso articolo in due punti del listino (C4: pinne UP sotto "PINNE UP BLACK" e "PINNE UP"):
+            # vale l'ultima riga. Ambigua solo per EAN (un EAN riusato da articoli diversi).
+            families[vid] = [ref, name, by_code, False]
+        else:
+            current[3] = True
 
 
 def _write_families(Variant, families):

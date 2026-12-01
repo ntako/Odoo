@@ -54,7 +54,12 @@ class RowFamilies:
             if ref or name:
                 self.current = (ref, name)
             return None
-        if not ref and not name:
+        # Intestazione (C4: riga senza codice con il modello, "PINNE UP"): vale lei anche se la riga ha un suo valore
+        # nella colonna ("SOFT", "5 mm", "25": durezza o spessore della variante, letti come specifiche).
+        # Prima la famiglia diventava "SOFT", "MEDIUM", "5 mm" (2026-12-01).
+        if not ref and any(self.current):
+            ref, name = self.current
+        elif not ref and not name:
             ref, name = self.current
         if not ref and name:
             ref = 'N:' + name.casefold()

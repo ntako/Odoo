@@ -24,7 +24,7 @@ import re
 from .spec_rules import parse_spec
 
 TEXT_SPECS = ('length', 'diameter', 'weight', 'casting_weight', 'breaking_strength', 'hook_size', 'pieces',
-              'sections', 'color', 'line_rating')
+              'sections', 'color', 'line_rating', 'size', 'assembly', 'stiffness')
 
 _NUM = r'\d+(?:[.,]\d+)?'
 _RANGE = rf'{_NUM}(?:\s*-\s*{_NUM})?'
@@ -51,6 +51,14 @@ _PIECES = re.compile(r'(?<![\d.,])(\d{1,4})\s*(?:PCS|PZ|PC)\b(?!\.\s*\d)|\bPZ\.?
 # Solo dopo la lunghezza in piedi (2026-12-01): "2.5g/#04" di un'esca è l'amo, non una classe da mosca.
 _FLY_CLASS = re.compile(r'''\d'(?:\d{1,2})?(?:''|")?\s*/?\s*#\s*(\d{1,2}(?:[/-]\d{1,2})?)(?![\d.,])''')
 _FLY_PAIR = re.compile(r'(?<![\w/])#\s*(\d{1,2})([/-])(\d{1,2})(?![\d.,/]|\s*(?:kg|lbs?|g|oz)\b)', re.I)
+# Taglia di pinne, mute, calzari (2026-12-01, fotolistino C4): "tg.36/37", "- tg. XL", "STONE-36/37".
+_SIZE_TG = re.compile(r'(?:\btg\.?\s*|(?<=[A-Za-z])-\s*|\s-\s*)(\d{2}\s*/\s*\d{2})(?![\d/])'
+                      r'|\btg\.?\s*(XXS|XS|S|M|ML|L|XL|XXL|XXXL|[2-5]XL|\d)\b'
+                      r'|(?<=\dmm)\s+(XXS|XS|S|M|ML|L|XL|XXL|XXXL)\s*$', re.I)
+_FINS = re.compile(r'\b(pinn[ae]|monopinna|pal[ae]|fins?|blades?)\b', re.I)
+# Neoprene: "2.0mm" di guanti, mute, calzari è lo spessore, non un diametro.
+_NEOPRENE = re.compile(r'\b(guant\w*|mut[ae]|calzar\w*|giacca|pantalon\w*|cappucc\w*|sottomuta|neopren\w*|gloves?|wetsuit)\b', re.I)
+_STIFF_WORD = re.compile(r'\b((?:extra\s*)?(?:soft|medium|hard))\b', re.I)
 _COLOR = re.compile(r'\bCOL\.?\s*([^*|]+?)(?=\s+(?:MIS|CM|MM|MT|GR|G|KG|D|DIAM)\b\.?|\s*[*|]|$)', re.I)
 _NOISE = re.compile(r'\b(\d+\s*(?:PCS|PZ|PC)|BULK|PZ\.?\s*\d+|\d+p\d+\w*)\b', re.I)
 
@@ -140,7 +148,7 @@ def specs_from_text(text, codes=None, rod=None):
         for number, start, end in readings:
             if '-' in number or overlaps(start, end):
                 continue
-            if unit in ('d', 'di', 'diam', 'ø') or (unit == 'mm' and _num(number) < 3):
+            if unit in ('d', 'di', 'diam', 'ø') or (unit == 'mm' and _num(number) < 3 and not _NEOPRENE.search(text)):
                 if take('diameter', f'{number} mm', (start, end)):
                     break
     for unit, readings in quantities:
@@ -188,6 +196,18 @@ def specs_from_text(text, codes=None, rod=None):
     if pieces:
         # Canne: "2PCS" sono le sezioni, non i pezzi della confezione.
         take('sections' if rod else 'pieces', pieces.group(1) or pieces.group(2), pieces.span())
+    size = _SIZE_TG.search(text)
+    if size:
+        take('size', re.sub(r'\s+', '', size.group(1) or (size.group(2) or size.group(3)).upper()), size.span())
+    if _FINS.search(text):
+        # Pinne e pale: "soft"/"medium" è la durezza; montate se non dice "smontata" (solo con la taglia: pinne).
+        stiff = _STIFF_WORD.search(text) or re.search(r'\bdurezza\s+(\d{1,2})\b', text, re.I)
+        if stiff:
+            take('stiffness', stiff.group(1), stiff.span())
+        if re.search(r'smontat', text, re.I):
+            take('assembly', 'smontata', (0, 0))
+        elif 'size' in found and re.search(r'\b(pinn[ae]|monopinna)\b', text, re.I):
+            take('assembly', 'montata', (0, 0))
     color = _COLOR.search(text)
     if color and 'color' in wanted:
         take('color', color.group(1).strip(' .-/'), color.span())

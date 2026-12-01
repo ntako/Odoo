@@ -228,6 +228,30 @@ class InventoryMappingPreset(models.Model):
     _PUREFISHING_COLOR_CODES = 'MAC AYU = Mackerel Ayu\nMAC AYU PHP = Mackerel Ayu Photo Print\nMAC AYU LS = Mackerel Ayu Loose Scales'
 
     @api.model
+    def _ke_add_c4_model_spec_lines(self):
+        """
+        C4 (2026-12-01): la colonna "MODELLO + link" sulle righe con codice è la durezza della pala (SOFT, MEDIUM,
+        20-40) o lo spessore della muta ("5 mm"); la famiglia è la riga di intestazione. Aggiunge le due
+        specifiche al preset se mancano (a ogni aggiornamento del modulo).
+        """
+        from odoo.addons.ke_product_catalog.spec_rules import SPEC_KEYS
+        preset = self.search([('name', '=', 'C4 / H.Dessault (fotolistino)')], limit=1)
+        if not preset:
+            return
+        Key = self.env['ke.product.spec.key'].sudo()
+        seq = max(preset.line_ids.mapped('sequence') or [0])
+        new = []
+        for code in ('stiffness', 'thickness'):
+            if preset.line_ids.filtered(lambda l: l.target == '_spec' and l.spec_key_id.code == code):
+                continue
+            key = Key._ensure(code, SPEC_KEYS[code][1], SPEC_KEYS[code][0])
+            seq += 10
+            new.append({'preset_id': preset.id, 'csv_column': 'MODELLO + link', 'target': '_spec',
+                        'spec_key_id': key.id, 'sequence': seq})
+        if new:
+            self.env['inventory.mapping.preset.line'].create(new)
+
+    @api.model
     def _ke_add_spec_text_lines(self):
         """
         Specifiche dalla descrizione (2026-11-28) nei preset già creati: la colonna della descrizione anche come

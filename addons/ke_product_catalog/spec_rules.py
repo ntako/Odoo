@@ -154,6 +154,14 @@ SPEC_KEYS.update({
                        'es_ES': 'Tamaño de anzuelo', 'fr_FR': "Taille d'hameçon", 'de_DE': 'Hakengröße'}),
     'hooks': (58, {'it_IT': 'Numero di ami', 'en_GB': 'Number of hooks', 'en_US': 'Number of hooks',
                    'es_ES': 'Número de anzuelos', 'fr_FR': "Nombre d'hameçons", 'de_DE': 'Anzahl Haken'}),
+    # Subacquea (2026-12-01, fotolistino C4): durezza della pala (SOFT/MEDIUM o 20-40), spessore della muta,
+    # pinne montate o smontate.
+    'stiffness': (55, {'it_IT': 'Durezza', 'en_GB': 'Stiffness', 'en_US': 'Stiffness', 'es_ES': 'Dureza',
+                       'fr_FR': 'Dureté', 'de_DE': 'Härte'}),
+    'thickness': (56, {'it_IT': 'Spessore', 'en_GB': 'Thickness', 'en_US': 'Thickness', 'es_ES': 'Grosor',
+                       'fr_FR': 'Épaisseur', 'de_DE': 'Stärke'}),
+    'assembly': (61, {'it_IT': 'Montaggio', 'en_GB': 'Assembly', 'en_US': 'Assembly', 'es_ES': 'Montaje',
+                      'fr_FR': 'Montage', 'de_DE': 'Montage'}),
     'scent': (59, {'it_IT': 'Aroma', 'en_GB': 'Scent', 'en_US': 'Scent', 'es_ES': 'Aroma', 'fr_FR': 'Arôme',
                    'de_DE': 'Duft'}),
 })
@@ -162,6 +170,11 @@ WATER = [
     ('salt', r'salt|mare|marin|sea\b|salad|meer|mer\b', _T('Mare', 'Saltwater', 'Agua salada', 'Mer', 'Salzwasser')),
     ('fresh', r'fresh|dolce|dulce|douce|süß|suss', _T('Acqua dolce', 'Freshwater', 'Agua dulce', 'Eau douce',
                                                     'Süßwasser')),
+]
+ASSEMBLY = [
+    ('unassembled', r'smontat|unassembl|kit di montaggio', _T('Smontata', 'Unassembled', 'Desmontada', 'Démontée',
+                                                            'Unmontiert')),
+    ('assembled', r'(?<!s)montat|assembled', _T('Montata', 'Assembled', 'Montada', 'Montée', 'Montiert')),
 ]
 BUOYANCY = [
     ('suspending', r'suspend|sospens', _T('Sospensione', 'Suspending', 'Suspending', 'Suspending', 'Schwebend')),
@@ -222,16 +235,18 @@ NUMBER_SPECS = {
     'max_drag': ('kg', 1, 0.5, 60), 'breaking_strength': ('kg', 1, 0.3, 300),
     'diameter': ('mm', 3, 0.03, 3), 'length': ('auto_m', 2, 0.005, 5000),
     'transport_length': ('m', 2, 0.2, 5), 'weight': ('auto_g', 1, 0.1, 50000),
-    'recovery': ('cm', 0, 20, 200), 'sinker_weight': ('g', 1, 0.1, 5000),
+    'recovery': ('cm', 0, 20, 200), 'sinker_weight': ('g', 1, 0.1, 5000), 'thickness': ('mm', 1, 0.5, 15),
 }
 RATIO_SPECS = {'gear_ratio'}
 # Valori fissi: codice → (tabella, quanti valori tenere; None = tutti).
 VOCAB_SPECS = {'technique': (TECHNIQUES, None), 'hand': (HANDS, 1), 'water': (WATER, None),
-               'buoyancy': (BUOYANCY, 1), 'line_type': (LINE_TYPES, 1)}
+               'buoyancy': (BUOYANCY, 1), 'line_type': (LINE_TYPES, 1), 'assembly': (ASSEMBLY, 1)}
 # Testi uguali in ogni lingua (misure, codici, capacità).
 SAME_TEXT_SPECS = {'bearings', 'mono_capacity', 'braid_capacity', 'line_capacity', 'rod_power', 'rod_action',
                    'sections', 'casting_weight', 'line_rating', 'guides', 'depth', 'hook_size', 'hooks',
-                   'strands', 'pieces', 'size'}
+                   'strands', 'pieces', 'size', 'stiffness'}
+# Durezza: parole (SOFT, MEDIUM, HARD, MEDIUM/SOFT…) o un numero da 10 a 60 ("25.0" nel fotolistino C4 → "25").
+_STIFFNESS = re.compile(r'(?:extra\s*)?(?:soft|medium|hard)(?:\s*[/-]\s*(?:extra\s*)?(?:soft|medium|hard))?', re.I)
 _EMPTY = {'', '-', 'n/a', 'na', 'varied', 'various', 'none', 'tbc', 'tba', 'not applicable'}
 
 # unità trovata nel testo → (grandezza, fattore verso g / mm)
@@ -305,6 +320,15 @@ def parse_spec(code, values, text_lang='en_GB'):
     # "nessun dato" (Bearing Count 18.896 righe, Number of guides 18.065, Number of Hooks 15.548).
     texts = [t for t in (clean(v) for v in values) if t and not _ZERO.fullmatch(t)]
     if not texts:
+        return None
+    if code == 'stiffness':
+        for text in texts:
+            if _STIFFNESS.fullmatch(text):
+                return ('text_all', re.sub(r'\s*([/-])\s*', r'\1', text).upper())
+            number = re.fullmatch(r'(\d{2})(?:[.,]0+)?', text)
+            number = number or re.fullmatch(r'(\d)', text)
+            if number and 1 <= int(number.group(1)) <= 60:
+                return ('text_all', number.group(1))
         return None
     if code in VOCAB_SPECS:
         table, keep = VOCAB_SPECS[code]

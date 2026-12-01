@@ -535,3 +535,19 @@ class TestCostFromPurchases(TransactionCase):
         landed.compute_landed_cost()
         landed.button_validate()
         self.assertAlmostEqual(self.stocked.standard_price, 10.0, places=2)
+
+
+@tagged('post_install', '-at_install')
+class TestRowFamiliesHeader(TransactionCase):
+    """C4 (2026-12-01): la riga di intestazione è la famiglia anche se la riga ha un suo valore nella colonna."""
+
+    def test_header_wins(self):
+        from odoo.addons.ke_inventory_import.models.catalog_create import RowFamilies
+        lines = {'_supplier_family_name': [{'column': 'MODELLO'}]}
+        fam = RowFamilies(lambda t: lines.get(t, []), {}, lambda row, l: row.get(l['column'], ''))
+        self.assertIsNone(fam.of({'MODELLO': 'PINNE UP'}, ''))
+        self.assertEqual(fam.of({'MODELLO': 'SOFT'}, '0PC4UPS36C'), ('N:pinne up', 'PINNE UP'))
+        self.assertEqual(fam.of({'MODELLO': ''}, '0PC4UPS38C'), ('N:pinne up', 'PINNE UP'))
+        fresh = RowFamilies(lambda t: lines.get(t, []), {}, lambda row, l: row.get(l['column'], ''))
+        self.assertEqual(fresh.of({'MODELLO': 'Mistral'}, '0SNC4MIS'), ('N:mistral', 'Mistral'),
+                         'senza intestazione vale la riga')
