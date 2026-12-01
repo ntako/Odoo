@@ -105,9 +105,7 @@ class ProductTemplate(models.Model):
             attr = self.env['product.attribute'].browse(next(iter(attrs))[0])
             if attr.create_variant == 'always':
                 return attr
-        Attr = self.env['product.attribute']
-        return Attr.search([('name', '=', 'Variante'), ('create_variant', '=', 'always')], limit=1) or \
-            Attr.create({'name': 'Variante', 'create_variant': 'always'})
+        return self._ke_variant_attribute()
 
     @api.model
     def ke_family_move(self, variants, target=None, name=None, family_name=None):

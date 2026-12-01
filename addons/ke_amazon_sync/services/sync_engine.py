@@ -3493,7 +3493,8 @@ class SyncEngine:
         # Cerca un attributo con create_variant='always' (genera varianti reali).
         # NON modificare attributi no_variant esistenti: cerchiamo uno già corretto
         # o ne creiamo uno nuovo (possono coesistere due "Taglia" con mode diversa).
-        attr = self.env['product.attribute'].search([
+        # "Colore", "Taglia", "Variante": l'attributo unico del catalogo (2026-12-01; prima se ne creavano di doppi).
+        attr = self.env['product.template']._ke_attribute_for_label(attr_label) or self.env['product.attribute'].search([
             ('name', '=', attr_label),
             ('create_variant', '=', 'always'),
         ], limit=1)

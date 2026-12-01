@@ -25,6 +25,8 @@ LABEL_KEYS = ('size', 'hook_size', 'diameter', 'length', 'rod_power', 'casting_w
               'line_capacity', 'max_drag', 'bearings', 'transport_length', 'line_type', 'material')
 VARIANT_LABELS = {'it_IT': 'Variante', 'en_US': 'Variant', 'en_GB': 'Variant', 'es_ES': 'Variante',
                   'fr_FR': 'Variante', 'de_DE': 'Variante'}
+# Etichette generiche (sync Amazon) → specifica: un attributo solo per "Colore"/"Color", "Taglia"/"Misura" (2026-12-01).
+GENERIC_LABELS = {'colore': 'color', 'color': 'color', 'taglia': 'size', 'size': 'size', 'misura': 'size'}
 
 
 class ProductTemplate(models.Model):
@@ -92,14 +94,35 @@ class ProductTemplate(models.Model):
         if len(codes) == 1 and codes[0] in SPEC_KEYS:
             # Stesso attributo delle famiglie con più attributi (2026-11-27), con il codice della specifica.
             return self._ke_spec_attribute(codes[0])
+        return self._ke_variant_attribute()
+
+    @api.model
+    def _ke_variant_attribute(self):
+        """
+        L'attributo generico "Variante" (uno solo, 2026-12-01): prima lo spostamento tra famiglie cercava "Variante"
+        nella lingua dell'utente e i nomi dal catalogo "Variant" in inglese, e ne esistevano due.
+        """
         Attr = self.env['product.attribute'].with_context(lang='en_US')
-        labels = SPEC_KEYS[codes[0]][1] if len(codes) == 1 and codes[0] in SPEC_KEYS else VARIANT_LABELS
-        name = labels.get('en_US') or labels.get('en_GB')
-        attr = Attr.search([('name', '=', name), ('create_variant', '=', 'always')], limit=1)
+        attr = Attr.search([('name', 'in', ('Variant', 'Variante')), ('create_variant', '=', 'always'),
+                            ('ke_spec_code', 'in', (False, ''))], order='id', limit=1)
         if not attr:
-            attr = Attr.create({'name': name, 'create_variant': 'always'})
-            self._ke_write_translations(attr, {l: labels.get(l) for l in self._ke_name_langs()} | {'en_US': name})
+            attr = Attr.create({'name': 'Variant', 'create_variant': 'always'})
+            self._ke_write_translations(attr, {l: VARIANT_LABELS.get(l) for l in self._ke_name_langs()}
+                                        | {'en_US': 'Variant'})
         return attr
+
+    @api.model
+    def _ke_attribute_for_label(self, label):
+        """
+        Attributo per le etichette generiche della sync Amazon ("Colore", "Taglia", "Variante"): quello della
+        specifica (Colore, Misura) o la Variante unica; None per le altre etichette.
+        """
+        code = GENERIC_LABELS.get((label or '').strip().casefold())
+        if code:
+            return self._ke_spec_attribute(code)
+        if (label or '').strip().casefold() in ('variante', 'variant'):
+            return self._ke_variant_attribute()
+        return None
 
     @api.model
     def _ke_write_translations(self, record, names):
