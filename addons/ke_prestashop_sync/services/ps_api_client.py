@@ -113,6 +113,18 @@ class PsApiClient:
         self._check(resp, f'GET {resource}')
         return resp.json()
 
+    @staticmethod
+    def _rows(data, key):
+        """
+        Elenco di una risposta JSON di PS. Senza risultati PS risponde [] invece di {key: [...]}
+        (negozio svuotato: "'list' object has no attribute 'get'", 2026-11-29); un solo elemento
+        può arrivare come dict.
+        """
+        rows = data.get(key) if isinstance(data, dict) else None
+        if isinstance(rows, dict):
+            return [rows]
+        return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+
     def _get_xml_str(self, resource, resource_id):
         """Recupera il body XML grezzo di una risorsa (per round-trip PUT)."""
         url = f'{self._url}/api/{resource}/{resource_id}'
@@ -179,8 +191,7 @@ class PsApiClient:
     def get_product_ids(self):
         """Lista tutti gli ID prodotto disponibili."""
         data = self._get_json('products', {'display': '[id]'})
-        products = data.get('products') or []
-        return [int(p['id']) for p in products]
+        return [int(p['id']) for p in self._rows(data, 'products')]
 
     def get_product(self, ps_id):
         """Dettaglio prodotto come dict JSON."""
@@ -988,7 +999,7 @@ class PsApiClient:
         data = self._get_json('stock_availables', {
             'filter[id_product]': f'[{ps_product_id}]',
         })
-        return data.get('stock_availables') or []
+        return self._rows(data, 'stock_availables')
 
     def update_stock_available(self, stock_id, ps_product_id,
                                 ps_attribute_id, quantity, id_shop=None):
@@ -1025,8 +1036,7 @@ class PsApiClient:
             state_str = '|'.join(str(s) for s in states)
             params['filter[current_state]'] = f'[{state_str}]'
         data = self._get_json('orders', params)
-        orders = data.get('orders') or []
-        return [int(o['id']) for o in orders]
+        return [int(o['id']) for o in self._rows(data, 'orders')]
 
     def get_order(self, order_id):
         """Dettaglio ordine."""

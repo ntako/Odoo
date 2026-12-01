@@ -35,7 +35,12 @@ class PrestashopCategory(models.Model):
 
     @api.model
     def _sync_from_prestashop(self, client):
-        """Crea/aggiorna le categorie da PS; quelle sparite da PS restano ma disattivate."""
+        """
+        Crea/aggiorna le categorie da PS. Quelle sparite dal negozio si tolgono anche qui (2026-11-29:
+        l'utente le cancella per farle ricreare): le categorie Odoo e i prodotti collegati restano senza
+        (ondelete set null) e "Sincronizza categorie da Odoo" le ricrea. Gli id PS non si riusano.
+        Una lettura vuota o senza Home (errore del negozio) non toglie niente.
+        """
         rows = client.get_categories()
         by_id = {r['id']: r for r in rows}
 
@@ -66,9 +71,10 @@ class PrestashopCategory(models.Model):
             else:
                 self.create(dict(vals, ps_id=row['id']))
                 created += 1
-        for rec in existing.values():
-            rec.active = False
-        return created, updated, len(existing)
+        gone = self.browse([r.id for r in existing.values()])
+        if gone and rows and any(r['level'] <= 1 for r in rows):
+            gone.unlink()
+        return created, updated, len(gone)
 
 
 class ProductCategory(models.Model):

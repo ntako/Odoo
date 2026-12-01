@@ -733,6 +733,45 @@ class SyncEngine:
         deadline = getattr(self, '_deadline', None)
         return deadline is not None and time.monotonic() > deadline
 
+    def _categories_first(self, log_rec, **export_kwargs):
+        """
+        Albero del sito da Odoo (2026-11-29): prima di esportare si rilegge l'albero del negozio. Se una
+        categoria pubblicata è senza categoria sul negozio (cancellata là o nuova in Odoo), i prodotti
+        finirebbero in categorie inesistenti: si accoda la sincronizzazione delle categorie e dopo di
+        essa di nuovo questo export, e il turno finisce qui. True = export rimandato.
+        """
+        if self._param('category_tree_from_odoo') not in ('True', '1'):
+            return False
+        self.env['ke.prestashop.category']._sync_from_prestashop(self.client)
+        _roots, categories = self._site_categories()
+        missing = categories.filtered(lambda c: not c.ps_category_id)
+        if not missing:
+            return False
+        Log = self.env['ke.prestashop.sync.log']
+        lines = [f'[CATEGORIE] {len(missing)} categorie del sito senza categoria sul negozio (cancellate là o '
+                 f'nuove in Odoo), es. {", ".join(missing[:3].mapped("complete_name"))}: prima si ricrea l\'albero, '
+                 f'poi riparte questo export.']
+        now = fields.Datetime.now().strftime('%d/%m/%Y %H:%M')
+        if not Log.enqueue('sync_categories', 'sync_category_tree', skip_if_pending=True,
+                           label=f'Albero categorie → PS (prima dell\'export) — {now}'):
+            lines.append('[CATEGORIE] sincronizzazione delle categorie già in coda')
+        Log.enqueue('export_products', 'export_products_to_ps', label=f'Export prodotti → PS (dopo le categorie) — {now}',
+                    categories_checked=True, **export_kwargs)
+        log_rec.write({'state': 'done', 'end_date': fields.Datetime.now(), 'log_lines': '\n'.join(lines)})
+        self.env.cr.commit()
+        return True
+
+    def _site_categories(self):
+        """(rami "Pubblica sul sito" più in alto, tutte le loro categorie dal padre ai figli)."""
+        Categ = self.env['product.category']
+        roots = Categ.search([('ps_publish', '=', True)])
+        # Solo i rami più in alto: una sottocategoria spuntata dentro un ramo già pubblicato non conta.
+        roots = roots.filtered(lambda c: not any(r != c and (c.parent_path or '').startswith(r.parent_path)
+                                                 for r in roots))
+        categories = Categ.search([('id', 'child_of', roots.ids)]).sorted(lambda c: (c.parent_path or '')) \
+            if roots else Categ
+        return roots, categories
+
     def _requeue_export(self, rest, lines, **kwargs):
         lines.append(f'[CONTINUA] turno finito: restano {len(rest)} prodotti, accodato il turno successivo')
         self.env['ke.prestashop.sync.log'].enqueue(
@@ -742,7 +781,8 @@ class SyncEngine:
             product_ids=rest.ids, **kwargs)
 
     def export_products_to_ps(self, log_rec, product_ids=None, full_resync=False,
-                              only_in_stock=False, warehouse_id=None, family_mode=None):
+                              only_in_stock=False, warehouse_id=None, family_mode=None,
+                              categories_checked=False):
         """
         family_mode: 'combinations' | 'separate' scelto nel wizard per questo
         export (2026-11-13); vuoto = quello delle Impostazioni.
@@ -755,8 +795,14 @@ class SyncEngine:
         (che potrebbero avere varianti nuove). full_resync=True forza tutti.
         only_in_stock=True limita ai prodotti con disponibilità libera > 0 nel
         magazzino warehouse_id.
+        categories_checked: albero delle categorie già controllato (turni successivi, export riaccodato
+        dopo la sincronizzazione delle categorie).
         """
         self._family_mode = family_mode or None
+        if not categories_checked and self._categories_first(
+                log_rec, product_ids=product_ids, full_resync=full_resync, only_in_stock=only_in_stock,
+                warehouse_id=warehouse_id, family_mode=family_mode):
+            return 0, 0, 0
         all_candidates = self.export_candidates(
             product_ids, full_resync, only_in_stock, warehouse_id)
 
@@ -773,7 +819,7 @@ class SyncEngine:
         started = self._start_turn()
         time_cut = False
         requeue = dict(full_resync=full_resync, only_in_stock=only_in_stock,
-                       warehouse_id=warehouse_id, family_mode=family_mode)
+                       warehouse_id=warehouse_id, family_mode=family_mode, categories_checked=True)
 
         for i, tmpl in enumerate(products, 1):
             if i > 1 and time.monotonic() - started > self._EXPORT_TIME_BUDGET_S:
@@ -829,6 +875,7 @@ class SyncEngine:
                 label=f'Export prodotti → PS (segue) — '
                       f'{fields.Datetime.now().strftime("%d/%m/%Y %H:%M")}',
                 only_in_stock=only_in_stock, warehouse_id=warehouse_id, family_mode=family_mode,
+                categories_checked=True,
             )
 
         # --- Ultimo turno: albero delle categorie del sito (2026-11-17) ---
@@ -1489,13 +1536,20 @@ class SyncEngine:
             current = (linked.name or '').strip()
             renamed = names.get(main_id) != current
             rename = names if renamed else {k: v for k, v in names.items() if k != main_id}
-            if linked.odoo_managed:
-                self.client.update_category(linked.ps_id, names=rename or None, active=has_products)
-            elif rename or (has_products and not linked.active):
-                # Riusata: si accende se ha prodotti, non si spegne mai (può avere prodotti del negozio).
-                self.client.update_category(linked.ps_id, names=rename or None, active=True if has_products else None)
-            return linked.ps_id, False, (f'[RIUSATA] {categ.complete_name} → PS {linked.ps_id}'
-                                         + (f' (rinominata da "{current}")' if renamed else ''))
+            try:
+                if linked.odoo_managed:
+                    self.client.update_category(linked.ps_id, names=rename or None, active=has_products)
+                elif rename or (has_products and not linked.active):
+                    # Riusata: si accende se ha prodotti, non si spegne mai (può avere prodotti del negozio).
+                    self.client.update_category(linked.ps_id, names=rename or None,
+                                                active=True if has_products else None)
+                return linked.ps_id, False, (f'[RIUSATA] {categ.complete_name} → PS {linked.ps_id}'
+                                             + (f' (rinominata da "{current}")' if renamed else ''))
+            except PsResourceNotFound:
+                # Cancellata dal negozio dopo l'ultima lettura: si ricrea (2026-11-29).
+                by_ps.pop(linked.ps_id, None)
+                linked.unlink()
+                linked = PsCat.browse()
         names = self._category_names(categ, lang_map, main_id, main_lang)
         ps_id = self.client.create_category(parent_ps, names, active=has_products)
         rec = PsCat.create({'ps_id': ps_id, 'name': names[main_id], 'parent_ps_id': parent_ps,
@@ -1524,17 +1578,12 @@ class SyncEngine:
         Da qui in poi la categoria PS dei prodotti è quella della categoria
         Odoo (le corrispondenze Amazon → PrestaShop non valgono più per il sito).
         """
-        Categ = self.env['product.category']
         PsCat = self.env['ke.prestashop.category'].sudo().with_context(active_test=False)
         params = self.env['ir.config_parameter'].sudo()
         PsCat._sync_from_prestashop(self.client)
-        roots = Categ.search([('ps_publish', '=', True)])
-        # Solo i rami più in alto: una sottocategoria spuntata dentro un ramo già pubblicato non conta.
-        roots = roots.filtered(lambda c: not any(r != c and (c.parent_path or '').startswith(r.parent_path)
-                                                 for r in roots))
+        roots, categories = self._site_categories()
         if not roots:
             raise ValueError('Nessuna categoria con "Pubblica sul sito" (Inventario → PrestaShop → Mappatura categorie).')
-        categories = Categ.search([('id', 'child_of', roots.ids)]).sorted(lambda c: (c.parent_path or ''))
         home = PsCat.search([('level', '=', 1)], limit=1)
         home_id = home.ps_id or 2
         lang_map = self._ps_lang_map()
@@ -1595,7 +1644,13 @@ class SyncEngine:
             orphans.write({'ps_product_id': 0, 'ps_image_synced': False})
             orphans.product_variant_ids.filtered('ps_combination_id').write(
                 {'ps_combination_id': 0})
-            self.env.cr.commit()
+        # Varianti come prodotti separati e vecchi prodotti delle varianti: anche loro sul negozio.
+        Variant = self.env['product.product'].with_context(active_test=False)
+        for field in ('ps_variant_product_id', 'ps_legacy_product_id'):
+            gone = Variant.search([(field, '>', 0)]).filtered(lambda v: v[field] not in ps_ids)
+            if gone:
+                gone.write({field: 0})
+        self.env.cr.commit()
         return count
 
     def reset_all_ps_links(self):

@@ -1,5 +1,6 @@
 """Test del SyncEngine con un client PrestaShop finto (nessuna chiamata di rete)."""
 
+import json
 from unittest.mock import patch
 
 from odoo.tests import TransactionCase, tagged
@@ -24,6 +25,27 @@ class TestPsApiClient(TransactionCase):
         with self.assertRaises(Exception):
             PsApiClient._check(PsApiClient.__new__(PsApiClient), Resp(500, real), 'POST products')
         self.assertEqual(PsApiClient._clean_meta('Mulinello <b>{top}</b> = 5'), 'Mulinello b top /b 5')
+
+    def test_empty_shop_lists(self):
+        """Negozio vuoto: PS risponde [] invece di {"products": [...]} (2026-11-29, errore in produzione)."""
+        client = PsApiClient.__new__(PsApiClient)
+        with patch.object(PsApiClient, '_get_json', return_value=[]):
+            self.assertEqual(client.get_product_ids(), [])
+            self.assertEqual(client.get_stock_availables(5), [])
+            self.assertEqual(client.get_order_ids(), [])
+        with patch.object(PsApiClient, '_get_json', return_value={'products': {'id': '7'}}):
+            self.assertEqual(client.get_product_ids(), [7], 'un solo elemento come dict')
+        with patch.object(PsApiClient, '_get_json', return_value={'orders': [{'id': '3'}, {'id': '4'}]}):
+            self.assertEqual(client.get_order_ids(), [3, 4])
+
+    def test_reset_orphaned_links_on_empty_shop(self):
+        tmpl = self.env['product.template'].create({'name': 'ZZO Orfano', 'type': 'consu', 'ps_product_id': 40})
+        variant = tmpl.product_variant_ids
+        variant.write({'ps_legacy_product_id': 41, 'ps_variant_product_id': 42})
+        engine = SyncEngine(self.env, type('C', (), {'get_product_ids': lambda self: []})())
+        with patch.object(self.env.cr, 'commit', lambda: None):
+            self.assertEqual(engine.reset_orphaned_ps_links(), 1)
+        self.assertEqual((tmpl.ps_product_id, variant.ps_legacy_product_id, variant.ps_variant_product_id), (0, 0, 0))
 
     def test_clean_reference(self):
         self.assertEqual(PsApiClient._clean_reference('ART#12=3;{x}'), 'ART123x')
@@ -1005,6 +1027,40 @@ class TestPsCategoryTree(TransactionCase):
         return self.env['ke.prestashop.sync.log'].create({'name': 't', 'sync_type': 'sync_categories',
                                                           'state': 'running'})
 
+    def test_deleted_on_shop_are_recreated(self):
+        """Categorie cancellate dal negozio per farle ricreare (2026-11-29): niente 404, si ricreano."""
+        self.engine.sync_category_tree(self._log())
+        old_ids = {self.fishing.ps_category_id.ps_id, self.reels.ps_category_id.ps_id, self.spin.ps_category_id.ps_id}
+        base = FakePsClient.get_categories(self.client)
+        self.client.created_categories = []
+        self.client.get_categories = lambda: [c for c in base if c['id'] in (1, 2)] + self.client.created_categories
+        self.client.category_updates = []
+        created, reused, errors = self.engine.sync_category_tree(self._log())
+        self.assertEqual(errors, 0)
+        self.assertFalse(self.client.category_updates, 'nessuna scrittura sulle categorie cancellate')
+        new_ids = {self.fishing.ps_category_id.ps_id, self.reels.ps_category_id.ps_id, self.spin.ps_category_id.ps_id}
+        self.assertFalse(old_ids & new_ids)
+        self.assertEqual(self.fishing.ps_category_id.parent_ps_id, 2)
+        self.assertEqual(self.spin.ps_category_id.parent_ps_id, self.reels.ps_category_id.ps_id)
+        self.assertFalse(self.env['ke.prestashop.category'].with_context(active_test=False).search(
+            [('ps_id', 'in', [30, 31])]), 'tolte anche dalla copia in Odoo')
+
+    def test_empty_read_removes_nothing(self):
+        """Una lettura vuota dal negozio (errore) non toglie le categorie dalla copia."""
+        self.client.get_categories = lambda: []
+        self.env['ke.prestashop.category']._sync_from_prestashop(self.client)
+        self.assertEqual(self.fishing.ps_category_id.ps_id, 30)
+
+    def test_404_on_update_recreates(self):
+        """Cancellata dopo l'ultima lettura: il 404 dell'aggiornamento la fa ricreare."""
+        def update(ps_id, names=None, active=None):
+            raise PsResourceNotFound(f'GET categories/{ps_id} → HTTP 404')
+        self.client.update_category = update
+        created, reused, errors = self.engine.sync_category_tree(self._log())
+        self.assertEqual(errors, 0)
+        self.assertNotEqual(self.fishing.ps_category_id.ps_id, 30)
+        self.assertEqual(self.fishing.ps_category_id.parent_ps_id, 2)
+
     def test_reuse_consistent_create_the_rest(self):
         created, reused, errors = self.engine.sync_category_tree(self._log())
         self.assertEqual(errors, 0)
@@ -1053,6 +1109,45 @@ class TestPsCategoryTree(TransactionCase):
             self.engine.export_products_to_ps(log, product_ids=tmpl.ids)
         self.assertTrue(Log.search([('sync_type', '=', 'sync_categories'), ('state', '=', 'queued')]))
         self.assertIn('[CATEGORIE]', log.log_lines)
+
+    def test_export_recreates_deleted_categories_first(self):
+        """Categorie cancellate sul negozio (2026-11-29): l'export accoda prima l'albero, poi sé stesso."""
+        self.engine.sync_category_tree(self._log())
+        tmpl = self.env['product.template'].create({'name': 'ZZC Nuovo', 'categ_id': self.spin.id,
+                                                    'type': 'consu', 'list_price': 5.0})
+        base = FakePsClient.get_categories(self.client)
+        self.client.created_categories = []
+        self.client.get_categories = lambda: [c for c in base if c['id'] in (1, 2)] + self.client.created_categories
+        Log = self.env['ke.prestashop.sync.log']
+        Log.search([('state', 'in', ('queued', 'running'))]).write({'state': 'done'})
+        log = Log.create({'name': 't', 'sync_type': 'export_products', 'state': 'running'})
+        self.client.created_products = []
+        self.engine.export_products_to_ps(log, product_ids=tmpl.ids)
+        self.assertIn('prima si ricrea', log.log_lines)
+        self.assertFalse(tmpl.ps_product_id, 'nessun prodotto mandato alle categorie cancellate')
+        queued = Log.search([('state', '=', 'queued')], order='create_date, id')
+        self.assertEqual(queued.mapped('job_method'), ['sync_category_tree', 'export_products_to_ps'])
+        kwargs = json.loads(queued[1].job_kwargs)
+        self.assertEqual((kwargs['product_ids'], kwargs['categories_checked']), (tmpl.ids, True))
+        # Giro della coda: albero, poi l'export che non ricontrolla.
+        self.engine.sync_category_tree(queued[0])
+        self.assertTrue(self.spin.ps_category_id)
+        with patch.object(SyncEngine, '_ps_price', return_value=5.0), \
+                patch.object(SyncEngine, '_ps_manufacturer_id', return_value=0):
+            self.engine.export_products_to_ps(queued[1], **kwargs)
+        self.assertTrue(tmpl.ps_product_id)
+
+    def test_export_without_missing_categories_goes_on(self):
+        self.engine.sync_category_tree(self._log())
+        tmpl = self.env['product.template'].create({'name': 'ZZC Nuovo 2', 'categ_id': self.spin.id,
+                                                    'type': 'consu', 'list_price': 5.0})
+        log = self.env['ke.prestashop.sync.log'].create({'name': 't', 'sync_type': 'export_products',
+                                                         'state': 'running'})
+        with patch.object(SyncEngine, '_ps_price', return_value=5.0), \
+                patch.object(SyncEngine, '_ps_manufacturer_id', return_value=0):
+            self.engine.export_products_to_ps(log, product_ids=tmpl.ids)
+        self.assertTrue(tmpl.ps_product_id)
+        self.assertNotIn('prima si ricrea', log.log_lines or '')
 
     def test_in_site_filter_and_counts(self):
         Categ = self.env['product.category']
