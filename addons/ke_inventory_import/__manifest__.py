@@ -11,6 +11,7 @@
     'depends': ['stock', 'product', 'purchase', 'ke_product_catalog'],
     'data': [
         'security/ir.model.access.csv',
+        'data/config_parameters.xml',
         'views/import_inventory_views.xml',
         'views/product_cost_views.xml',
         'views/product_supplier_views.xml',

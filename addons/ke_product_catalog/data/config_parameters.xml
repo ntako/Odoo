@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <!-- Schede delle varianti (2026-12-01): accese all'installazione, poi si cambiano dalle Impostazioni. -->
+    <record id="param_variant_own_specs" model="ir.config_parameter">
+        <field name="key">ke_product_catalog.variant_own_specs</field>
+        <field name="value">True</field>
+    </record>
+</odoo>

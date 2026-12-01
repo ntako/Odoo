@@ -62,8 +62,12 @@
         <field name="model">product.product</field>
         <field name="inherit_id" ref="product.product_normal_form_view"/>
         <field name="arch" type="xml">
-            <field name="ke_spec_ids" position="replace">
-                <field name="ke_variant_spec_ids" readonly="1">
+            <field name="ke_spec_ids" position="attributes">
+                <attribute name="invisible">ke_variant_own_specs</attribute>
+            </field>
+            <field name="ke_spec_ids" position="before">
+                <field name="ke_variant_own_specs" invisible="1"/>
+                <field name="ke_variant_spec_ids" readonly="1" invisible="not ke_variant_own_specs">
                     <list decoration-muted="not website_visible">
                         <field name="sequence" column_invisible="True"/>
                         <field name="key_id"/>
@@ -73,7 +77,7 @@
                         <field name="website_visible" string="Sul sito" optional="hide"/>
                     </list>
                 </field>
-                <div class="text-muted">Le specifiche si modificano dalla scheda del prodotto.</div>
+                <div class="text-muted" invisible="not ke_variant_own_specs">Le specifiche si modificano dalla scheda del prodotto.</div>
             </field>
         </field>
     </record>

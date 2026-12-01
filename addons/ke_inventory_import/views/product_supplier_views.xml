@@ -8,16 +8,17 @@
         <field name="inherit_id" ref="purchase.view_product_product_supplier_inherit"/>
         <field name="arch" type="xml">
             <field name="variant_seller_ids" position="attributes">
-                <attribute name="invisible">1</attribute>
+                <attribute name="invisible">product_variant_count &lt;= 1 or ke_variant_own_sellers</attribute>
             </field>
             <field name="variant_seller_ids" position="after">
-                <field name="ke_seller_ids" nolabel="1" invisible="product_variant_count &lt;= 1"
+                <field name="ke_variant_own_sellers" invisible="1"/>
+                <field name="ke_seller_ids" nolabel="1" invisible="product_variant_count &lt;= 1 or not ke_variant_own_sellers"
                        context="{'default_product_id': id, 'default_product_tmpl_id': product_tmpl_id, 'default_price': standard_price, 'product_template_invisible_variant': True, 'list_view_ref': 'purchase.product_product_supplierinfo_tree_view2'}"/>
-                <div class="text-muted" colspan="2" invisible="product_variant_count &lt;= 1 or not ke_common_seller_ids">
+                <div class="text-muted" colspan="2" invisible="product_variant_count &lt;= 1 or not ke_variant_own_sellers or not ke_common_seller_ids">
                     Fornitori senza variante: valgono per tutte le varianti del prodotto (si modificano dal prodotto).
                 </div>
                 <field name="ke_common_seller_ids" nolabel="1" readonly="1"
-                       invisible="product_variant_count &lt;= 1 or not ke_common_seller_ids">
+                       invisible="product_variant_count &lt;= 1 or not ke_variant_own_sellers or not ke_common_seller_ids">
                     <list>
                         <field name="partner_id"/>
                         <field name="product_code" optional="show"/>
@@ -28,6 +29,20 @@
                     </list>
                 </field>
             </field>
+        </field>
+    </record>
+
+    <record id="res_config_settings_view_form_ke_variant_sellers" model="ir.ui.view">
+        <field name="name">res.config.settings.form.ke.variant.sellers</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="ke_product_catalog.res_config_settings_view_form_ke_variants"/>
+        <field name="arch" type="xml">
+            <xpath expr="//block[@name='ke_variant_form_settings']" position="inside">
+                <setting id="ke_variant_own_sellers" string="Fornitori solo della variante"
+                         help="Nella scheda Acquisto di una variante: solo le righe di listino di quella variante (le nuove nascono sulla variante) più quelle valide per tutte. Spento: le righe di tutto il prodotto, come nello standard (colonna &quot;Variante&quot; tra le facoltative).">
+                    <field name="ke_variant_own_sellers"/>
+                </setting>
+            </xpath>
         </field>
     </record>
 </odoo>

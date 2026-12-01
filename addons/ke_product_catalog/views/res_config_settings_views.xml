@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="res_config_settings_view_form_ke_variants" model="ir.ui.view">
+        <field name="name">res.config.settings.form.ke.variants</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="stock.res_config_settings_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//block[@name='product_setting_container']" position="after">
+                <block title="Schede delle varianti" name="ke_variant_form_settings">
+                    <setting id="ke_variant_own_specs" string="Specifiche solo della variante"
+                             help="Nella scheda di una variante: le sue specifiche più quelle comuni a tutte (sola lettura, si modificano dal prodotto). Spento: l'elenco di tutto il prodotto, come nello standard.">
+                        <field name="ke_variant_own_specs"/>
+                    </setting>
+                </block>
+            </xpath>
+        </field>
+    </record>
+</odoo>

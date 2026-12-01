@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <!-- Fornitori solo della variante (2026-12-01): acceso all'installazione, poi si cambia dalle Impostazioni. -->
+    <record id="param_variant_own_sellers" model="ir.config_parameter">
+        <field name="key">ke_inventory_import.variant_own_sellers</field>
+        <field name="value">True</field>
+    </record>
+</odoo>
