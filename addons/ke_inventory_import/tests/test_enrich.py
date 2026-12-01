@@ -580,3 +580,24 @@ class TestFamilyCodeLine(TransactionCase):
         names = line_names(fam.line_items)
         self.assertEqual(names[a[0]], 'AKURA.20 Bx15ami 7000')
         self.assertEqual(names[c[0]], 'AKURA.20 B.x15ami 6001')
+
+
+@tagged('post_install', '-at_install')
+class TestC4ColorsAndGarments(TransactionCase):
+    """C4 (2026-12-01): colori dello stesso modello in un padre, giacca e pantalone separati."""
+
+    def test_color_and_garment(self):
+        from odoo.addons.ke_inventory_import.models.catalog_create import RowFamilies, split_color
+        self.assertEqual(split_color('MELTEMI BLU FLUOcon reggi cinghiolo'), ('MELTEMI con reggi cinghiolo', 'BLU FLUO'))
+        self.assertEqual(split_color('Maschera SKYLINE arancio antifog'), ('Maschera SKYLINE antifog', 'arancio'))
+        self.assertEqual(split_color('Portachiavi Apneista carbonio'), ('Portachiavi Apneista carbonio', ''))
+        lines = {'_supplier_family_name': [{'column': 'M'}], 'name': [{'column': 'D'}]}
+        fam = RowFamilies(lambda t: lines.get(t, []), {}, lambda row, l: row.get(l['column'], ''))
+        fam.of({'M': 'RESPIRATORI'}, '')
+        self.assertEqual(fam.of({'M': 'MELTEMI BIANCO con reggi cinghiolo'}, 'X1')[1], 'MELTEMI con reggi cinghiolo')
+        self.assertEqual(fam.color, 'BIANCO')
+        fam.of({'M': 'MUTA VERTICAL UP UOMO'}, '')
+        self.assertEqual(fam.of({'M': '3 mm', 'D': 'Muta VERTICAL UP 3mm HW pant. uomo - tg.1'}, 'X2')[1],
+                         'MUTA VERTICAL UP UOMO - Pantalone')
+        self.assertEqual(fam.of({'M': '3 mm', 'D': 'Muta VERTICAL UP 3mm giacca uomo - tg.1'}, 'X3')[1],
+                         'MUTA VERTICAL UP UOMO - Giacca')

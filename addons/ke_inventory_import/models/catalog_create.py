@@ -46,6 +46,30 @@ _VARIANT_DETAIL = re.compile(
     rf'|(?:{_COLORS})(?:\s*[/-]\s*(?:{_COLORS}))?', re.I)
 
 
+_COLOR_WORDS = (r'ner[oa]|bianc[oa]|blu|grigi[oa]|ross[oa]|giall[oa]|verde|arancio(?:ne)?|argento|oro|fuxia|fucsia|'
+                r'rosa|viola|azzurr[oa]|black|white|blue|grey|gray|red|yellow|green|orange|silver|gold|pink')
+# Colore dentro un nome ("MELTEMI BLU FLUO con…", "Maschera SKYLINE blu chiaro antifog", "RONIN nero"): parole di
+# colore con i loro modificatori, separate da spazi o "/" (2026-12-01).
+_COLOR_RUN = re.compile(rf'(?<![\w-])(?:{_COLOR_WORDS})(?:(?:\s+|\s*/\s*)(?:{_COLOR_WORDS}|fluo|chiaro|scuro|jeans|opaco|'
+                        rf'lucido))*(?![\w-])', re.I)
+# Pezzo di una muta: famiglie diverse ("MUTA CAMOSKIN MED - Giacca", "… - Pantalone").
+_GARMENT = [(re.compile(r'\bgiacc[ah]e?\b', re.I), 'Giacca'),
+            (re.compile(r'\bpantalon[ei]|\bpant\.|\bcalzon[ei]\b', re.I), 'Pantalone'),
+            (re.compile(r'\bsalopette\b', re.I), 'Salopette'), (re.compile(r'\blong\s*john\b', re.I), 'Long John')]
+
+
+def split_color(name):
+    """(modello senza il colore, colore) di un nome; colore '' se il nome non ne ha o è solo un colore."""
+    text = re.sub(r'(?i)(fluo)(con)\b', r'\1 \2', name or '')        # "BLU FLUOcon reggi…" (refuso nel listino)
+    found = list(_COLOR_RUN.finditer(text))
+    if not found:
+        return name, ''
+    model = re.sub(r'\s+', ' ', _COLOR_RUN.sub(' ', text)).strip(' -/,')
+    if not re.search(r'[A-Za-z]{2}', model):
+        return name, ''
+    return model, ' '.join(m.group(0) for m in found)
+
+
 class RowFamilies:
     """Famiglia del fornitore di ogni riga, con le righe di intestazione che valgono per le successive."""
 
@@ -62,6 +86,7 @@ class RowFamilies:
         self.line_items = {}
         self.value = value_fn
         self.current = ('', '')
+        self.color = ''           # colore della riga letto dal suo nome (C4): specifica Colore
 
     def of(self, row, code):
         """(codice famiglia, nome famiglia) della riga; per una riga di intestazione la ricorda e torna None."""
@@ -76,8 +101,22 @@ class RowFamilies:
         # diventa una specifica. Prima la famiglia diventava "SOFT", "MEDIUM", "5 mm" (2026-12-01). Un nome vero
         # ("Portachiavi Apneista carbonio" sotto "SLEEVES") resta la famiglia della riga: sotto le intestazioni
         # generiche ci sono articoli diversi.
+        self.color = ''
         if not ref and any(self.current) and (not name or _VARIANT_DETAIL.fullmatch(name)):
+            if name and _COLOR_RUN.fullmatch(name):
+                self.color = name                                   # "nero" sotto "Stringinaso ZETA plastic"
             ref, name = self.current
+            # Mute: giacca e pantalone sono prodotti diversi (2026-12-01).
+            item = first_value(row, self.item_name_lines, self.value)
+            piece = next((label for rx, label in _GARMENT if rx.search(item)), None)
+            if piece and name:
+                ref, name = f'{ref or "N:" + name.casefold()}|{piece.casefold()}', f'{name} - {piece}'
+        elif not ref and name and any(self.current):
+            # Modello e colore nel nome della riga ("MELTEMI BIANCO con reggi cinghiolo"): famiglia = il modello,
+            # il colore diventa una specifica. "antifog" resta nel modello: antifog e normale restano separati.
+            model, color = split_color(name)
+            if color:
+                name, self.color = model, color
         elif not ref and not name:
             ref, name = self.current
         if not ref and name:

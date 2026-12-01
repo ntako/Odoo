@@ -257,7 +257,7 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
     if (spec_lines or text_specs.codes) and not dry_run:
         Key = env['ke.product.spec.key'].sudo()
         keys = {c: Key._ensure(c, SPEC_KEYS[c][1], SPEC_KEYS[c][0]) if c in SPEC_KEYS
-                else Key.search([('code', '=', c)], limit=1) for c in set(spec_lines) | text_specs.codes}
+                else Key.search([('code', '=', c)], limit=1) for c in set(spec_lines) | text_specs.codes | {'color'}}
     text_cols = {}
     for target, field in (('_supplier_copy', 'copy'), ('_supplier_bullets', 'bullets')):
         for line in lines_by(target):
@@ -342,6 +342,11 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
                 specs[spec_code] = spec
                 spec_found[spec_code] = spec_found.get(spec_code, 0) + 1
         text_specs.add(row, specs)
+        if row_families.color:                 # dal nome della riga: vale più di quello letto dalla descrizione
+            color = parse_spec('color', [row_families.color.strip().capitalize()], text_lang)
+            if color:
+                specs['color'] = color
+                spec_found['color'] = spec_found.get('color', 0) + 1
 
         supplier_name = next((re.sub(r'\s+', ' ', _value(row, l)).strip() for l in lines_by('_supplier_name')
                               if _value(row, l).strip()), '')

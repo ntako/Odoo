@@ -24,7 +24,7 @@ import re
 from .spec_rules import parse_spec
 
 TEXT_SPECS = ('length', 'diameter', 'weight', 'casting_weight', 'breaking_strength', 'hook_size', 'pieces',
-              'sections', 'color', 'line_rating', 'size', 'assembly', 'stiffness')
+              'sections', 'color', 'line_rating', 'size', 'assembly', 'stiffness', 'thickness')
 
 _NUM = r'\d+(?:[.,]\d+)?'
 _RANGE = rf'{_NUM}(?:\s*-\s*{_NUM})?'
@@ -59,7 +59,8 @@ _FINS = re.compile(r'\b(pinn[ae]|monopinna|pal[ae]|fins?|blades?)\b', re.I)
 # Neoprene: "2.0mm" di guanti, mute, calzari è lo spessore, non un diametro.
 _NEOPRENE = re.compile(r'\b(guant\w*|mut[ae]|calzar\w*|giacca|pantalon\w*|cappucc\w*|sottomuta|neopren\w*|gloves?|wetsuit)\b', re.I)
 _STIFF_WORD = re.compile(r'\b((?:extra\s*)?(?:soft|medium|hard))\b', re.I)
-_COLOR = re.compile(r'\bCOL\.?\s*([^*|]+?)(?=\s+(?:MIS|CM|MM|MT|GR|G|KG|D|DIAM)\b\.?|\s*[*|]|$)', re.I)
+# "COL." o "COL " staccato: non "Coltello RONIN nero" (2026-12-01).
+_COLOR = re.compile(r'\bCOL(?:\.\s*|\s+)([^*|]+?)(?=\s+(?:MIS|CM|MM|MT|GR|G|KG|D|DIAM)\b\.?|\s*[*|]|$)', re.I)
 _NOISE = re.compile(r'\b(\d+\s*(?:PCS|PZ|PC)|BULK|PZ\.?\s*\d+|\d+p\d+\w*)\b', re.I)
 
 
@@ -159,6 +160,11 @@ def specs_from_text(text, codes=None, rod=None):
                 low, high = (_num(x) for x in number.split('-'))
                 if unit in _MASS and low < high and take(
                         'casting_weight', f'{number.replace(".", ",")} {_MASS[unit]}', (start, end)):
+                    break
+                continue
+            if unit == 'mm' and _NEOPRENE.search(text):
+                # Guanti, mute, calzari: i mm sono lo spessore ("3mm giacca"), mai una lunghezza (2026-12-01).
+                if take('thickness', f'{number} mm', (start, end)):
                     break
                 continue
             if unit in _LEN and not (unit == 'mm' and _num(number) < 3):
