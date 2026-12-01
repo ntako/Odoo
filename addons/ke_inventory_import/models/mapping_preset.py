@@ -67,6 +67,11 @@ class InventoryMappingPreset(models.Model):
         'Famiglie dal nome',
         help='Per i file senza codice famiglia: articoli con lo stesso nome a meno delle misure finali '
              '("Marginal Carp X 1,50 Mt.", "… 1,80 Mt.") sono la stessa famiglia.')
+    family_code_regex = fields.Char(
+        'Linea dal codice',
+        help='Con "Famiglie dal nome": espressione che prende dal codice del file la linea di prodotto (primo '
+             'gruppo tra parentesi). Articoli con lo stesso nome ma linee diverse sono famiglie diverse. '
+             'Trabucco: ^(\\d{3}-\\d{2})- (025-05-008 → 025-05); Lineaeffe: ^(\\d{4})\\d{3}$ (4113010 → 4113).')
 
     create_skip_values = fields.Text('Non creare né riattivare se')
     sheet_images = fields.Boolean('Immagini incollate nel foglio')
@@ -202,6 +207,7 @@ class InventoryMappingPreset(models.Model):
     # intestazione "Modello"); niente specifiche né testi in più lingue. Costo = prezzo di listino.
     _SUPPLIER_PRESETS = [
         {'name': 'Trabucco (catalogo)', 'code_prefix': 'TRA-', 'brand_name': 'Trabucco', 'family_from_name': True,
+         'family_code_regex': r'^(\d{3}-\d{2})-',
          'fields': [('Codice Articolo', 'default_code'), ('Descrizione Articolo', 'name'), ('Descrizione Articolo', '_spec_text'), ('EAN', 'barcode'),
                     ('Prezzo', 'standard_price'), ('Codice Categoria Articolo', '_supplier_category')]},
         # Marca: colonna "Brand" (Tubertini, Seika, Ryobi…); vuota in 1.379 righe su 7.072 → Tubertini.
@@ -211,6 +217,7 @@ class InventoryMappingPreset(models.Model):
                     ('Barcode EAN13', 'barcode'), ('Gruppo', '_supplier_category'),
                     ('Prezzo Listino', 'standard_price')]},
         {'name': 'Lineaeffe (catalogo)', 'code_prefix': 'LNF-', 'brand_name': 'Lineaeffe', 'family_from_name': True,
+         'family_code_regex': r'^(\d{4})\d{3}$',
          'fields': [('CODE', 'default_code'), ('CODICE A BARRE', 'barcode'), ('DESCRIZIONE', 'name'),
                     ('DESCRIZIONE', '_spec_text'),
                     ('€ PRICE LIST 2026', 'standard_price')]},
@@ -283,12 +290,15 @@ class InventoryMappingPreset(models.Model):
                     existing.brand_name = conf['brand_name']
                 if conf.get('sheet_images') and not existing.sheet_images:
                     existing.sheet_images = True
+                if conf.get('family_code_regex') and not existing.family_code_regex:
+                    existing.family_code_regex = conf['family_code_regex']   # 2026-12-01
                 continue
             self.create({
                 'name': conf['name'], 'delimiter': ';', 'enrich_only': True, 'match_ean': True,
                 'create_missing': True,   # decisione 2026-11-20: si creano tutti gli articoli del listino
                 'code_prefix': conf['code_prefix'], 'code_suffix': conf.get('code_suffix') or False,
                 'brand_name': conf.get('brand_name') or False, 'family_from_name': conf.get('family_from_name'),
+                'family_code_regex': conf.get('family_code_regex') or False,
                 'sheet_images': conf.get('sheet_images', False),
                 'line_ids': [(0, 0, {'csv_column': c, 'target': t, 'sequence': (i + 1) * 10})
                              for i, (c, t) in enumerate(conf['fields'])],

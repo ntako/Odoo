@@ -557,3 +557,26 @@ class TestRowFamiliesHeader(TransactionCase):
         fresh = RowFamilies(lambda t: lines.get(t, []), {}, lambda row, l: row.get(l['column'], ''))
         self.assertEqual(fresh.of({'MODELLO': 'Mistral'}, '0SNC4MIS'), ('N:mistral', 'Mistral'),
                          'senza intestazione vale la riga')
+
+
+@tagged('post_install', '-at_install')
+class TestFamilyCodeLine(TransactionCase):
+    """Famiglie dal nome divise per linea di codice (2026-12-01): stesso nome E stessa linea."""
+
+    def test_line_splits_name_families(self):
+        from odoo.addons.ke_inventory_import.models.catalog_create import RowFamilies, line_names
+        lines = {'name': [{'column': 'D'}]}
+        fam = RowFamilies(lambda t: lines.get(t, []), {'family_from_name': True,
+                                                       'family_code_regex': r'^(\d{3}-\d{2})-'},
+                          lambda row, l: row.get(l['column'], ''))
+        a = fam.of({'D': 'AKURA.20 Bx15ami 7000*2/0'}, '025-05-008')
+        b = fam.of({'D': 'AKURA.20 B.x15ami 7000*01'}, '025-05-010')
+        c = fam.of({'D': 'AKURA.20 B.x15ami 6001*02'}, '025-10-020')
+        self.assertEqual(a[0], b[0])
+        self.assertNotEqual(a[0], c[0], 'stesso nome, linea diversa: famiglie diverse')
+        d = fam.of({'D': 'PULSE * SPIN MASTER * 2102'}, '125-40-010')
+        e = fam.of({'D': 'PULSE LAKE SENSE * 4008L'}, '125-40-020')
+        self.assertNotEqual(d[0], e[0], 'nomi diversi nella stessa linea restano divisi')
+        names = line_names(fam.line_items)
+        self.assertEqual(names[a[0]], 'AKURA.20 Bx15ami 7000')
+        self.assertEqual(names[c[0]], 'AKURA.20 B.x15ami 6001')

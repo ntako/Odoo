@@ -46,6 +46,7 @@
                             <field name="code_suffix" invisible="not enrich_only"/>
                             <field name="brand_name" invisible="not enrich_only"/>
                             <field name="family_from_name" invisible="not enrich_only"/>
+                            <field name="family_code_regex" invisible="not enrich_only or not family_from_name"/>
                             <field name="create_skip_values" invisible="not enrich_only or not create_missing"
                                    placeholder="Dropped"/>
                             <field name="sheet_images" invisible="not enrich_only"/>
@@ -224,6 +225,7 @@
                             <field name="code_suffix" invisible="not enrich_only"/>
                             <field name="brand_name" invisible="not enrich_only"/>
                             <field name="family_from_name" invisible="not enrich_only"/>
+                            <field name="family_code_regex" invisible="not enrich_only or not family_from_name"/>
                             <field name="create_skip_values" invisible="not enrich_only or not create_missing"
                                    placeholder="Dropped"/>
                             <field name="sheet_images" invisible="not enrich_only"/>

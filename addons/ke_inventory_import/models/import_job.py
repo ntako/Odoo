@@ -1531,6 +1531,11 @@ class InventoryImportJob(models.Model):
         'Famiglie dal nome',
         help='Per i file senza codice famiglia: articoli con lo stesso nome a meno delle misure finali '
              '("Marginal Carp X 1,50 Mt.", "… 1,80 Mt.") sono la stessa famiglia.')
+    family_code_regex = fields.Char(
+        'Linea dal codice',
+        help='Con "Famiglie dal nome": espressione che prende dal codice del file la linea di prodotto (primo '
+             'gruppo tra parentesi). Articoli con lo stesso nome ma linee diverse sono famiglie diverse. '
+             'Trabucco: ^(\\d{3}-\\d{2})- (025-05-008 → 025-05); Lineaeffe: ^(\\d{4})\\d{3}$ (4113010 → 4113).')
     sheet_images = fields.Boolean(
         'Immagini incollate nel foglio',
         help='File Excel con le immagini dentro il foglio (fotolistino C4): l\'immagine sulla riga di un modello '
@@ -1642,6 +1647,7 @@ class InventoryImportJob(models.Model):
                 'match_ean': self.match_ean, 'spec_text_lang': self.spec_text_lang,
                 'create_missing': self.create_missing, 'code_suffix': self.code_suffix,
                 'brand_name': self.brand_name, 'family_from_name': self.family_from_name,
+                'family_code_regex': self.family_code_regex,
                 'create_skip_values': self.create_skip_values, 'sheet_images': self.sheet_images,
                 'overwrite_list_price': self.overwrite_list_price, 'overwrite_cost': self.overwrite_cost,
                 'vendor_id': self.vendor_id.id,
@@ -1674,6 +1680,7 @@ class InventoryImportJob(models.Model):
         self.code_suffix = preset.code_suffix
         self.brand_name = preset.brand_name
         self.family_from_name = preset.family_from_name
+        self.family_code_regex = preset.family_code_regex
         self.create_skip_values = preset.create_skip_values
         self.sheet_images = preset.sheet_images
         self.overwrite_list_price = preset.overwrite_list_price
@@ -1869,6 +1876,7 @@ class InventoryImportJob(models.Model):
             code_suffix=(self.code_suffix or '').strip(),
             brand_name=(self.brand_name or '').strip(),
             family_from_name=self.family_from_name,
+            family_code_regex=(self.family_code_regex or '').strip(),
             create_skip_values=self.create_skip_values or '',
             overwrite_list_price=self.overwrite_list_price,
             overwrite_cost=self.overwrite_cost,

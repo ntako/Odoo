@@ -496,6 +496,12 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
             if name and tmpl.ke_supplier_name != name:
                 tmpl.ke_supplier_name = name
                 names_written += 1
+    if row_families.line_items:
+        from .catalog_create import line_names
+        names_by_line = line_names(row_families.line_items)
+        for fam in families.values():
+            if fam[0] in names_by_line:
+                fam[1] = names_by_line[fam[0]]
     families_written = _write_families(Variant, families) if families and not dry_run else 0
     # Specifiche uguali su tutte le varianti: una riga sul prodotto (ke_product_catalog, 2026-12-01).
     specs_merged = 0

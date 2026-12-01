@@ -54,6 +54,12 @@ class RowFamilies:
         self.name_lines = lines_by('_supplier_family_name')
         self.item_name_lines = lines_by('name') + lines_by('_supplier_name')
         self.from_name = options.get('family_from_name')
+        # Linea dal codice (2026-12-01): con le famiglie dal nome, articoli con lo stesso nome ma linee di codice
+        # diverse sono famiglie diverse (Trabucco "AKURA.20": 025-05 = 7000, 025-10 = altro amo; Lineaeffe
+        # "GALL.LF.P/S ASTA VETRO": 4113, 4115… sono galleggianti diversi).
+        pattern = (options.get('family_code_regex') or '').strip()
+        self.code_line = re.compile(pattern) if pattern else None
+        self.line_items = {}
         self.value = value_fn
         self.current = ('', '')
 
@@ -76,11 +82,57 @@ class RowFamilies:
             ref, name = self.current
         if not ref and name:
             ref = 'N:' + name.casefold()
+        if not ref and self.from_name and self.code_line:
+            line = self.code_line.search(str(code).strip())
+            if line:
+                # Stesso nome E stessa linea: la linea divide le famiglie dal nome, non unisce nomi diversi (una
+                # linea di codice può essere una categoria: Lineaeffe 1206 = più mulinelli, Trabucco 188-08 = esche).
+                item = first_value(row, self.item_name_lines, self.value)
+                stem = name_stem(item)
+                ref = 'L:' + (line.group(1) if line.groups() else line.group(0)) + '|' + stem.casefold()
+                self.line_items.setdefault(ref, []).append(item)
+                return ref, stem
         if not ref and self.from_name:
             stem = name_stem(first_value(row, self.item_name_lines, self.value))
             if stem:
                 ref, name = 'N:' + stem.casefold(), stem
         return ref, name
+
+
+def _line_name(items):
+    """Nome di una linea: le parole iniziali uguali in tutti i suoi articoli (punti e maiuscole a parte)."""
+    # Gli asterischi di Trabucco separano le parti del nome ("PULSE * SPIN MASTER * 2102"): come spazi.
+    texts = [re.sub(r'\s+', ' ', re.sub(r'\s*\*\s*', ' ', t or '')).strip() for t in items if t]
+    if not texts:
+        return ''
+    if len(texts) == 1:
+        # Un articolo solo: via la misura dopo l'ultimo asterisco ("AKURA.20 B.x15ami 6001*02"), se no le misure finali.
+        raw = next(t for t in items if t)
+        if '*' in raw:
+            return re.sub(r'\s+', ' ', re.sub(r'\s*\*\s*', ' ', raw.rsplit('*', 1)[0])).strip(' -,.')
+        return name_stem(texts[0])
+    split = [t.split(' ') for t in texts]
+    key = lambda w: re.sub(r'[.\s]', '', w).casefold()
+    words = []
+    for i, word in enumerate(split[0]):
+        if all(len(s) > i and key(s[i]) == key(word) for s in split[1:]):
+            words.append(word)
+        else:
+            break
+    return ' '.join(words).strip(' -,.') or name_stem(texts[0])
+
+
+def line_names(line_items):
+    """{ref linea: nome}; due linee con lo stesso nome prendono anche il codice ("… ASTA VETRO 4113")."""
+    names = {ref: _line_name(items) for ref, items in line_items.items()}
+    seen = {}
+    for ref, name in names.items():
+        seen.setdefault(name.casefold(), []).append(ref)
+    for refs in seen.values():
+        if len(refs) > 1:
+            for ref in refs:
+                names[ref] = f'{names[ref]} {ref[2:].split("|")[0]}'.strip()
+    return names
 
 
 def archived_index(env, prefix, code_key, ean_key):
