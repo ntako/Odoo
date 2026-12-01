@@ -24,7 +24,7 @@ import re
 from .spec_rules import parse_spec
 
 TEXT_SPECS = ('length', 'diameter', 'weight', 'casting_weight', 'breaking_strength', 'hook_size', 'pieces',
-              'sections', 'color')
+              'sections', 'color', 'line_rating')
 
 _NUM = r'\d+(?:[.,]\d+)?'
 _RANGE = rf'{_NUM}(?:\s*-\s*{_NUM})?'
@@ -43,9 +43,28 @@ _MASS = {'g': 'g', 'gr': 'g', 'gram': 'g', 'grams': 'g', 'kg': 'kg'}
 _ROD_WORDS = re.compile(r'\b(rod|rods|canna|canne|cann\.|combo|combos)\b', re.I)
 # "4/0", "#06"; non "#04/0.37" (Sabiki: amo 4, poi i diametri) né "#2-3" (classe di una coda di topo).
 _HOOK = re.compile(r'(?<![\d/])(\d{1,2}/0)(?![\d/.,])|#\s*(\d{1,2}(?:/0(?![.,\d]))?)(?![\d-])')
-_PIECES = re.compile(r'(?<![\d.,])(\d{1,4})\s*(?:PCS|PZ|PC)\b|\bPZ\.?\s*(\d{1,4})\b', re.I)
+# "25PCS", "Pz.5"; non "Lb 200 Pz.3" né "Size 10-20 Pz.15" (il numero prima non è dei pezzi: "Pz." ha il suo).
+_PIECES = re.compile(r'(?<![\d.,])(\d{1,4})\s*(?:PCS|PZ|PC)\b(?!\.\s*\d)|\bPZ\.?\s*(\d{1,4})\b', re.I)
+# Classe della coda di una canna o di un mulinello da mosca (2026-12-01): "#7" dopo la lunghezza in piedi
+# ("9'#8", "12'0/#7\"", "10'6 #7/8\"", "7'6(3pcs)/#4\"") o due classi vicine ("#2/3", "#7/9"). Non è la misura
+# dell'amo. "#1/4,7x10mm" (stopper) e "#4/10mm" no: classi lontane o seguite da una misura.
+_FLY_CLASS = re.compile(r'''(?:['"/]|\d'\d{0,2})\s*#\s*(\d{1,2}(?:[/-]\d{1,2})?)(?![\d.,])''')
+_FLY_PAIR = re.compile(r'(?<![\w/])#\s*(\d{1,2})/(\d{1,2})(?![\d.,/])')
 _COLOR = re.compile(r'\bCOL\.?\s*([^*|]+?)(?=\s+(?:MIS|CM|MM|MT|GR|G|KG|D|DIAM)\b\.?|\s*[*|]|$)', re.I)
 _NOISE = re.compile(r'\b(\d+\s*(?:PCS|PZ|PC)|BULK|PZ\.?\s*\d+|\d+p\d+\w*)\b', re.I)
+
+
+def _fly_class(text):
+    """(classe, span) della coda da mosca nel testo, o None."""
+    m = _FLY_CLASS.search(text)
+    if m:
+        low, _sep, high = m.group(1).replace('-', '/').partition('/')
+        if not high or 0 < int(high) - int(low) <= 2:
+            return m.group(1), m.span()
+    m = _FLY_PAIR.search(text)
+    if m and 0 < int(m.group(2)) - int(m.group(1)) <= 2:
+        return f'{m.group(1)}/{m.group(2)}', m.span()
+    return None
 
 
 def is_rod(text):
@@ -154,8 +173,11 @@ def specs_from_text(text, codes=None, rod=None):
         if cast:
             found['casting_weight'] = cast
             del found['weight']
+    fly = _fly_class(text)
+    if fly:
+        take('line_rating', '#' + fly[0], fly[1])
     hook = _HOOK.search(text)
-    if hook:
+    if hook and not (fly and fly[1][0] < hook.end() and hook.start() < fly[1][1]):
         take('hook_size', hook.group(1) or hook.group(2), hook.span())
     sections = _SECTIONS.search(text)
     if sections:

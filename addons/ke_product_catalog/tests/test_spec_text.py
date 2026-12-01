@@ -53,6 +53,15 @@ class TestSpecText(TransactionCase):
                          {'length': (4.2, 'm'), 'casting_weight': '180 g'}, 'canna senza la parola "canna"')
         self.assertEqual(_flat(specs_from_text('SABIKY*#04/0.37-0.33*20bx6h')), {'hook_size': '04'})
         self.assertNotIn('hook_size', specs_from_text("Loomis & Franklin SX EURONYMPH  10'/#2-3"))
+        # Canne e mulinelli da mosca: "#7" è la classe della coda (Libbraggio), non la misura dell'amo.
+        for text, rating in (("12'0/#7\"", '#7'), ("9'#8", '#8'), ("9'6'' #4/5", '#4/5'), ("10'6 #7/8\"", '#7/8'),
+                             ('MUL. LMF FLY REEL ADR #2/3', '#2/3'), ("10'/#2-3", '#2-3')):
+            self.assertEqual(_flat(specs_from_text(text, ['hook_size', 'line_rating'])), {'line_rating': rating}, text)
+        self.assertEqual(_flat(specs_from_text('OVAL 10bx6pz #1/4,7x10mm', ['hook_size', 'line_rating'])),
+                         {'hook_size': '1'}, 'stopper: "#1/4" non è una classe da mosca')
+        # Il numero prima di "Pz." non è dei pezzi: "Pz." ha il suo.
+        self.assertEqual(_flat(specs_from_text('Sz.5 Lb 200 Pz.3', ['pieces'])), {'pieces': '3'})
+        self.assertEqual(_flat(specs_from_text('Tl-11 Size 10-20 Pz.15', ['pieces'])), {'pieces': '15'})
         self.assertEqual(_flat(specs_from_text('TAKE MIMETIC SP.X MT.100 DI.0,18')),
                          {'length': (100.0, 'm'), 'diameter': (0.18, 'mm')})
         self.assertEqual(_flat(specs_from_text('ZZ 2,10 35g', rod=True)), {'casting_weight': '35 g'})
