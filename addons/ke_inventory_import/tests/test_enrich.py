@@ -548,6 +548,12 @@ class TestRowFamiliesHeader(TransactionCase):
         self.assertIsNone(fam.of({'MODELLO': 'PINNE UP'}, ''))
         self.assertEqual(fam.of({'MODELLO': 'SOFT'}, '0PC4UPS36C'), ('N:pinne up', 'PINNE UP'))
         self.assertEqual(fam.of({'MODELLO': ''}, '0PC4UPS38C'), ('N:pinne up', 'PINNE UP'))
+        self.assertEqual(fam.of({'MODELLO': '5 mm'}, '0WC4X5'), ('N:pinne up', 'PINNE UP'))
+        self.assertEqual(fam.of({'MODELLO': 'nero'}, '0X1'), ('N:pinne up', 'PINNE UP'))
+        self.assertIsNone(fam.of({'MODELLO': 'SLEEVES'}, ''))
+        self.assertEqual(fam.of({'MODELLO': 'Portachiavi Apneista carbonio'}, '0ACC000001'),
+                         ('N:portachiavi apneista carbonio', 'Portachiavi Apneista carbonio'),
+                         'sotto un\'intestazione generica un nome vero resta la famiglia della riga')
         fresh = RowFamilies(lambda t: lines.get(t, []), {}, lambda row, l: row.get(l['column'], ''))
         self.assertEqual(fresh.of({'MODELLO': 'Mistral'}, '0SNC4MIS'), ('N:mistral', 'Mistral'),
                          'senza intestazione vale la riga')

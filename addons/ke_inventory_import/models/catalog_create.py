@@ -35,6 +35,17 @@ def first_value(row, lines, value_fn):
     return next((v for v in (re.sub(r'\s+', ' ', value_fn(row, l)).strip() for l in lines) if v), '')
 
 
+_COLORS = (r'ner[oa]|bianc[oa]|blu|grigi[oa]|ross[oa]|giall[oa]|verde|arancio(?:ne)?|argento|oro|fuxia|rosa|'
+           r'black|white|blue|grey|gray|red|yellow|green|orange|silver|gold|pink')
+_SIZES = r'(?:XXS|XS|S|M|ML|L|XL|XXL|XXXL|[2-5]XL)'
+# Valore di una riga che è un dettaglio della variante, non un nome di articolo (C4, 2026-12-01).
+_VARIANT_DETAIL = re.compile(
+    rf'(?:extra\s*)?(?:soft|medium|hard)(?:\s*[/-]\s*(?:extra\s*)?(?:soft|medium|hard))?'
+    rf'|\d+(?:[.,]\d+)?\s*(?:mm|cm|kg|gr?|mt|m)?\.?'
+    rf'|{_SIZES}(?:\s*/\s*{_SIZES})?|\d{{2}}\s*/\s*\d{{2}}'
+    rf'|(?:{_COLORS})(?:\s*[/-]\s*(?:{_COLORS}))?', re.I)
+
+
 class RowFamilies:
     """Famiglia del fornitore di ogni riga, con le righe di intestazione che valgono per le successive."""
 
@@ -54,10 +65,12 @@ class RowFamilies:
             if ref or name:
                 self.current = (ref, name)
             return None
-        # Intestazione (C4: riga senza codice con il modello, "PINNE UP"): vale lei anche se la riga ha un suo valore
-        # nella colonna ("SOFT", "5 mm", "25": durezza o spessore della variante, letti come specifiche).
-        # Prima la famiglia diventava "SOFT", "MEDIUM", "5 mm" (2026-12-01).
-        if not ref and any(self.current):
+        # Intestazione (C4: riga senza codice con il modello, "PINNE UP"): vale lei se il valore della riga è solo un
+        # dettaglio della variante ("SOFT", "5 mm", "25", "L/XL", "nero": durezza, spessore, taglia, colore), che
+        # diventa una specifica. Prima la famiglia diventava "SOFT", "MEDIUM", "5 mm" (2026-12-01). Un nome vero
+        # ("Portachiavi Apneista carbonio" sotto "SLEEVES") resta la famiglia della riga: sotto le intestazioni
+        # generiche ci sono articoli diversi.
+        if not ref and any(self.current) and (not name or _VARIANT_DETAIL.fullmatch(name)):
             ref, name = self.current
         elif not ref and not name:
             ref, name = self.current
