@@ -1,6 +1,6 @@
 {
     'name': 'KE Inventory Import',
-    'version': '19.0.1.24',
+    'version': '19.0.1.25',
     'installable': True,
     'application': True,
     'summary': 'Import inventory products from CSV',
@@ -8,11 +8,12 @@
         This module allows importing inventory products from a CSV file.
     """,
     'category': 'Supply Chain/Inventory',
-    'depends': ['stock', 'product', 'ke_product_catalog'],
+    'depends': ['stock', 'product', 'purchase', 'ke_product_catalog'],
     'data': [
         'security/ir.model.access.csv',
         'views/import_inventory_views.xml',
         'views/product_cost_views.xml',
+        'views/product_supplier_views.xml',
         'data/presets.xml',
     ],
     'assets': {
