@@ -1321,6 +1321,19 @@ class SyncEngine:
                 sources.append(('b64', image))
         return sources
 
+    # Attributi che cambiano l'aspetto (2026-12-04): le varianti tengono foto proprie. "Variant" (generico di
+    # Amazon, a volte colore a volte misura) conta come visivo: nel dubbio una foto in più, non una in meno.
+    _VISUAL_ATTRIBUTES = re.compile(
+        r'colou?r|colore|modell|\bmodel|stile|style|tema|theme|variant|design|pattern|fantasia|disegno', re.I)
+
+    def _visual_variants(self, tmpl):
+        """True se le varianti differiscono per un attributo visivo (colore, modello, stile…)."""
+        for line in tmpl.attribute_line_ids.filtered(lambda l: len(l.value_ids) > 1):
+            names = {line.attribute_id.with_context(lang=lang).name or '' for lang in ('it_IT', 'en_US')}
+            if any(self._VISUAL_ATTRIBUTES.search(n) for n in names):
+                return True
+        return False
+
     def _image_bytes(self, kind, value):
         if kind == 'b64':
             return base64.b64decode(value)
@@ -1375,8 +1388,14 @@ class SyncEngine:
                          f'tolte; carico quelle di Odoo')
         configurable = self._is_configurable(tmpl)
         variants = tmpl.product_variant_ids.filtered(lambda v: not configurable or v.ps_combination_id)
+        # Varianti che cambiano solo misura, peso, lunghezza… (2026-12-04, scelta utente): le foto della prima
+        # variante che ne ha, per tutte le combinazioni; con colore/modello/stile ogni variante tiene le sue.
+        shared = configurable and not self._visual_variants(tmpl)
+        image_variants = variants
+        if shared:
+            image_variants = next((v for v in variants if self._image_sources(v)), variants[:1])
         uploaded, by_combo, errors, cut = {}, {}, 0, False
-        for variant in variants:
+        for variant in image_variants:
             for kind, value in self._image_sources(variant):
                 key = value if kind == 'url' else f'b64:{variant.id}'
                 if key not in uploaded and len(uploaded) < self._MAX_IMAGES:
@@ -1404,6 +1423,9 @@ class SyncEngine:
             lines.append(f'[IMG] {tmpl.name}: {len(uploaded)} immagini caricate, '
                          f'le altre al prossimo turno (tempo del turno finito)')
             return len(uploaded)
+        if shared:
+            image_ids = [i for i in uploaded.values() if i]
+            by_combo = {v.ps_combination_id: image_ids for v in variants} if image_ids else {}
         for combo_id, image_ids in by_combo.items():
             try:
                 self.client.set_combination_images(combo_id, image_ids)

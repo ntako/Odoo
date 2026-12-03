@@ -676,6 +676,27 @@ class TestPsProductPage(TransactionCase):
         self.assertEqual(len(self.client.images), 2, 'immagine in comune caricata una volta')
         self.assertEqual(self.client.combo_images, {11: [901], 12: [902, 901]})
 
+    def test_images_family_size_only_shares_first_gallery(self):
+        """Varianti che cambiano solo misura (2026-12-04): le foto della prima variante, per tutte."""
+        attr = self.env['product.attribute'].create({'name': 'ZZT Misura PS', 'create_variant': 'always'})
+        vals = self.env['product.attribute.value'].create([{'name': n, 'attribute_id': attr.id} for n in ('S', 'M')])
+        tmpl = self.env['product.template'].create({
+            'name': 'ZZT Famiglia misure PS', 'type': 'consu', 'ps_product_id': 58,
+            'attribute_line_ids': [(0, 0, {'attribute_id': attr.id, 'value_ids': [(6, 0, vals.ids)]})]})
+        small, medium = tmpl.product_variant_ids
+        small.ps_combination_id, medium.ps_combination_id = 21, 22
+        self.Media.create([
+            {'product_tmpl_id': tmpl.id, 'product_id': small.id, 'url': 'https://x/s.jpg', 'role': 'MAIN'},
+            {'product_tmpl_id': tmpl.id, 'product_id': small.id, 'url': 'https://x/s2.jpg', 'role': 'PT01'},
+            {'product_tmpl_id': tmpl.id, 'product_id': medium.id, 'url': 'https://x/m.jpg', 'role': 'MAIN'},
+        ])
+        with patch.object(SyncEngine, '_image_bytes', side_effect=lambda kind, value: value.encode()):
+            self.assertEqual(self.engine._push_images(tmpl, []), 2)
+        self.assertEqual([b for _pid, b in self.client.images], [b'https://x/s.jpg', b'https://x/s2.jpg'])
+        self.assertEqual(self.client.combo_images, {21: [901, 902], 22: [901, 902]})
+        self.assertFalse(self.engine._visual_variants(tmpl))
+        self.assertTrue(self.engine._visual_variants(self._family()))
+
     def test_images_cut_at_turn_end_resume_without_duplicates(self):
         """Tempo del turno finito a metà (2026-11-13): il turno dopo carica solo le mancanti."""
         tmpl = self._family()
