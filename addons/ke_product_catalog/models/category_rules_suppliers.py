@@ -453,6 +453,132 @@ EXPO_SUPPLIER = [
     (r'^\s*Other / Merchandising\s*$', PURE_CODES),
 ]
 
+# Nomi dei prodotti ancora senza categoria (2026-12-04), di qualsiasi fornitore: le abbreviazioni dei listini
+# Lineaeffe e Trabucco (GIR., PIOM., GUAD., SCAT., S.J.…) e i nomi presi da Amazon, anche in spagnolo e francese.
+# Solo per "Altro / Da classificare" o senza categoria; priorità 120+ in ordine, dopo le regole dei listini. Le
+# regole sui rami (Ami, Piombi, Mulinelli…) scelgono poi la sottocategoria. Dal più specifico al più generico:
+# prima il materiale espositivo, i prodotti non da pesca, le esche, gli accessori; canne e fili per ultimi.
+_EG = 'Esche artificiali / '
+_MN = 'Minuteria / '
+_AC = 'Accessori / '
+_PB = 'Piombi / '
+_EP = 'Esche e pasture'
+TODO_NAME = [
+    (r'WALL DISPLAY|ACCESSORIES DISPLAY', EXPO),
+    # Fuori dalla pesca
+    (r'RICETRASMETTITORE|\bVHF\b', 'Nautica / Elettronica'),
+    (r'GRASA|VASELINA', 'Nautica / Altro'),
+    (r'INFLATABLE BOAT', 'Nautica / Gommoni e canotti'),
+    (r'CUCHILLO SUBMARINO', SUB + 'Coltelli'),
+    (r'M[AÁ]SCARA DE BUCEO', SUB + 'Maschere'),
+    (r'PINNE DA SUBACQ', SUB + 'Pinne'),
+    (r'COMPUTER SUBACQ', SUB + 'Computer'),
+    (r'WEIGHT VEST|CHALECO PARA PLOMOS', SUB + 'Zavorre e cinture'),
+    (r'BRACCIOLI|FLOTADOR|SALVAGENT|GONFIABIL|BABY FLOAT|NATACI[OÓ]N|TOPPE DI RIPARAZIONE', 'Mare e spiaggia / Gonfiabili e salvagenti'),
+    (r'PISCIN', 'Mare e spiaggia'),
+    (r'RACCHETTON|RAQUETAS|PALAS DE P[AÁ]DEL|FRISBEE|PALLONE|BEACH SOCCER|BAL[OÓ]N|CARTE DA GIOCO|PLEIN AIR|AIRE LIBRE',
+     'Mare e spiaggia / Giochi'),
+    (r'STUOIA DA SPIAGGIA', 'Mare e spiaggia / Teli e asciugamani'),
+    (r'PARAGUAS', 'Mare e spiaggia / Ombrelloni'),
+    (r'STENDIBIANCHERIA|TANICA', 'Campeggio e outdoor'),
+    # Abbigliamento
+    (r'OCCHIALI|SUN ?GLASSES|POLARIZ', P + 'Abbigliamento / Occhiali'),
+    (r'GORRA|\bCAP\b(?!S)', P + 'Abbigliamento / Cappelli'),
+    (r'GLOVES|FINGER PROTECTION', P + 'Abbigliamento / Guanti'),
+    (r'CARDIGAN|HEADSCARF|FISHING VEST', P + 'Abbigliamento'),
+    (r'THERMIC BOOTS|STIV\.|STIVAL|WADER', P + 'Stivali e waders'),
+    # Elettronica e luci
+    (r'BATTERIA AA', P + _AC + 'Accessori vari'),
+    (r'\bLAMP\b|L[AÁ]MPARA|FLASH ?LIGHT|CAPS LIGHT|TORCIA|FRONTALE', P + _AC + 'Torce'),
+    (r'FISH ?FINDER|BAIT BOAT|BATTERY|CHARGER|REMOTE CONTROL', 'Nautica / Elettronica'),
+    (r'STARLIGHT|SUN LIGHT|LUCE CHIM|CAMPAN|CAMP\.(DOPPIO|SINGOLO)|\bBELL\b|STRIKE ALERT', P + _AC + 'Avvisatori e segnalatori'),
+    # Contenitori
+    (r'RIG (ORGANI|BILLETERA|BOX|WALLET)|SINGLE RIG|STINGER STOCKER|BUSTA O\.P\.P', P + 'Valigette e scatole / Porta terminali'),
+    (r'PORTA ARTIFICIALI', P + 'Valigette e scatole / Porta artificiali'),
+    (r'COOLER|FRIGO', P + 'Borse e foderi / Borse frigo'),
+    (r'COVER FOR .*RODS|ROD COVER', P + 'Borse e foderi / Portacanne'),
+    (r'\bBAG\b|BOLSA|BORSA', P + 'Borse e foderi'),
+    # Esche artificiali (prima di ami e piombi: "Egi Hook", "Squid Jig 3.5 18g")
+    (r'SQUID MINNOW', P + _EG + 'Hard baits'),
+    (r'TOTANAR|\bEGI|EGINNO|JIBIONERA|SQUID|CALAMAR|TURLUTTE|SEPIA|SEPPIA|OCTOPUS|OCTO CATCHER|POLPER|\bPOLPO\b|KANJAC|'
+     r'GLAVOC|\bGIRA\b|TETERA|PRINCESS|\bS\.\s?J\.', P + _EG + 'Egi'),
+    (r'CURL TAIL|STR\.TAIL|POWER TAIL|BLACK MINNOW|\bSHAD\b|\bGRUB\b|RUBBER CRAB|H\.CATCH T\.|HIPER CATCH|\bUNAGI\b|'
+     r'\bKUGI\b|SUPER JILL', P + _EG + 'Soft baits'),
+    (r'\b(CHIKA|KIMI|UMI)\s+(COL|CM)', P + _EG + 'Jigs'),
+    (r'CUCCH|ONDUL|SPOON|\bTOBY\b|FLASH BLADE', P + _EG + 'Wire baits'),
+    (r'MINN|JERK|SEÑUELO|LEURRE|\bLURE|STICKBAIT|POPPER|PENCIL|TOPWAT|SUSPENDING|SLOW SINK|SL\.SINK|FLOATING|CRANK|'
+     r'MINI TROLL|CL\.\d+\s*CM\d+\s*G\d|NOM\.GINGA|ALIVE MIN', P + _EG + 'Hard baits'),
+    # Terminali e minuteria
+    (r'SABIKI|MONTAT(?!URE)|PATERNOSTER|TROLLING RIGS', P + _MN + 'Terminali'),
+    (r'\d+\s*AMI LEG|SNELLED', P + 'Ami / Ami legati'),
+    (r'SLAMAT|DISGORG|APRIBOCCA|REMOVEDOR DE GANCHO', P + _AC + 'Slamatori'),
+    (r'ANZUELOS CON PILAS|NEEDLE|\bAGO\b|AGOXBOIL|HAIR TYER|LOOP TIER|STRIPPER|SPLICING|BOBBIN|\bDRILL\b|'
+     r'INFILAVERMI|KNOT|VERNICE|PINTURA|EPOSSID|THE GLUE', P + _AC + 'Strumenti da costruzione'),
+    (r'INFILA BOMBARDE|ANTENNE', P + 'Galleggianti / Accessori'),
+    (r'ANCORET|TREBLE', P + 'Ami / Ancorette'),
+    (r'\bAMI\b|\bAMO\b|ANZUELO|HOOK|HAMECON|BAITHOLDER|KAPTURA|ABERDEEN|GANCI', P + 'Ami'),
+    (r'CAV\.ACC|\b7X7\b|TITANIUM|WIRE|\bW\.L\.|W\.LEADER|W\.LDR|CARBON CTD', P + 'Fili / Cavetti in acciaio'),
+    (r'PIOM.*PLASTIF', P + _PB + 'Plastificati'),
+    (r'GIR\.|GIREL|SWIVEL|(ROLLING|ROLL\.|HELI|SHOCK|UNI-LINK|MK2) SW', P + _MN + 'Girelle'),
+    (r'SAFETY CLIP|BOLT CLIP|CROSS CLIP|SPEED LOCK|SPRING LOCK|COMPRA LOCK|KWIK CHANGE|QUICK CHANGE|ANGLE LOCK|'
+     r'ADJUSTABLE CONNECTOR|QUICK LOCK', P + _MN + 'Attacchi'),
+    (r'MOSCH|\bSNAP\b|QUICK LINK|POWER CLIP|SPEEDY|ENGANCHE', P + _MN + 'Moschettoni'),
+    (r'ANELLINE SILICONE|ANELLINE\+TUBINI', P + _MN + 'Componenti per il montaggio'),
+    (r'SPLIT RING|ANELLINE', P + _MN + 'Split ring'),
+    (r'SOLID RINGS?|OVAL RING|ROUND RING|RUN RINGS', P + _MN + 'Solid ring'),
+    (r'PAST\. ANTI TANG', P + _PB + 'Pasturatori'),
+    (r'ANTI ?TANG', P + _MN + 'Anti-tangle'),
+    (r'CRIMP|TUBINI', P + _MN + 'Crimps'),
+    (r'PERLIN|MICROSFERE|\bBEADS?\b|RUBBER CONES', P + _MN + 'Perline'),
+    (r'STOPPER|\bSTOPS?\b|RING STOP|BAIT STOP|STOP SET', P + _MN + 'Stopper'),
+    (r'SLEEVE|SILICON|SILIC\.|SHRINK|ELAST|\bPVA\b|P\.V\.A|RICARICA RETE|BAIT BANDS|\bTUBE\b', P + _AC + 'Elastici e materiale per montaggio'),
+    (r'BOOMS?\b|BRACCIOLO|TRAVE|CROSS ARM|TIP CONNECTOR|MAGGOT CLIP|MEAT LINK|BAIT DISCS|PIUMA .*MONTATURE|TINSEL|'
+     r'METAL SLICES|PALL\.POLIST|FOAM|SCORRIFILO|CONIC GUMME', P + _MN + 'Componenti per il montaggio'),
+    # Piombi e pasturatori
+    (r'SPLIT SHOT|\bSTYL\b', P + _PB + 'Pallini spaccati'),
+    (r'TORPILL', P + _PB + 'Torpille e sfere'),
+    (r'SONDA', P + _PB + 'Sonde'),
+    (r'CHEBURASK', P + _PB + 'Cheburashka'),
+    (r'AFFONDATORE', P + _PB + 'Per affondatore'),
+    (r'PASTUR\.|PASTURATOR|PAST\.\s*\'|\bSPOD\b', P + _PB + 'Pasturatori'),
+    (r'PIOMB|PIOM\.|\bLEAD\b|SURF BOMB|TUNA BOMB|POP-UP WGH', P + 'Piombi'),
+    # Esche e pasture
+    (r'GROUNDB|PASTURA|PAST\.\s*(CARPA|CAVEDANO|MARE)|SUPR\.G\.BAIT', P + _EP + ' / Sfarinati'),
+    (r'\bCORN\b', P + _EP + ' / Mais'),
+    (r'TIGER NUT|\bSEED\b|FORMAGGIO|MAGIC GUM|DISIDRATANTE|\bPASTA\b|OMURA|EFFERVESCENT|POP UP|FIESTA', P + _EP),
+    # Galleggianti
+    (r'VETRINO|SUPER BOMB|BOMBARD', P + 'Galleggianti / Bombarde'),
+    (r'\bGALL?\.|GALLEGG|WATER BALL', P + 'Galleggianti'),
+    # Accessori
+    (r'AVVOLG|ROUND WINDER', P + _AC + 'Avvolgilenza'),
+    (r'PINZ|ALICATES|PLIER|TIJERAS|SCISSOR|FORBIC', P + _AC + 'Pinze e forbici'),
+    (r'COLTELL|KNIFE|CUCHILLO', P + _AC + 'Coltelli e forbici'),
+    (r'FIONDA|CATAPULT|BAITPULT|THROWING STICK|THROW BOILES', P + _AC + 'Fionde e ricambi'),
+    (r'RAFFIO|AEROPLANINO|FISH SKI|DIVERGENTE|CONTAMETRI', P + _AC + 'Accessori traina e barca'),
+    (r'OSSIGENATORE|SECCHI|FIOCINA|TOWEL|TOALLA|SPRAY|VELCRO|PROTECTOR|SALVAPUNTE|BAIT CRUSHER|DIP CONTAINER|MARKER',
+     P + _AC + 'Accessori vari'),
+    (r'\bNET\b|\bGUAD|LAND\.NET|NASS[AE]|\bNASA\b|CRAB CAGE|CRAB CATCHER', P + 'Guadini, nasse e bilance'),
+    (r'BELLY BOAT', P + 'Belly boat'),
+    (r'BANK STICK|ROD STAND|ROD POD|HIGH POD|TREPPIEDI|TRIPOD|REGG\.|U REST|BUTT GRIP|SPIKE|PORTACANNE A V|POLE ARM',
+     P + 'Reggicanne e supporti'),
+    (r'PANCHETTO', P + 'Panieri'),
+    (r'FOLDING STOOL', P + 'Attrezzatura da campo / Sedie'),
+    (r'CARRELLO|TROLLEY', P + 'Attrezzatura da campo'),
+    (r'SCAT\.|SCA\.X|\bSCX|SCATOL|\bPOLY \d|\bBOX\b|TACKLE SYSTEM|\bCAJA\b|GIBERNETTA', P + 'Valigette e scatole'),
+    # Mulinelli, canne, fili
+    (r'CARRETE|MOULINET|\bREEL\b|MULINELL|\d\s*\+\s*\d\s*B\.?\s?B\b', P + 'Mulinelli'),
+    (r'TOP GUIDE|LEG GUIDE|GUIDAFILO|\bCIMA\b|II PZ\.CARBONIO|AN\.SCORREV', P + 'Canne / Vette'),
+    (r'\bCANNA\b|\bLB\.?\s*\d|\d\s*SECT\b|SURFCAST|BEACH CASTER|\bACTION\b|FUJI|QUIVER TIP|POWER GAME|SPECIAL TEAM|'
+     r'TELECARP|SPECIMEN|STALKER|PRO CAST|\bSHINEN\b|\bRONIN\b|\bVIGOR\b|\bFF (BLACK ACE|GT SPINNING|GUARDIANA|'
+     r'LEVANTERA|SEA EMPEROR|SPARTAN|TALIS)', P + 'Canne'),
+    (r'SHOCK LEADER|CONIC|FX-SHOCK', P + 'Fili / Shock leader'),
+    (r'BRAID|TRENZ|SPECTRA|\bGFS\s*\dX|\b\dX\b.*SP\.X', P + 'Fili / Trecciati'),
+    (r'\bMT\.?\s*\d{2,4}\b|NYLON|MONOFIL|HIKARU|\bTAKE\b|\bNOBU\b|DACRON|\bTOP (GREEN|YELLOW)|GREY STAR|CAMOU CARP|'
+     r'AKASHI|SPEC\.CASTING', P + 'Fili / Nylon'),
+    (r'LEADCORE|HI-GRAVITY|READY-CORE', P + 'Fili'),
+]
+
+
 def rules():
     """Regole dei listini, come category_rules_default.rules() più "solo codici"."""
     out = []
@@ -479,4 +605,6 @@ def rules():
     for pattern, target in C4_SUPPLIER:
         out.append((8, 'supplier', pattern, [], SUB + target, False, None, C4_CODES))
     out.append((90, 'name', r'.', [], SUB + 'Accessori', True, None, C4_CODES))
+    for i, (pattern, target) in enumerate(TODO_NAME):
+        out.append((120 + i, 'name', pattern, [TODO], target, False, None, None))
     return out

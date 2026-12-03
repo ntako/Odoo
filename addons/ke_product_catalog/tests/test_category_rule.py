@@ -496,6 +496,25 @@ class TestCategoryRules(TransactionCase):
         kit.product_variant_ids.default_code = 'PFS-1'
         self.assertFalse(self._proposal(kit).filtered(lambda p: 'Mulinelli' in p.proposed_categ_id.complete_name))
 
+    def test_unclassified_name_rules(self):
+        """Nomi dei prodotti senza categoria (2026-12-04): abbreviazioni dei listini e nomi Amazon."""
+        Tmpl = self.env['product.template'].with_context(lang='it_IT')
+        cases = [
+            ('Lineaeffe SC.X144P.GIR.BAR.DORATA MOSC.M', 'LNF-1', 'Pesca / Minuteria / Girelle'),
+            ('Lineaeffe PIOM.PLASTIF.C/GIRELAL', 'LNF-2', 'Pesca / Piombi / Plastificati'),
+            ('Lineaeffe NOM.KAITOCL.111CM10G24', 'LNF-3', 'Pesca / Esche artificiali / Hard baits'),
+            ('Lineaeffe AVVOLG.LENZA TONDA SEMPLICE', 'LNF-4', 'Pesca / Accessori / Avvolgilenza'),
+            ('YAMASHITA Egi Hook 3 15.5g 033 PSR for Squid Fishing', 'YAMA-1', 'Pesca / Esche artificiali / Egi'),
+            ('Icom M25 - Ricetrasmettitore VHF palmare nautico', 'ADV-1', 'Nautica / Elettronica'),
+            ('Trabucco K-KARP WALL DISPLAY', 'TRA-019-KK-1', 'Altro / Materiale espositivo'),
+        ]
+        for name, code, expected in cases:
+            t = Tmpl.create({'name': name, 'default_code': code, 'categ_id': False})
+            self.assertTrue(self._path(self._proposal(t).proposed_categ_id).startswith(expected), name)
+        # Solo senza categoria o in "Da classificare": un prodotto già classificato non si sposta.
+        done = self._in('Pesca / Canne', 'Lineaeffe SC.X144P.GIR.BAR.DORATA')
+        self.assertFalse(self._proposal(done).filtered(lambda p: 'Girelle' in p.proposed_categ_id.complete_name))
+
     def test_reload_updates_changed_exclusion(self):
         """Un'eccezione cambiata nelle regole predefinite aggiorna la regola, non la duplica (2026-12-03)."""
         Rule = self.env['ke.product.category.rule']
