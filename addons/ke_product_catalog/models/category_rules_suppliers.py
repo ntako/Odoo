@@ -176,7 +176,7 @@ TRABUCCO = {
 # Gruppo del listino Tubertini (2026-12-03) → categoria completa; misti ("Non a Catalogo", "Varia") alla
 # categoria padre, e così i gruppi larghi ("Guadini" ha anche le teste, "Monofili …" anche fluorocarbon, "Guanti, Cappelli
 # e Cuffie"): un prodotto già in una sottocategoria del ramo non si sposta, uno nuovo prende il ramo e la seconda
-# passata delle regole del ramo affina. "ESPOSITORI E MATERIALE PUBBL.": niente.
+# passata delle regole del ramo affina. "ESPOSITORI E MATERIALE PUBBL." → Altro / Materiale espositivo (EXPO).
 TUBERTINI = {
     'Accessori Canne e Roubasienne': 'Pesca / Accessori',
     'Accessori Non a Catalogo': 'Pesca / Accessori',
@@ -443,6 +443,16 @@ PURE_NAME = [
 ]
 
 
+# Materiale per il negozio (2026-12-03, categoria chiesta dall'utente, non pubblicata sul sito): espositori,
+# display, striscioni, cataloghi, rastrelliere da negozio. Le rastrelliere per i clienti ("Fishing Storage / Rod
+# Racks") restano in Portacanne.
+EXPO = 'Altro / Materiale espositivo'
+EXPO_SUPPLIER = [
+    (r'^\s*010/ESP\s*$', r'^TRA-'),
+    (r'^\s*ESPOSITORI E MATERIALE PUBBL\.?\s*$', r'^TUB-'),
+    (r'^\s*Other / Merchandising\s*$', PURE_CODES),
+]
+
 def rules():
     """Regole dei listini, come category_rules_default.rules() più "solo codici"."""
     out = []
@@ -454,6 +464,10 @@ def rules():
         out.append((9, 'name', pattern, [], target, False, exclude, r'^TUB-'))
     for group, target in PURE_SUPPLIER.items():
         out.append((10, 'supplier', rf'^\s*{re.escape(group)}\s*$', [], target, group in PURE_SUPPLIER_WEAK, None, PURE_CODES))
+    for pattern, codes in EXPO_SUPPLIER:
+        out.append((10, 'supplier', pattern, [], EXPO, False, None, codes))
+    # Senza categoria fornitore utile ("Prologic Rod Rack 12 plus 12" è "Other / Other"): dal nome.
+    out.append((49, 'name', PURE_MERCH, [TODO], EXPO, False, None, PURE_CODES))
     for i, (pattern, target) in enumerate(PURE_NAME):
         out.append((50 + i, 'name', pattern, [TODO], target, False, PURE_MERCH, PURE_CODES))
     for i, (pattern, target) in enumerate(LINEAEFFE):

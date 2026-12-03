@@ -484,7 +484,13 @@ class TestCategoryRules(TransactionCase):
         self.assertEqual(self._path(self._proposal(knife).proposed_categ_id), 'Pesca / Accessori / Coltelli e forbici')
         merch = Tmpl.create({'name': 'Penn Rebrand Kit - Rod Reel Stand', 'default_code': 'PFS-1652115', 'categ_id': False,
                              'ke_supplier_category': 'Other / Merchandising'})
-        self.assertFalse(self._proposal(merch), 'materiale per il negozio: nessuna proposta')
+        self.assertEqual(self._path(self._proposal(merch).proposed_categ_id), 'Altro / Materiale espositivo')
+        rack = Tmpl.create({'name': 'Prologic Rod Rack 12 plus 12', 'default_code': 'PFS-1649609', 'categ_id': False,
+                            'ke_supplier_category': 'Other / Other'})
+        self.assertEqual(self._path(self._proposal(rack).proposed_categ_id), 'Altro / Materiale espositivo')
+        display = self._in('Pesca / Canne', 'TRABUCCO ROD DISPLAY', ke_supplier_category='010/ESP')
+        display.product_variant_ids.default_code = 'TRA-010-ESP-1'
+        self.assertEqual(self._path(self._proposal(display).proposed_categ_id), 'Altro / Materiale espositivo')
         # Le regole dei nomi valgono solo senza categoria: un mulinello già in Kit pesca non si sposta.
         kit = self._in('Pesca / Kit pesca / Spinning', 'Mitchell Carrete combo')
         kit.product_variant_ids.default_code = 'PFS-1'
