@@ -74,6 +74,9 @@ class ProductCategoryRule(models.Model):
         if not self.source_categ_ids:
             return True
         path = (categ or tmpl.categ_id).parent_path or ''
+        if not path:
+            # Senza categoria: valgono le regole di "Altro / Da classificare" (2026-12-03).
+            return any(c.complete_name == 'Altro / Da classificare' for c in self.source_categ_ids)
         return any(path.startswith(c.parent_path) for c in self.source_categ_ids if c.parent_path)
 
     # ------------------------------------------------------------------
@@ -341,6 +344,10 @@ class ProductCategoryProposal(models.Model):
         if not decision or decision[0] == tmpl.categ_id:
             return decision
         second = self._decide(tmpl, rules, categ=decision[0])
+        # Un ripiego debole del ramo ("Accessori vari") non sostituisce una regola precisa (2026-12-03: coltello
+        # IMAX da "Coltelli e forbici" a "Accessori vari").
+        if second and second[1].weak and not decision[1].weak and not self._under(second[0], decision[0]):
+            return decision
         if second and second[0] != decision[0] and not self._under(decision[0], second[0]):
             return second
         return decision
@@ -395,10 +402,11 @@ class ProductCategoryProposeWizard(models.TransientModel):
         Tmpl = self.env['product.template']
         if self.categ_ids:
             templates = Tmpl.search([('categ_id', 'child_of', self.categ_ids.ids)])
-        elif self.uncategorized:
-            templates = Tmpl.browse()
-        else:
+        elif self.env.context.get('active_model') == 'product.template':
+            # Anche con "Prodotti senza categoria": i selezionati più quelli senza categoria (2026-12-03).
             templates = Tmpl.browse(self.env.context.get('active_ids') or [])
+        else:
+            templates = Tmpl.browse()
         if self.uncategorized:
             todo = self.env['ke.product.category.rule']._category_by_path('Altro / Da classificare')
             templates |= Tmpl.search(['|', ('categ_id', '=', False), ('categ_id', '=', todo.id or -1)])

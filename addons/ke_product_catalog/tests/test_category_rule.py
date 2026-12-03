@@ -365,30 +365,36 @@ class TestCategoryRules(TransactionCase):
                  ('Abu Garcia Beast Polarized Sunglasses', 'Eyewear / Sunglasses', 'Occhiali'),
                  ('Berkley Gloves', 'Apparel / Gloves', 'Guanti')]
         for name, supplier, sub in cases:
-            p = self._proposal(self._in('Abbigliamento e calzature / Abbigliamento', name, ke_supplier_category=supplier))
+            p = self._proposal(self._in('Altro / Da classificare', name, ke_supplier_category=supplier))
             self.assertEqual(self._path(p.proposed_categ_id), f'Pesca / Abbigliamento / {sub}', name)
-        generic = self._in('Abbigliamento e calzature / Abbigliamento', 'Felpa con cappuccio uomo')
-        self.assertFalse(self._proposal(generic).filtered(lambda p: 'Pesca' in p.proposed_categ_id.complete_name),
-                         'abbigliamento generico: resta dov\'è')
+
+    def test_clothing_tree_merged_into_fishing(self):
+        """"Abbigliamento e calzature" unito sotto Pesca (2026-12-03): prodotti nelle categorie che ci sono già."""
+        Rule = self.env['ke.product.category.rule']
+        gloves = self._in('Abbigliamento e calzature / Guanti', 'Guanti da lancio')
+        boots = self._in('Abbigliamento e calzature / Calzature e waders', 'Stivali in gomma')
+        Rule.action_load_default_rules()
+        self.assertEqual(self._path(gloves.categ_id), 'Pesca / Abbigliamento / Guanti')
+        self.assertEqual(self._path(boots.categ_id), 'Pesca / Stivali e waders')
+        self.assertFalse(Rule._category_by_path('Abbigliamento e calzature'))
 
     # --- Stivali e waders (2026-11-26) -------------------------------------------------------------
 
     def test_waders_nencini_tree(self):
         Rule = self.env['ke.product.category.rule']
-        Rule._category_by_path('Abbigliamento e calzature / Calzature e waders', create=True)
-        Rule.action_load_default_rules()   # la regola "wader/scafandro" vale per Abbigliamento e calzature
+        Rule.action_load_default_rules()   # la regola "wader/scafandro" vale anche da Pesca / Abbigliamento
         cases = [('Helmsdale Neo Chest Stockingfoot Wader', 'Wading Gear / Waders', 'Waders neoprene'),
                  ('Dryzone Breathable Chest Wader', 'Wading Gear / Waders', 'Waders traspiranti'),
                  ('Nylon Waders', 'Wading Gear / Waders', 'Waders PVC'),
                  ('SG8 Felt Wading Boot', 'Wading Gear / Wading Boots', 'Scarpe da wading'),
                  ('Flex Neoprene Rubber Boots', 'Footwear / Boots', 'Stivali')]
         for name, supplier, sub in cases:
-            p = self._proposal(self._in('Abbigliamento e calzature / Calzature e waders', name, ke_supplier_category=supplier))
+            p = self._proposal(self._in('Altro / Da classificare', name, ke_supplier_category=supplier))
             self.assertEqual(self._path(p.proposed_categ_id), f'Pesca / Stivali e waders / {sub}', name)
-        p = self._proposal(self._in('Abbigliamento e calzature / Calzature e waders', 'Stivale scafandro in doppio PVC'))
+        p = self._proposal(self._in('Pesca / Abbigliamento', 'Stivale scafandro in doppio PVC'))
         self.assertEqual(self._path(p.proposed_categ_id), 'Pesca / Stivali e waders / Waders PVC')
-        flip = self._in('Abbigliamento e calzature / Calzature e waders', 'SEAC Maui infradito in gomma')
-        self.assertFalse(self._proposal(flip).filtered(lambda p: 'Pesca' in p.proposed_categ_id.complete_name))
+        flip = self._in('Pesca / Abbigliamento', 'SEAC Maui infradito in gomma')
+        self.assertFalse(self._proposal(flip).filtered(lambda p: 'Stivali e waders' in p.proposed_categ_id.complete_name))
 
     # --- Attrezzatura da campo (2026-11-26) --------------------------------------------------------
 
@@ -450,12 +456,39 @@ class TestCategoryRules(TransactionCase):
         roub = Tmpl.create({'name': 'Tubertini Kit K2 Stealth Carp Lx', 'default_code': 'TUB-1', 'categ_id': False,
                             'ke_supplier_category': 'Canne Roubasienne'})
         self.assertEqual(self._path(self._proposal(roub).proposed_categ_id), 'Pesca / Canne / Spondini e roubaisienne')
-        reel = Tmpl.create({'name': 'Trabucco Mulinello Sonic', 'default_code': 'TUB-2', 'categ_id': False,
+        # Come in produzione: "Mulinello" solo nel nome inglese ("nome italiano | nome inglese").
+        reel = Tmpl.create({'name': 'Trabucco SONIC', 'default_code': 'TUB-2', 'categ_id': False,
                             'ke_supplier_category': 'Artificiali Seika Acqua Dolce'})
+        reel.with_context(lang='en_US').name = 'Trabucco Mulinello Sonic'
         self.assertTrue(self._path(self._proposal(reel).proposed_categ_id).startswith('Pesca / Mulinelli'))
         spool = Tmpl.create({'name': 'Tubertini Bobina Mulinello Kaster', 'default_code': 'TUB-3', 'categ_id': False,
                              'ke_supplier_category': 'Bobine, Manovelle e Varie'})
         self.assertNotEqual(self._path(self._proposal(spool).proposed_categ_id), 'Pesca / Mulinelli')
+        # Wizard: con "Prodotti senza categoria" valgono anche i prodotti selezionati (già classificati).
+        roub.categ_id = self.env['ke.product.category.rule']._category_by_path('Pesca / Canne / Carpfishing')
+        self.Proposal.search([('product_tmpl_id', '=', roub.id)]).unlink()
+        self.env['ke.product.category.propose.wizard'].with_context(
+            active_model='product.template', active_ids=roub.ids).create({'uncategorized': True}).action_propose()
+        self.assertEqual(self._path(self._proposal(roub).proposed_categ_id), 'Pesca / Canne / Spondini e roubaisienne')
+
+    def test_pure_fishing_rules(self):
+        """Pure Fishing (2026-12-03): listino Nets/Footwear/Kits e nomi per i prodotti senza categoria."""
+        Tmpl = self.env['product.template'].with_context(lang='it_IT')
+        keep = Tmpl.create({'name': 'DAM Keepnet Micro Mesh', 'default_code': 'PFS-1653368', 'categ_id': False,
+                            'ke_supplier_category': 'Nets / Net Accessories'})
+        self.assertEqual(self._path(self._proposal(keep).proposed_categ_id), 'Pesca / Guadini, nasse e bilance / Nasse')
+        reel = Tmpl.create({'name': 'Mitchell Carrete de Pesca Mitchell MX2, Carretes giratorios', 'default_code': 'PFS-1530819',
+                            'categ_id': False})
+        self.assertTrue(self._path(self._proposal(reel).proposed_categ_id).startswith('Pesca / Mulinelli'))
+        knife = Tmpl.create({'name': 'IMAX Cuchillo Fishing - 18', 'default_code': 'SAV-47198', 'categ_id': False})
+        self.assertEqual(self._path(self._proposal(knife).proposed_categ_id), 'Pesca / Accessori / Coltelli e forbici')
+        merch = Tmpl.create({'name': 'Penn Rebrand Kit - Rod Reel Stand', 'default_code': 'PFS-1652115', 'categ_id': False,
+                             'ke_supplier_category': 'Other / Merchandising'})
+        self.assertFalse(self._proposal(merch), 'materiale per il negozio: nessuna proposta')
+        # Le regole dei nomi valgono solo senza categoria: un mulinello già in Kit pesca non si sposta.
+        kit = self._in('Pesca / Kit pesca / Spinning', 'Mitchell Carrete combo')
+        kit.product_variant_ids.default_code = 'PFS-1'
+        self.assertFalse(self._proposal(kit).filtered(lambda p: 'Mulinelli' in p.proposed_categ_id.complete_name))
 
     def test_reload_updates_changed_exclusion(self):
         """Un'eccezione cambiata nelle regole predefinite aggiorna la regola, non la duplica (2026-12-03)."""

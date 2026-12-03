@@ -135,8 +135,8 @@ Per mettere i prodotti nella categoria giusta (il menu del sito ricalca le categ
    - **Abbigliamento** (nuova, **Pesca / Abbigliamento**): 13 sottocategorie di Nencini (Giacche e
      pantaloni, T-shirt, Felpe, Pantaloni e salopette, Cappelli, Occhiali, Intimo, Guanti, Completi,
      Gilet, Pile e softshell, Polo, Camicie). Ci va solo l'abbigliamento da pesca riconosciuto dal
-     fornitore (Pure Fishing Apparel/Eyewear, Tubertini, Trabucco, K-Karp); quello generico resta in
-     "Abbigliamento e calzature" (scelta dell'utente, da rivedere).
+     fornitore (Pure Fishing Apparel/Eyewear, Tubertini, Trabucco, K-Karp). Dal 2026-12-03 (1.45) il vecchio
+     ramo "Abbigliamento e calzature" è unito qui e in Stivali e waders (prodotti e corrispondenze Amazon).
    - **Stivali e waders** (nuova, **Pesca / Stivali e waders**): Scarpe da wading, Stivali, Waders
      neoprene, Waders PVC, Waders traspiranti. Come l'abbigliamento: solo da pesca (fornitore "Wading
      Gear", o wader/wading/scafandro nel nome). Il materiale conta solo per un wader (uno stivale in

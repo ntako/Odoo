@@ -514,7 +514,7 @@ SW_SUPPLIER = [
     (r'^\s*wading gear / wading jackets\s*$', f'{AB} / Giacche e pantaloni', False),
     (r'^\s*footwear / boots\s*$', f'{SW} / Stivali', True),
 ]
-NAME_SW_ENTRY = [(26, r'\bwaders?\b|scafandr|wading (shoe|boot)', SW, True)]   # anche da "Abbigliamento e calzature"
+NAME_SW_ENTRY = [(26, r'\bwaders?\b|scafandr|wading (shoe|boot)', SW, True)]   # anche da Pesca / Abbigliamento
 _WADER = r'\bwaders?\b(?=.*(?:{0}))|(?:{0})(?=.*\bwaders?\b)'   # il materiale conta solo per un wader (uno stivale in neoprene è uno stivale)
 NAME_SW = [(seq, pattern, f'{SW} / {sub}', weak) for seq, pattern, sub, weak in [
     (27, r'wading (shoe|boot)s?|scarp[ae] da wading|wade boot|trek boot', 'Scarpe da wading', False),
@@ -707,11 +707,17 @@ AMAZON_REEL = [(r'mulinelli da spinning', M_FA, True), (r'mulinelli da surfcasti
 
 # Cambi dell'albero (vecchia → nuova): si rinomina se la nuova non c'è, altrimenti si unisce (prodotti,
 # regole, corrispondenze Amazon e ogni altro riferimento passano alla nuova).
+# "Abbigliamento e calzature" sotto Pesca (2026-12-03, scelta dell'utente: unire alle categorie che ci sono già, niente
+# doppioni). Prima le sottocategorie, poi il ramo; prodotti e corrispondenze Amazon seguono (stessi conti e costo).
+AE = 'Abbigliamento e calzature'
+AE_TREE = [(f'{AE} / Abbigliamento', AB), (f'{AE} / Cappelli e scaldacollo', f'{AB} / Cappelli'),
+           (f'{AE} / Guanti', f'{AB} / Guanti'), (f'{AE} / Occhiali', f'{AB} / Occhiali'),
+           (f'{AE} / Calzature e waders', SW), (AE, AB)]
 TREE_CHANGES = [
     (f'{MUL} / Spinning', M_FA), (f'{MUL} / Ricambi e bobine', M_BOB),
     (f'{MUL} / Carpfishing e feeder', M_CARP), (f'{MUL} / Traina, jigging e big game', M_TRA),
     (f'{MUL} / Bolognese e match', M_FA), (f'{MUL} / Trota e area', M_FA),
-] + ROD_TREE + LINE_TREE + [('Pesca / Minuteria / Ami', 'Pesca / Ami')] + LURE_TREE + BAIT_TREE + [('Pesca / Minuteria / Piombi', PB), ('Pesca / Minuteria / Galleggianti', GA)] + TACKLE_TREE + VA_TREE + GU_TREE + BF_TREE + KIT_TREE + PA_TREE
+] + ROD_TREE + LINE_TREE + [('Pesca / Minuteria / Ami', 'Pesca / Ami')] + LURE_TREE + BAIT_TREE + [('Pesca / Minuteria / Piombi', PB), ('Pesca / Minuteria / Galleggianti', GA)] + TACKLE_TREE + VA_TREE + GU_TREE + BF_TREE + KIT_TREE + PA_TREE + AE_TREE
 # Regole predefinite di prima: (tipo, testo, categoria sotto cui stanno) → si disattivano, tranne quelle
 # uguali a una regola di adesso (stesso testo, categoria e "debole").
 RETIRED = [(k, p, MUL) for k, p in [
@@ -879,7 +885,7 @@ def rules():
     for pattern, target, weak in SW_SUPPLIER:
         out.append((10, 'supplier', pattern, [], target, weak, None))
     for seq, pattern, target, weak in NAME_SW_ENTRY:
-        out.append((seq, 'name', pattern, ['Abbigliamento e calzature'], target, weak, None))
+        out.append((seq, 'name', pattern, [AB], target, weak, None))
     for seq, pattern, target, weak in NAME_SW:
         out.append((seq, 'name', pattern, [SW], target, weak, None))
     for pattern, target, weak in AC_SUPPLIER:
@@ -902,3 +908,5 @@ def _retired_rods():
 
 
 RETIRED += _retired_rods() + [(k, p, FIL) for k, p in OLD_LINE] + [(k, p, MN) for k, p in OLD_TACKLE] + [(k, p, BF) for k, p in OLD_BAG]
+# Tubertini "Mulinello" della 1.43: valeva solo all'inizio del primo nome (2026-12-03).
+RETIRED += [('name', r'^(?:\S+\s+){0,2}(?:-\s+)?Mulinello\b', MUL)]

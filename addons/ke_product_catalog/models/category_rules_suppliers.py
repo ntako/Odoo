@@ -399,7 +399,47 @@ TUBERTINI_WEAK = {'Accessori Vari', 'Borse Varie'}
 # Nome prima del gruppo del listino (priorità 9): "Trabucco Mulinello Sonic" sta in "Artificiali Seika Acqua Dolce".
 # "Mulinello" come seconda o terza parola; non bobine, ricambi, borse, fili "… MULINELLO".
 TUBERTINI_NAME = [
-    (r'^(?:\S+\s+){0,2}(?:-\s+)?Mulinello\b', 'Pesca / Mulinelli', r'bobin|ripara|\bpart\b|borsa'),
+    # All'inizio di ciascun nome: le regole leggono "nome italiano | nome inglese" ("Trabucco SONIC | Trabucco
+    # Mulinello Sonic" in produzione).
+    (r'(?:^|\|\s*)(?:[^\s|]+\s+){0,2}(?:-\s+)?Mulinello\b', 'Pesca / Mulinelli', r'bobin|ripara|\bpart\b|borsa'),
+]
+
+
+# ----------------------------------------------------------------------
+# Pure Fishing (2026-12-03): categorie del listino che le regole predefinite non coprono, e nomi per i prodotti
+# arrivati da Amazon senza categoria del fornitore (nomi anche in spagnolo: "Carrete", "Señuelo").
+PURE_CODES = r'^(PFS|SAV|PRF|SVS|PMC)-'
+# Deboli quelle sul ramo padre: nella seconda passata vincono le regole del ramo (guadino/nassa/manico, stivale/wader).
+PURE_SUPPLIER_WEAK = {'Footwear / Shoes', 'Terminal Tackle / Kits', 'Nets / Net Accessories'}
+PURE_SUPPLIER = {
+    'Footwear / Shoes': 'Pesca / Stivali e waders',
+    'Terminal Tackle / Kits': 'Pesca / Minuteria',
+    'Nets / Net Accessories': 'Pesca / Guadini, nasse e bilance',
+    'Gear Storage / Storage Trunks': 'Pesca / Valigette e scatole / Valigette',
+    'Reels / Spare Parts': 'Pesca / Mulinelli / Bobine',
+}
+TODO = 'Altro / Da classificare'   # "si applica a": i prodotti lì o senza categoria
+# Materiale per il negozio (rastrelliere, espositori, kit rebrand): mai prodotti da pesca.
+PURE_MERCH = r'rod rack|rebrand|display|\bstand\b|wallbay|paper bag'
+# In ordine: vince la prima (priorità 50 + posizione).
+PURE_NAME = [
+    (r'sunglass|occhiali|gafas', 'Pesca / Abbigliamento / Occhiali'),
+    (r'jacket|chaqueta|giacca|coverall|thermo ?suit|thermal', 'Pesca / Abbigliamento'),
+    # Esche prima dei mulinelli: i nomi inglesi di Amazon sbagliano ("Crappie Nibble" = "Carrete Unisex").
+    (r'señuelo|swimbait|\bshad\b|paddletail|pulsetail|squid|needlefish|pencil|rattlin|spoon|artificiale|atificiale|'
+     r'\bdex\b|power hog|line thru|cannibal|perch pro kit|\blrf\b', 'Pesca / Esche artificiali'),
+    (r'powerbait|gulp|trout bait|esca di trota|pasta trota|nibble', 'Pesca / Esche e pasture / Inneschi pronti'),
+    (r'\bspool\b|bobina(?! fissa)', 'Pesca / Mulinelli / Bobine'),
+    (r'mulinell|carrete|\breels?\b|\d\s*\+\s*\d\s*bb\b', 'Pesca / Mulinelli'),
+    (r'steelon|leader wire', 'Pesca / Minuteria / Terminali'),
+    (r'braid|trecciat|fluoro|monofil|\blenza\b|sedal|\bline\b(?! thru)', 'Pesca / Fili'),
+    (r'cooler|frigo', 'Pesca / Borse e foderi / Borse frigo'),
+    (r'rig wallet', 'Pesca / Valigette e scatole / Porta terminali'),
+    (r'tackle|herramientas|stowaway|waterproof case|\btrunk\b', 'Pesca / Valigette e scatole'),
+    (r'\bbag\b|borsa|bolsa|softsider', 'Pesca / Borse e foderi'),
+    (r'cuchillo|coltell|knife|side cutter|taglierin', 'Pesca / Accessori / Coltelli e forbici'),
+    (r'drogue|ancora galleggiante', 'Pesca / Accessori / Accessori traina e barca'),
+    (r'indicator|segnalator', 'Pesca / Accessori / Avvisatori e segnalatori'),
 ]
 
 
@@ -412,6 +452,10 @@ def rules():
         out.append((10, 'supplier', rf'^\s*{re.escape(group)}\s*$', [], target, group in TUBERTINI_WEAK, None, r'^TUB-'))
     for pattern, target, exclude in TUBERTINI_NAME:
         out.append((9, 'name', pattern, [], target, False, exclude, r'^TUB-'))
+    for group, target in PURE_SUPPLIER.items():
+        out.append((10, 'supplier', rf'^\s*{re.escape(group)}\s*$', [], target, group in PURE_SUPPLIER_WEAK, None, PURE_CODES))
+    for i, (pattern, target) in enumerate(PURE_NAME):
+        out.append((50 + i, 'name', pattern, [TODO], target, False, PURE_MERCH, PURE_CODES))
     for i, (pattern, target) in enumerate(LINEAEFFE):
         # Anche Trabucco (2026-12-03): codici misti come 020/110, 019/KK-100 non dicono il tipo, il nome sì; con un
         # codice utile vince la regola del codice (priorità 10).
