@@ -224,7 +224,8 @@ TUBERTINI = {
     'Canne Fisse': 'Pesca / Canne / Fisse',
     'Canne Fuori Catalogo': 'Pesca / Canne',
     'Canne Inglesi': 'Pesca / Canne / Inglesi e match',
-    'Canne Roubasienne': 'Pesca / Canne',
+    # Kit carp, pezzi match, Lake Rider: sono tutti roubasienne (le parole carp/match/lake li mandavano altrove).
+    'Canne Roubasienne': 'Pesca / Canne / Spondini e roubaisienne',
     'Canne Spinning': 'Pesca / Canne',
     'Canne Surf Casting': 'Pesca / Canne / Surfcasting e beach ledgering',
     'Canne Traina': 'Pesca / Canne / Traina e drifting',
@@ -395,6 +396,11 @@ C4_SUPPLIER = [
 C4_CODES = r'^C4C-'
 # Gruppi Tubertini "vari": deboli, vince qualsiasi altra regola (Salvaguadino, Bait Box Offshore).
 TUBERTINI_WEAK = {'Accessori Vari', 'Borse Varie'}
+# Nome prima del gruppo del listino (priorità 9): "Trabucco Mulinello Sonic" sta in "Artificiali Seika Acqua Dolce".
+# "Mulinello" come seconda o terza parola; non bobine, ricambi, borse, fili "… MULINELLO".
+TUBERTINI_NAME = [
+    (r'^(?:\S+\s+){0,2}(?:-\s+)?Mulinello\b', 'Pesca / Mulinelli', r'bobin|ripara|\bpart\b|borsa'),
+]
 
 
 def rules():
@@ -404,6 +410,8 @@ def rules():
         out.append((10, 'supplier', rf'^\s*{re.escape(code)}\s*$', [], P + target, False, None, r'^TRA-'))
     for group, target in TUBERTINI.items():
         out.append((10, 'supplier', rf'^\s*{re.escape(group)}\s*$', [], target, group in TUBERTINI_WEAK, None, r'^TUB-'))
+    for pattern, target, exclude in TUBERTINI_NAME:
+        out.append((9, 'name', pattern, [], target, False, exclude, r'^TUB-'))
     for i, (pattern, target) in enumerate(LINEAEFFE):
         # Anche Trabucco (2026-12-03): codici misti come 020/110, 019/KK-100 non dicono il tipo, il nome sì; con un
         # codice utile vince la regola del codice (priorità 10).

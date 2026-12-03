@@ -446,6 +446,16 @@ class TestCategoryRules(TransactionCase):
         self.assertFalse(self._proposal(other), 'le regole dei nomi Lineaeffe valgono solo per i suoi codici')
         c4 = Tmpl.create({'name': 'C4 MUTA CAMOSKIN MED - Giacca', 'default_code': 'C4C-0WC4XMJ3S1', 'categ_id': False})
         self.assertEqual(self._path(self._proposal(c4).proposed_categ_id), 'Subacquea e snorkeling / Mute')
+        # Tubertini: gruppo del listino; il nome "Mulinello" prima di un gruppo sbagliato; bobine no.
+        roub = Tmpl.create({'name': 'Tubertini Kit K2 Stealth Carp Lx', 'default_code': 'TUB-1', 'categ_id': False,
+                            'ke_supplier_category': 'Canne Roubasienne'})
+        self.assertEqual(self._path(self._proposal(roub).proposed_categ_id), 'Pesca / Canne / Spondini e roubaisienne')
+        reel = Tmpl.create({'name': 'Trabucco Mulinello Sonic', 'default_code': 'TUB-2', 'categ_id': False,
+                            'ke_supplier_category': 'Artificiali Seika Acqua Dolce'})
+        self.assertTrue(self._path(self._proposal(reel).proposed_categ_id).startswith('Pesca / Mulinelli'))
+        spool = Tmpl.create({'name': 'Tubertini Bobina Mulinello Kaster', 'default_code': 'TUB-3', 'categ_id': False,
+                             'ke_supplier_category': 'Bobine, Manovelle e Varie'})
+        self.assertNotEqual(self._path(self._proposal(spool).proposed_categ_id), 'Pesca / Mulinelli')
 
     def test_reload_updates_changed_exclusion(self):
         """Un'eccezione cambiata nelle regole predefinite aggiorna la regola, non la duplica (2026-12-03)."""
