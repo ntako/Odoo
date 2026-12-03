@@ -49,16 +49,20 @@ class ProductCategoryRule(models.Model):
     source_categ_ids = fields.Many2many(
         'product.category', 'ke_category_rule_source_rel', 'rule_id', 'categ_id', string='Si applica a',
         help='Solo ai prodotti che sono in queste categorie (o in loro sottocategorie). Vuoto: a tutti.')
+    code_pattern = fields.Char(
+        'Solo codici',
+        help='Espressione regolare sul codice delle varianti (es. "^LNF-"): la regola vale solo per i prodotti con '
+             'un codice così. Per le regole sul nome di un solo fornitore (2026-12-03). Vuoto: tutti.')
     target_categ_id = fields.Many2one('product.category', 'Categoria proposta', required=True, ondelete='cascade')
     weak = fields.Boolean(
         'Debole', help='Cede a qualsiasi altra regola che trova una categoria diversa '
                        '(es. la tecnica "Spinning" di Amazon, data anche ai mulinelli da surf).')
     note = fields.Char('Nota')
 
-    @api.constrains('pattern', 'exclude_pattern')
+    @api.constrains('pattern', 'exclude_pattern', 'code_pattern')
     def _check_patterns(self):
         for rule in self:
-            for value in (rule.pattern, rule.exclude_pattern):
+            for value in (rule.pattern, rule.exclude_pattern, rule.code_pattern):
                 if value:
                     try:
                         re.compile(value)
@@ -96,21 +100,29 @@ class ProductCategoryRule(models.Model):
         self = self.browse()
         """Crea le regole predefinite che mancano (e le sottocategorie che servono); solo se c'è "Pesca"."""
         from . import category_rules_default as defaults
+        from . import category_rules_suppliers as suppliers
         if not self._category_by_path('Pesca'):
             raise UserError('Le regole predefinite sono per l\'albero "Pesca / …": qui non c\'è.')
         renamed, merged, moved = self._apply_tree_changes(defaults.TREE_CHANGES)
         retired = self._retire_rules(defaults.RETIRED, defaults.rules())
         created = 0
-        for seq, kind, pattern, sources, target, weak, exclude in defaults.rules():
+        all_rules = [r + (None,) for r in defaults.rules()] + suppliers.rules()
+        for seq, kind, pattern, sources, target, weak, exclude, codes in all_rules:
             target_categ = self._category_by_path(target, create=True)
             source_categs = self.env['product.category'].browse(
                 [c.id for c in (self._category_by_path(s) for s in sources) if c])
             if sources and not source_categs:
                 continue
-            exists = self.with_context(active_test=False).search([
+            same = self.with_context(active_test=False).search([
                 ('kind', '=', kind), ('pattern', '=', pattern), ('target_categ_id', '=', target_categ.id),
-                ('weak', '=', bool(weak)), ('exclude_pattern', '=', exclude or False), ('sequence', '=', seq)],
-                limit=1)
+                ('weak', '=', bool(weak)), ('sequence', '=', seq), ('code_pattern', '=', codes or False)])
+            exists = same.filtered(lambda r: (r.exclude_pattern or False) == (exclude or False))[:1]
+            if not exists:
+                # Stessa regola con l'eccezione di prima (es. REEL_WORDS con "MUL." dal 2026-12-03): si aggiorna,
+                # non si crea un doppione che lascerebbe valere quella vecchia.
+                exists = same.filtered(lambda r: set(r.source_categ_ids.ids) == set(source_categs.ids))[:1]
+                if exists:
+                    exists.exclude_pattern = exclude or False
             if exists:
                 # "Si applica a" comparse dopo la prima creazione (es. "Nautica" creata in seguito).
                 missing = source_categs - exists.source_categ_ids
@@ -118,6 +130,7 @@ class ProductCategoryRule(models.Model):
                     exists.source_categ_ids = [(4, c.id) for c in missing]
                 continue
             self.create({'sequence': seq, 'kind': kind, 'pattern': pattern, 'exclude_pattern': exclude or False,
+                         'code_pattern': codes or False,
                          'source_categ_ids': [(6, 0, source_categs.ids)], 'target_categ_id': target_categ.id,
                          'weak': weak})
             created += 1
@@ -253,6 +266,7 @@ class ProductCategoryProposal(models.Model):
             'supplier': tmpl.ke_supplier_category or '' if 'ke_supplier_category' in tmpl._fields else '',
             'technique': technique,
             'amazon': tmpl.x_amazon_category or '' if 'x_amazon_category' in tmpl._fields else '',
+            'codes': '\n'.join(c for c in tmpl.product_variant_ids.mapped('default_code') if c),
         }
 
     @api.model
@@ -262,6 +276,8 @@ class ProductCategoryProposal(models.Model):
         hits = []
         for rule in rules:
             if not rule._applies_to(tmpl, categ):
+                continue
+            if rule.code_pattern and not re.search(rule.code_pattern, texts['codes'], re.I | re.M):
                 continue
             m = re.search(rule.pattern, texts[rule.kind] or '', re.I)
             if not m:
@@ -364,6 +380,9 @@ class ProductCategoryProposeWizard(models.TransientModel):
     categ_ids = fields.Many2many('product.category', string='Prodotti delle categorie',
                                  help='Con le loro sottocategorie. Vuoto: i prodotti selezionati.')
     product_count = fields.Integer('Prodotti selezionati', readonly=True)
+    uncategorized = fields.Boolean(
+        'Prodotti senza categoria', help='Anche i prodotti senza categoria o in "Altro / Da classificare" '
+                                         '(es. dopo l\'import di un listino), 2026-12-03.')
 
     @api.model
     def default_get(self, fields_list):
@@ -376,8 +395,13 @@ class ProductCategoryProposeWizard(models.TransientModel):
         Tmpl = self.env['product.template']
         if self.categ_ids:
             templates = Tmpl.search([('categ_id', 'child_of', self.categ_ids.ids)])
+        elif self.uncategorized:
+            templates = Tmpl.browse()
         else:
             templates = Tmpl.browse(self.env.context.get('active_ids') or [])
+        if self.uncategorized:
+            todo = self.env['ke.product.category.rule']._category_by_path('Altro / Da classificare')
+            templates |= Tmpl.search(['|', ('categ_id', '=', False), ('categ_id', '=', todo.id or -1)])
         if not templates:
             raise UserError('Scegli delle categorie o seleziona dei prodotti.')
         created = self.env['ke.product.category.proposal'].propose_for(templates)

@@ -15,6 +15,7 @@
                 <field name="kind"/>
                 <field name="pattern"/>
                 <field name="exclude_pattern" optional="show"/>
+                <field name="code_pattern" optional="show"/>
                 <field name="source_categ_ids" widget="many2many_tags" options="{'no_create': True}"/>
                 <field name="target_categ_id" options="{'no_create': True}"/>
                 <field name="weak"/>
@@ -119,6 +120,7 @@
                 <group>
                     <field name="product_count" invisible="not product_count"/>
                     <field name="categ_ids" widget="many2many_tags" options="{'no_create': True}"/>
+                    <field name="uncategorized"/>
                 </group>
                 <footer>
                     <button name="action_propose" type="object" string="Proponi" class="btn-primary"/>

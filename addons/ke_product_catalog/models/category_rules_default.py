@@ -6,7 +6,8 @@ modificano da Odoo. Dal 2026-11-24 anche le sottocategorie degli ami
 (come Nencini Sport).
 """
 
-REEL_WORDS = r'mulinell|\breel|carrete|rolle\b|rollen|moulinet|bobina di filatura'
+# "MUL." e "1BB" (cuscinetti): abbreviazioni di Lineaeffe e Trabucco (2026-12-03).
+REEL_WORDS = r'mulinell|\breel|carrete|rolle\b|rollen|moulinet|bobina di filatura|\bmul\.|\b\d\s*(\+\s*\d\s*)?bb\b'
 ROD_WORDS = r'\bcann[ae]\b|\brods?\b|\bca[ñn]a\b|\brute\b'
 MUL, CAN = 'Pesca / Mulinelli', 'Pesca / Canne'
 

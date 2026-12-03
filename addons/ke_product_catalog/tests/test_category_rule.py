@@ -432,3 +432,28 @@ class TestCategoryRules(TransactionCase):
         for name, supplier, sub in cases:
             p = self._proposal(self._in('Pesca / Accessori', name, ke_supplier_category=supplier or False))
             self.assertEqual(self._path(p.proposed_categ_id), f'Pesca / Accessori / {sub}', name)
+
+    def test_supplier_price_list_rules(self):
+        """Regole dei listini (2026-12-03): codice Trabucco, nomi Lineaeffe solo per LNF-/TRA-, C4 in Subacquea."""
+        Tmpl = self.env['product.template'].with_context(lang='it_IT')
+        tra = Tmpl.create({'name': 'Trabucco Gall. Serie R', 'default_code': 'TRA-001-01-010',
+                           'ke_supplier_category': '001/COMP', 'categ_id': False})
+        self.assertEqual(self._path(self._proposal(tra).proposed_categ_id), 'Pesca / Galleggianti / Acque interne')
+        lnf = Tmpl.create({'name': 'Lineaeffe MUL.JADE-LINE RD 1BB C/FILO M.10', 'default_code': 'LNF-1206310',
+                           'categ_id': False})
+        self.assertTrue(self._path(self._proposal(lnf).proposed_categ_id).startswith('Pesca / Mulinelli'))
+        other = Tmpl.create({'name': 'Altra marca MUL.JADE 1BB', 'default_code': 'XYZ-1', 'categ_id': False})
+        self.assertFalse(self._proposal(other), 'le regole dei nomi Lineaeffe valgono solo per i suoi codici')
+        c4 = Tmpl.create({'name': 'C4 MUTA CAMOSKIN MED - Giacca', 'default_code': 'C4C-0WC4XMJ3S1', 'categ_id': False})
+        self.assertEqual(self._path(self._proposal(c4).proposed_categ_id), 'Subacquea e snorkeling / Mute')
+
+    def test_reload_updates_changed_exclusion(self):
+        """Un'eccezione cambiata nelle regole predefinite aggiorna la regola, non la duplica (2026-12-03)."""
+        Rule = self.env['ke.product.category.rule']
+        rule = Rule.search([('exclude_pattern', 'ilike', 'mulinell|')], limit=1)
+        self.assertTrue(rule)
+        rule.exclude_pattern = 'mulinell|vecchia'
+        n = Rule.search_count([])
+        Rule.action_load_default_rules()
+        self.assertEqual(Rule.search_count([]), n)
+        self.assertIn(r'\bmul\.', rule.exclude_pattern)
