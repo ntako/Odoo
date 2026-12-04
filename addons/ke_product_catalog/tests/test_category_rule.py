@@ -12,6 +12,8 @@ class TestCategoryRules(TransactionCase):
         self.Categ = self.env['product.category']
         self.reels = Rule._category_by_path('Pesca / Mulinelli', create=True)
         Rule._category_by_path('Pesca / Canne', create=True)
+        # Le regole dei prodotti senza categoria si caricano solo se "Da classificare" esiste (come in produzione).
+        Rule._category_by_path('Altro / Da classificare', create=True)
         Rule.search([]).unlink()
         Rule.action_load_default_rules()
         self.Proposal = self.env['ke.product.category.proposal']
@@ -514,6 +516,28 @@ class TestCategoryRules(TransactionCase):
         # Solo senza categoria o in "Da classificare": un prodotto già classificato non si sposta.
         done = self._in('Pesca / Canne', 'Lineaeffe SC.X144P.GIR.BAR.DORATA')
         self.assertFalse(self._proposal(done).filtered(lambda p: 'Girelle' in p.proposed_categ_id.complete_name))
+
+    def test_amazon_misfiled_hooks_and_baits(self):
+        """Categoria Amazon sbagliata (2026-12-04): piombi e aghi in Ami, ami e pasturatori in Esche e pasture."""
+        cases = [
+            ('Pesca / Ami', 'Piombo Sportenn anello inox', 'Pesca / Piombi'),
+            ('Pesca / Ami', 'Stonfo BAITING Twin Needle, ago per esche', 'Pesca / Accessori'),
+            ('Pesca / Ami', 'Gamakatsu Hyper Split Ring Black Nickel', 'Pesca / Minuteria'),
+            ('Pesca / Esche e pasture', 'Tubertini Serie 27 Mis. 12', 'Pesca / Ami'),
+            ('Pesca / Esche e pasture', 'Tubertini Amo Pesca Serie 15 Nikelato (confezione 25 pz)', 'Pesca / Ami'),
+            ('Pesca / Esche e pasture', 'Sbirulino Montatura Catenella Sonar', 'Pesca / Minuteria / Terminali'),
+            ('Pesca / Esche e pasture', 'Three Carps Pasturatore piombato per pastura Feeder',
+             'Pesca / Piombi / Pasturatori'),
+        ]
+        for categ, name, expected in cases:
+            t = self._in(categ, name)
+            self.assertTrue(self._path(self._proposal(t).proposed_categ_id).startswith(expected), name)
+        # Gli ami veri restano, anche con "piombata" o "girella" nel nome; le esche restano esche.
+        for categ, name in [('Pesca / Ami', 'Savage Gear Ned Jighead – Testina piombata'),
+                            ('Pesca / Ami', 'BKK Ami con girella Inox Monster Circle 6/0'),
+                            ('Pesca / Esche e pasture', 'Sbirulino Pastella mare da amo già pronta')]:
+            p = self._proposal(self._in(categ, name))
+            self.assertFalse(p and not self._path(p.proposed_categ_id).startswith(categ), name)
 
     def test_reload_updates_changed_exclusion(self):
         """Un'eccezione cambiata nelle regole predefinite aggiorna la regola, non la duplica (2026-12-03)."""

@@ -210,8 +210,15 @@ NAME_BAIT = [
     (45, r'compress|effervescent', B['liq'], True),
 ]
 # Non sono esche: escono (le parole delle esche nel nome le tengono qui).
-BAIT_WORDS = r'pastur(?!ator)|\besc[ah]e?\b|aroma|attratt|attract|boil|pellet|\bcolla\b|\bmais\b|trout ?bait|power ?bait|gulp|dough|bait'
-BAIT_OUT = [(r'mulinell|\breels?\b', MUL), (r'\bcann[ae]\b|\brods?\b', CAN)]
+BAIT_WORDS = (r'pastur(?!ator)|\besc[ah]e?\b|aroma|attratt|attract|boil|pellet|\bcolla\b|\bmais\b|trout ?bait|power ?bait'
+              r'|gulp|dough|bait|pastell|\bpast[ae]\b|innesc|camol|\buova\b|\beggs?\b|compress')
+# 2026-12-04: ami (Tubertini "Serie 27 Mis. 12", "Amo Pesca Serie 15") e montature con categoria Amazon
+# "Aromi attrattivi" / "Uova".
+BAIT_OUT = [(r'mulinell|\breels?\b', MUL), (r'\bcann[ae]\b|\brods?\b', CAN),
+            (r'\bamo\b|tubertini serie \d', 'Pesca / Ami'),
+            (r'montatur|catenell|terminal[ei]', 'Pesca / Minuteria / Terminali')]
+# Il pasturatore piombato "per pastura" resta un pasturatore (la parola "pastura" non lo trattiene).
+BAIT_OUT_ALWAYS = [(r'pasturatore? piombat|feeder cage|cage feeder', 'Pesca / Piombi / Pasturatori')]
 BAIT_TREE = [('Pesca / Esche naturali, aromi e pasturazione', EP)]
 
 # ----------------------------------------------------------------------
@@ -797,6 +804,26 @@ HOOK_NAME = [
      A_MAR, None),
 ]
 
+# Non sono ami (2026-12-04): arrivati in Ami dalla categoria Amazon ("Anelli per ami", "Canne e accessori"…)
+# senza una parola da amo nel nome: piombi Fonderia Roma, aghi da innesco, split ring, fili. Priorità 0,
+# prima delle regole del fornitore; la seconda passata sceglie poi la sottocategoria del ramo.
+HOOK_WORDS = (r'\bam[oi]\b|hook|anzuel|haken|hame[cç]on|amettier|sabik|jig ?head|testin[ae]|test[ae] piombat'
+              r'|assist|ancorett|treble|gancio|\begi\b|tataki|octopus|\brigs?\b')
+HOOK_OUT = [
+    (r'piomb|sinker|roccotop|fonderia roma', 'Pesca / Piombi'),
+    (r'\bag[oh]i?\b|needle|infilavermi', 'Pesca / Accessori'),
+    (r'split ?rings?|anell[io] elastic|girell|swivel|moschetton', 'Pesca / Minuteria'),
+    (r'montatur|\brig kit\b|\bterminale\b', 'Pesca / Minuteria / Terminali'),
+    (r'monofil|nylon|fluoro ?coated|\bfilo\b|\d+ ?mt\b', 'Pesca / Fili'),
+    (r'\bpinz[ae]\b|plier', 'Pesca / Accessori / Pinze e forbici'),
+    (r'cintura zavorra|d-ring', 'Subacquea e snorkeling / Zavorre e cinture'),
+]
+# Anche se il nome dice "ami": il contenitore o l'esca non sono ami.
+HOOK_OUT_ALWAYS = [
+    (r'scatola per ami|hook ?box|porta ?ami', 'Pesca / Valigette e scatole'),
+    (r'polpar', 'Pesca / Esche artificiali / Egi'),
+]
+
 
 def rules():
     """(priorità, tipo, testo, si applica a, categoria, debole, tranne se il nome contiene)"""
@@ -805,6 +832,10 @@ def rules():
         out.append((seq, 'supplier', pattern, [], target, False, None))
     for seq, pattern, target, exclude in HOOK_NAME:
         out.append((seq, 'name', pattern, [AMI], target, False, exclude))
+    for pattern, target in HOOK_OUT:
+        out.append((0, 'name', pattern, [AMI], target, False, HOOK_WORDS))
+    for pattern, target in HOOK_OUT_ALWAYS:
+        out.append((0, 'name', pattern, [AMI], target, False, None))
     for sub, target in SUPPLIER:
         out.append((10, 'supplier', rf'/\s*{sub}\s*$', [], target, False, None))
     for pattern, target in HOLDERS:
@@ -842,6 +873,8 @@ def rules():
         out.append((seq, 'name', pattern, [EP], target, weak, None))
     for pattern, target in WRONG + BAIT_OUT:
         out.append((20, 'name', pattern, [EP], target, False, BAIT_WORDS))
+    for pattern, target in BAIT_OUT_ALWAYS:
+        out.append((19, 'name', pattern, [EP], target, False, None))
     for pattern, target, weak in SINKER_SUPPLIER:
         out.append((10, 'supplier', pattern, [], target, weak, None))
     for seq, pattern, target, weak in NAME_SINKER:
