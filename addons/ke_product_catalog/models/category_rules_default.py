@@ -379,7 +379,8 @@ NAME_VA = [(seq, pattern, f'{VA} / {sub}', weak) for seq, pattern, sub, weak in 
     (29, r'hook ?length|porta ?terminali', 'Porta terminali', False),
     (30, r'tray tackle box|drawer tackle box|tackle system|cantilever|rack system|valigett|hip roof|'
          r'\b(one|two|three|four)-(tray|drawer)', 'Valigette', False),
-    (31, r'bait ?box|lure ?box|lurebox|crankbait|jerkbait|swimbait|spinner ?bait|soft plastic|jig box|porta ?artificial'
+    # "Borsa porta artificiali" (Plano Softsider, zaini Penn/Savage) resta una borsa (2026-12-04).
+    (31, r'bait ?box|lure ?box|lurebox|crankbait|jerkbait|swimbait|spinner ?bait|soft plastic|jig box|(?<!borsa )porta ?artificial'
          r'|porta ?esche|bait bucket', 'Porta artificiali', False),
     (33, r'utility box|stowaway|terminal|accessor[iy] box|scatol|\bbox\b|cassett', 'Porta minuteria e varie', True),
 ]]
@@ -943,3 +944,42 @@ def _retired_rods():
 RETIRED += _retired_rods() + [(k, p, FIL) for k, p in OLD_LINE] + [(k, p, MN) for k, p in OLD_TACKLE] + [(k, p, BF) for k, p in OLD_BAG]
 # Tubertini "Mulinello" della 1.43: valeva solo all'inizio del primo nome (2026-12-03).
 RETIRED += [('name', r'^(?:\S+\s+){0,2}(?:-\s+)?Mulinello\b', MUL)]
+
+
+# ----------------------------------------------------------------------
+# Parole del ramo (2026-12-04): un prodotto con la sola categoria Amazon il cui nome non ne contiene nessuna
+# è "fuori ramo" e le proposte lo trattano come da classificare, senza le regole sulla categoria Amazon.
+# Dal negozio: in Canne ami Gamakatsu, scatole e seat box Lineaeffe ("Canne e accessori" su Amazon); in Hard
+# baits ami, trecciati, mulinelli, piombi ("Esche e accessori"). Si caricano solo se il campo è vuoto.
+# Accessori, Abbigliamento e gli altri rami "contenitore" non hanno parole: lì non si controlla.
+# ----------------------------------------------------------------------
+BRANCH_WORDS = {
+    'Pesca / Canne': r'\bcann[ae]\b|\brods?\b|\bca[ñn]as?\b|\bcan\.|\brute\b|telescop|bolognes|roubais|\bpole\b|\bblank\b'
+                     r'|spinning|surf ?casting|feeder|\bmatch\b|eging|\bfly\b',
+    'Pesca / Mulinelli': r'mulinell|\breels?\b|carrete|moulinet|rolle|\bmul\.|\d\s*b\.?\s?b\b|\bb\.?b\b|\d\s*\+\s*\d|frizione'
+                         r'|\bf[ad]\b|spool|bobin|(?<!\d)[1-9]\d?00(?!\d)',
+    'Pesca / Ami': HOOK_WORDS + r'|ganci\b|circle|\bls-?\d|\bbk[ds]|terminal|aberdeen',
+    'Pesca / Esche artificiali': r'artific|\blures?\b|señuelo|leurre|\besc[ah]\b|\bjig|egi\b|eging|totan|squid|calamar|seppi'
+                                 r'|polpar|minnow|popper|stick|pencil|crank|shad|worm|grub|soft|swim|spinner|spoon'
+                                 r'|cucchia|ondulant|vib|metal|inchiku|tenya|bucktail|teaser|glavoc|oita|sutte|kabo|zoro'
+                                 r'|drake|\bpop\b|gulp|power ?bait|camola|\bfry\b|crawler|shrimp|\bmm\b|\d+ ?gr?\b',
+    'Pesca / Esche e pasture': BAIT_WORDS + r'|sfarinat|farina|mangime|corn',
+    'Pesca / Fili': r'\bfil[oi]\b|nylon|fluoro|braid|trecc|monofil|leader|shock|\bx[48]\b|\bpe\b|\blines?\b|lenza|\bmt\b'
+                    r'|\d ?m\b|\b0[.,]\d+|sedal|hilo|cavett|acciaio|coated',
+    'Pesca / Piombi': r'piomb|sinker|\blead\b|roccotop|zavorr|torpill|olivett|pasturator|feeder|\bsfera|affondator'
+                      r'|\bgr?\b',
+    'Pesca / Galleggianti': r'galleggian|bombard|vetrin|float|antenn|sughero|buldo|\bgr?\b',
+    'Pesca / Minuteria': r'girell|swivel|snap|moschetton|terminal|montatur|trave|perlin|stopper|split|anell|link|clip'
+                         r'|connector|anti.?tangle|tubett|guaina|beads?|protector|tendilenza|attacc',
+    'Pesca / Guadini, nasse e bilance': r'guadin|nass|retin|\bnets?\b|bilanc|portapesci|landing|keep ?net|\brete\b|vetrin',
+    'Pesca / Borse e foderi': r'bors|\bbags?\b|zain|fodero|portacann|\bcover|sleeve|protector|custodi|marsupio|bolsa'
+                              r'|\btube\b|\bcase\b',
+    'Pesca / Valigette e scatole': r'scatol|\bbox|valigett|cassett|lurebox|stowaway|organi|\bcase\b|scomp|bors|porta',
+    'Subacquea e snorkeling': r'\bsub\b|subacque|snorkel|apnea|immersion|masch|mask|pinn|mut[ae]\b|zavorr|fucil|arbalet'
+                              r'|\bboa\b|sagol|calzar|nuoto|diving|fiocin|stagn|\bgav\b|\bbcd\b',
+    'Caccia e tiro': r'caccia|pallin|richiam|bersagli|fucil|cartucc|munizion',
+}
+
+# 2026-12-04: "porta artificiali" non vale dopo "borsa".
+RETIRED += [('name', r'bait ?box|lure ?box|lurebox|crankbait|jerkbait|swimbait|spinner ?bait|soft plastic|jig box|porta ?artificial'
+                     r'|porta ?esche|bait bucket', VA)]

@@ -7,6 +7,7 @@
         <field name="arch" type="xml">
             <xpath expr="//field[@name='parent_id']" position="after">
                 <field name="ke_web_name" placeholder="Nome nel menu del sito (tradotto)"/>
+                <field name="ke_branch_words" placeholder="es. \bcann[ae]\b|\brods?\b"/>
             </xpath>
         </field>
     </record>

@@ -451,7 +451,9 @@ class TestCategoryRules(TransactionCase):
                            'categ_id': False})
         self.assertTrue(self._path(self._proposal(lnf).proposed_categ_id).startswith('Pesca / Mulinelli'))
         other = Tmpl.create({'name': 'Altra marca MUL.JADE 1BB', 'default_code': 'XYZ-1', 'categ_id': False})
-        self.assertFalse(self._proposal(other), 'le regole dei nomi Lineaeffe valgono solo per i suoi codici')
+        # Le regole generali sui nomi possono valere ("1BB" = mulinello, 2026-12-04), quelle Lineaeffe no.
+        self.assertFalse(self._proposal(other).filtered(lambda p: p.rule_id.code_pattern),
+                         'le regole dei nomi Lineaeffe valgono solo per i suoi codici')
         c4 = Tmpl.create({'name': 'C4 MUTA CAMOSKIN MED - Giacca', 'default_code': 'C4C-0WC4XMJ3S1', 'categ_id': False})
         self.assertEqual(self._path(self._proposal(c4).proposed_categ_id), 'Subacquea e snorkeling / Mute')
         # Tubertini: gruppo del listino; il nome "Mulinello" prima di un gruppo sbagliato; bobine no.
@@ -538,6 +540,35 @@ class TestCategoryRules(TransactionCase):
                             ('Pesca / Esche e pasture', 'Sbirulino Pastella mare da amo già pronta')]:
             p = self._proposal(self._in(categ, name))
             self.assertFalse(p and not self._path(p.proposed_categ_id).startswith(categ), name)
+
+    def test_out_of_place_amazon_products(self):
+        """Fuori ramo (2026-12-04): categoria solo da Amazon e nessuna parola del ramo nel nome."""
+        if 'x_amazon_category' not in self.env['product.template']._fields:
+            self.skipTest('senza ke_amazon_sync')
+        rods = self.env['ke.product.category.rule']._category_by_path('Pesca / Canne')
+        self.assertTrue(rods.ke_branch_words)
+        hook = self._in('Pesca / Canne', 'Gamakatsu LS-3424F - Ganci serie LS 3424F, misura 6, 10 pezzi',
+                        x_amazon_category='Canne e accessori')
+        p = self._proposal(hook)
+        self.assertTrue(self._path(p.proposed_categ_id).startswith('Pesca / Ami'))
+        self.assertTrue(p.reason.startswith('fuori ramo'))
+        box = self._in('Pesca / Canne', 'Lineaeffe SEAT BOX', x_amazon_category='Canne e accessori')
+        self.assertTrue(self._path(self._proposal(box).proposed_categ_id).startswith('Pesca / Panieri'))
+        # Con la parola del ramo, o con la categoria del fornitore, o senza una regola che lo porti fuori: resta.
+        rod = self._in('Pesca / Canne', 'Penn Wrath Spinning Rod con ganci', x_amazon_category='Canne e accessori')
+        self.assertFalse(self._proposal(rod).filtered(lambda p: 'Ami' in p.proposed_categ_id.complete_name))
+        sup = self._in('Pesca / Canne', 'Trabucco Ganci XPS', x_amazon_category='Canne e accessori',
+                       ke_supplier_category='Canne Bolognesi')
+        self.assertFalse(self._proposal(sup).filtered(lambda p: 'Ami' in p.proposed_categ_id.complete_name))
+        odd = self._in('Pesca / Canne', 'YAMASHITA YAMIZUNO 40MM MBH', x_amazon_category='Canne e accessori')
+        self.assertFalse(self._proposal(odd))
+
+    def test_name_beats_noisy_technique(self):
+        """"Frizione Posteriore" nel nome vince sulla tecnica Amazon "Spinning" (2026-12-04)."""
+        t = self._in('Pesca / Mulinelli / Frizione anteriore',
+                     'Lineaeffe Mulinello da Pesca Vigor Mustang 4000 con Frizione Posteriore per Spinning Feeder',
+                     default_code='LNF-1')
+        self.assertEqual(self._path(self._proposal(t).proposed_categ_id), 'Pesca / Mulinelli / Frizione posteriore')
 
     def test_reload_updates_changed_exclusion(self):
         """Un'eccezione cambiata nelle regole predefinite aggiorna la regola, non la duplica (2026-12-03)."""

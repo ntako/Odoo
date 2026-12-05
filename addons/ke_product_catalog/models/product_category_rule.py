@@ -137,6 +137,12 @@ class ProductCategoryRule(models.Model):
                          'source_categ_ids': [(6, 0, source_categs.ids)], 'target_categ_id': target_categ.id,
                          'weak': weak})
             created += 1
+        retired += self._retire_supplier_rules(suppliers)
+        # Parole del ramo (2026-12-04): solo dove mancano, chi le ha cambiate da Odoo le tiene.
+        for path, words in defaults.BRANCH_WORDS.items():
+            branch = self._category_by_path(path)
+            if branch and not branch.ke_branch_words:
+                branch.ke_branch_words = words
         return {'type': 'ir.actions.client', 'tag': 'display_notification',
                 'params': {'title': 'Regole di classificazione', 'type': 'success',
                            'message': self._load_message(created, retired, renamed, merged, moved),
@@ -200,6 +206,32 @@ class ProductCategoryRule(models.Model):
                 records.write({f.name: [(3, old.id), (4, new.id)]})
 
     @api.model
+    def _retire_supplier_rules(self, suppliers):
+        """Regole dei listini e dei nomi da classificare (2026-12-04): un gruppo (stesso tipo, "Solo codici" e "si
+        applica a", es. i nomi Lineaeffe ^(LNF|TRA)- o i nomi dei prodotti da classificare) va tenuto uguale alla
+        lista di adesso. La priorità segue la posizione, quindi una regola inserita sposta le seguenti: si
+        disattivano le regole del gruppo che non ci sono più (testo, priorità o categoria cambiati); le nuove
+        sono appena state create. I gruppi senza codici né "si applica a" non si toccano (sono anche dell'utente)."""
+        keep, groups, targets = set(), set(), {}
+        for seq, kind, pattern, sources, target, _weak, _exclude, codes in suppliers.rules():
+            if target not in targets:
+                targets[target] = self._category_by_path(target).id
+            keep.add((seq, kind, pattern, targets[target], codes or False))
+            if codes or sources:
+                groups.add((kind, codes or False, tuple(sorted(sources))))
+        count = 0
+        for kind, codes, sources in groups:
+            categs = self.env['product.category'].browse(
+                [c.id for c in (self._category_by_path(s) for s in sources) if c])
+            if sources and len(categs) != len(sources):
+                continue
+            stale = self.search([('kind', '=', kind), ('code_pattern', '=', codes)]).filtered(
+                lambda r: set(r.source_categ_ids.ids) == set(categs.ids)
+                and (r.sequence, r.kind, r.pattern, r.target_categ_id.id, r.code_pattern) not in keep)
+            stale.write({'active': False})
+            count += len(stale)
+        return count
+
     def _retire_rules(self, retired, current):
         """Disattiva le regole predefinite sostituite: (tipo, testo, categoria sotto cui stanno). Resta
         attiva quella uguale a una regola di adesso (stessa priorità, tipo, testo, categoria e "debole")."""
@@ -292,14 +324,18 @@ class ProductCategoryProposal(models.Model):
             return None
         # Una fonte che indica 3 o più categorie diverse (es. Amazon: "Spinning, Surfcasting, Feeder,
         # Bolognese, Trota" per un mulinello tuttofare) non dice niente: le sue regole valgono deboli.
+        # Contano le regole non deboli e le categorie più specifiche (2026-12-04): "Mulinello" + "Frizione posteriore"
+        # + il ripiego debole "Frizione anteriore" non sono tre categorie (Vigor Mustang "con Frizione Posteriore").
+        under = lambda child, parent: child != parent and (child.parent_path or '').startswith(parent.parent_path or '~')
         by_kind = {}
         for rule, _found in hits:
-            by_kind.setdefault(rule.kind, set()).add(rule.target_categ_id)
-        noisy = {k for k, targets in by_kind.items() if len(targets) >= 3}
+            if not rule.weak:
+                by_kind.setdefault(rule.kind, set()).add(rule.target_categ_id)
+        noisy = {k for k, targets in by_kind.items()
+                 if len([t for t in targets if not any(under(o, t) for o in targets)]) >= 3}
         weak = lambda h: h[0].weak or h[0].kind in noisy
         strong = [h for h in hits if not weak(h)]
         cands = strong or hits
-        under = lambda child, parent: child != parent and (child.parent_path or '').startswith(parent.parent_path or '~')
         # Contano solo le regole della priorità migliore; "Fili" e "Fili / Trecciati" non sono in
         # disaccordo (vale la più specifica).
         best = min(h[0].sequence for h in cands)
@@ -353,6 +389,44 @@ class ProductCategoryProposal(models.Model):
         return decision
 
     @api.model
+    def _branch_of(self, categ):
+        """Il ramo con le "Parole del ramo" che contiene la categoria (lei o un antenato), o vuoto."""
+        while categ and not categ.ke_branch_words:
+            categ = categ.parent_id
+        return categ
+
+    @api.model
+    def _out_of_place(self, tmpl, texts):
+        """Il ramo da cui il prodotto è "fuori" (2026-12-04), o vuoto: categoria venuta da Amazon (nessuna categoria
+        del fornitore) e nessuna parola del ramo nel nome (es. "Gamakatsu LS-3424F - Ganci" in Canne)."""
+        branch = self._branch_of(tmpl.categ_id)
+        if not branch or texts['supplier'] or not texts['amazon']:
+            return branch.browse()
+        try:
+            found = re.search(branch.ke_branch_words, texts['name'], re.I)
+        except re.error:
+            return branch.browse()
+        return branch.browse() if found else branch
+
+    @api.model
+    def _decide_out_of_place(self, tmpl, rules, branch):
+        """Come se fosse da classificare, senza le regole sulla categoria Amazon (quella che l'ha messo lì).
+        Vale solo se porta fuori dal ramo."""
+        todo = self._category_by_path_todo()
+        if not todo:
+            return None
+        trusted = rules.filtered(lambda r: r.kind != 'amazon')
+        decision = self._refine(tmpl, trusted, self._decide(tmpl, trusted, categ=todo))
+        if not decision or decision[0] == todo or decision[0] == branch or self._under(decision[0], branch):
+            return None
+        categ, rule, reason, _certain = decision
+        return categ, rule, f'fuori ramo ({branch.name}): {reason}', False
+
+    @api.model
+    def _category_by_path_todo(self):
+        return self.env['ke.product.category.rule']._category_by_path('Altro / Da classificare')
+
+    @api.model
     def propose_for(self, templates):
         """Proposte per i prodotti dati (sostituisce quelle ancora da valutare). Ritorna il numero creato."""
         rules = self.env['ke.product.category.rule'].search([])
@@ -363,7 +437,9 @@ class ProductCategoryProposal(models.Model):
         key_of = lambda name: re.sub(r'[^a-z0-9]', '', (name or '').lower())
         vals = []
         for tmpl in templates:
-            decision = self._refine(tmpl, rules, self._decide(tmpl, rules))
+            branch = self._out_of_place(tmpl, self._texts(tmpl))
+            decision = branch and self._decide_out_of_place(tmpl, rules, branch)
+            decision = decision or self._refine(tmpl, rules, self._decide(tmpl, rules))
             if not decision or decision[0] == tmpl.categ_id or self._under(tmpl.categ_id, decision[0]):
                 continue
             categ, rule, reason, certain = decision

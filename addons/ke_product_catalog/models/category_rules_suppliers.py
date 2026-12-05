@@ -304,9 +304,9 @@ TUBERTINI = {
 
 # Lineaeffe: (testo nel nome, categoria sotto "Pesca / "), nell'ordine in cui valgono.
 LINEAEFFE = [
-    (r'ROD BANDS?|SALVA ?ANELLI|GUIDE PROTECTOR', 'Accessori / Accessori vari'),
+    (r'ROD BANDS?|SALVA ?ANELLI|GUIDE PROTECTOR|AERATOR|OSSIGENATOR', 'Accessori / Accessori vari'),   # "Aeratore a pile"
     (r'FLY LINE|CODA DI TOPO', 'Fili / Code'),
-    (r'\b\d\s*(\+\s*\d\s*)?BB\b', 'Mulinelli'),
+    (r'\b\d\s*(\+\s*\d\s*)?B\.?\s?B\b', 'Mulinelli'),   # anche "VIGOR COMMANDO 1B.B."
     (r'\b(MM|CM)\.?\s*\d+([.,]\d+)?\b.*\bGR?\.?\s*\d.*\b(FLOAT|SINK|COL\.?|C\.?\s*\d{3}\b)', 'Esche artificiali / Hard baits'),
     (r'LAMPAD|TORCIA|HEADLAMP|FRONTALE', 'Accessori / Torce'),
     (r'KEEP ?NET|\bNASSA\b', 'Guadini, nasse e bilance / Nasse'),
@@ -340,7 +340,7 @@ LINEAEFFE = [
     (r'GUADINO|LANDING NET|\bTESTA\b.*GUAD|\bTESTA\b', 'Guadini, nasse e bilance / Teste di guadino'),
     (r'\bNASSA\b|KEEP ?NET', 'Guadini, nasse e bilance / Nasse'),
     (r'\bMANICO\b|\bHANDLE\b', 'Guadini, nasse e bilance / Pali per guadino'),
-    (r'VALIGETT|BAULETT|\bBOX\b|SCATOL|CASSETT|\bBOOK|BOOKLET|PORTA ?AMI|PORTA ?ESCHE', 'Valigette e scatole'),
+    (r'VALIGETT|BAULETT|(?<!SEAT )\bBOX\b|SCATOL|CASSETT|\bBOOK|BOOKLET|PORTA ?AMI|PORTA ?ESCHE', 'Valigette e scatole'),
     (r'\bBORSA|\bBAG\b|ZAINO|BACKPACK|SACCA', 'Borse e foderi / Borse generiche'),
     (r'FODERO|ROD CASE|HOLDALL', 'Borse e foderi / Portacanne'),
     (r'TERMICO|FRIGO', 'Borse e foderi / Borse frigo'),
@@ -364,7 +364,7 @@ LINEAEFFE = [
     (r'GRANCHI|SHAD|\bWORM|VERME|GRUB|CREATURE|SOFT', 'Esche artificiali / Soft baits'),
     (r'MINNOW|CRANK|POPPER|STICKBAIT|PENCIL|\bLURE', 'Esche artificiali / Hard baits'),
     (r'CUCCHIAIN|ONDULANT|SPOON|SPINNER|ROTANT', 'Esche artificiali / Wire baits'),
-    (r'GIACCA|GIUBB|PANTALON|SALOPETTE|FELPA|T-SHIRT|MAGLIA|BERRETT|CAPPELL|CAP\b|GUANT|CALZE|PILE', 'Abbigliamento'),
+    (r'GIACCA|GIUBB|PANTALON|SALOPETTE|FELPA|T-SHIRT|MAGLIA|BERRETT|CAPPELL|CAP\b|GUANT|CALZE|(?<!A )\bPILE\b', 'Abbigliamento'),
     (r'STIVAL|WADER', 'Stivali e waders'),
     (r'SEDIA|CHAIR|LETTINO|BEDCHAIR', 'Attrezzatura da campo / Sedie'),
     (r'OMBRELL|UMBRELLA|TENDA|BROLLY', 'Attrezzatura da campo / Ombrelloni'),
@@ -474,7 +474,8 @@ TODO_NAME = [
     (r'PINNE DA SUBACQ', SUB + 'Pinne'),
     (r'COMPUTER SUBACQ', SUB + 'Computer'),
     (r'WEIGHT VEST|CHALECO PARA PLOMOS', SUB + 'Zavorre e cinture'),
-    (r'BRACCIOLI|FLOTADOR|SALVAGENT|GONFIABIL|BABY FLOAT|NATACI[OÓ]N|TOPPE DI RIPARAZIONE', 'Mare e spiaggia / Gonfiabili e salvagenti'),
+    (r'ARBALET|FUCILE SUB|PESCA SUBACQ', SUB + 'Fucili, aste e ricambi'),
+    (r'BRACCIOLI(?!.*(FLUORO|TERMINAL|\bAMI\b|\d\s*MM))|FLOTADOR|SALVAGENT|GONFIABIL|BABY FLOAT|NATACI[OÓ]N|TOPPE DI RIPARAZIONE', 'Mare e spiaggia / Gonfiabili e salvagenti'),
     (r'PISCIN', 'Mare e spiaggia'),
     (r'RACCHETTON|RAQUETAS|PALAS DE P[AÁ]DEL|FRISBEE|PALLONE|BEACH SOCCER|BAL[OÓ]N|CARTE DA GIOCO|PLEIN AIR|AIRE LIBRE',
      'Mare e spiaggia / Giochi'),
@@ -488,13 +489,15 @@ TODO_NAME = [
     (r'CARDIGAN|HEADSCARF|FISHING VEST', P + 'Abbigliamento'),
     (r'THERMIC BOOTS|STIV\.|STIVAL|WADER', P + 'Stivali e waders'),
     # Elettronica e luci
+    (r'AERATOR|OSSIGENATOR|AIR PUMP', P + _AC + 'Accessori vari'),   # "Aeratore a pile"
     (r'BATTERIA AA', P + _AC + 'Accessori vari'),
-    (r'\bLAMP\b|L[AÁ]MPARA|FLASH ?LIGHT|CAPS LIGHT|TORCIA|FRONTALE', P + _AC + 'Torce'),
+    (r'\bLAMP\b|L[AÁ]MPARA|FLASH ?LIGHT|CAPS LIGHT|TORCIA|(LUCE|LAMPADA|LED)\s+FRONTALE|^FRONTALE', P + _AC + 'Torce'),
     (r'FISH ?FINDER|BAIT BOAT|BATTERY|CHARGER|REMOTE CONTROL', 'Nautica / Elettronica'),
     (r'STARLIGHT|SUN LIGHT|LUCE CHIM|CAMPAN|CAMP\.(DOPPIO|SINGOLO)|\bBELL\b|STRIKE ALERT', P + _AC + 'Avvisatori e segnalatori'),
     # Contenitori
     (r'RIG (ORGANI|BILLETERA|BOX|WALLET)|SINGLE RIG|STINGER STOCKER|BUSTA O\.P\.P', P + 'Valigette e scatole / Porta terminali'),
     (r'PORTA ARTIFICIALI', P + 'Valigette e scatole / Porta artificiali'),
+    (r'SEAT ?BOX', P + 'Panieri'),
     (r'COOLER|FRIGO', P + 'Borse e foderi / Borse frigo'),
     (r'COVER FOR .*RODS|ROD COVER', P + 'Borse e foderi / Portacanne'),
     (r'\bBAG\b|BOLSA|BORSA', P + 'Borse e foderi'),
@@ -516,7 +519,7 @@ TODO_NAME = [
      r'INFILAVERMI|KNOT|VERNICE|PINTURA|EPOSSID|THE GLUE', P + _AC + 'Strumenti da costruzione'),
     (r'INFILA BOMBARDE|ANTENNE', P + 'Galleggianti / Accessori'),
     (r'ANCORET|TREBLE', P + 'Ami / Ancorette'),
-    (r'\bAMI\b|\bAMO\b|ANZUELO|HOOK|HAMECON|BAITHOLDER|KAPTURA|ABERDEEN|GANCI', P + 'Ami'),
+    (r'\bAMI\b|\bAMO\b|ANZUELO|HOOK|HAMECON|BAITHOLDER|KAPTURA|ABERDEEN|\bGANCI', P + 'Ami'),   # \b: non "sgancio"
     (r'CAV\.ACC|\b7X7\b|TITANIUM|WIRE|\bW\.L\.|W\.LEADER|W\.LDR|CARBON CTD', P + 'Fili / Cavetti in acciaio'),
     (r'PIOM.*PLASTIF', P + _PB + 'Plastificati'),
     (r'GIR\.|GIREL|SWIVEL|(ROLLING|ROLL\.|HELI|SHOCK|UNI-LINK|MK2) SW', P + _MN + 'Girelle'),
@@ -534,26 +537,33 @@ TODO_NAME = [
     (r'SLEEVE|SILICON|SILIC\.|SHRINK|ELAST|\bPVA\b|P\.V\.A|RICARICA RETE|BAIT BANDS|\bTUBE\b', P + _AC + 'Elastici e materiale per montaggio'),
     (r'BOOMS?\b|BRACCIOLO|TRAVE|CROSS ARM|TIP CONNECTOR|MAGGOT CLIP|MEAT LINK|BAIT DISCS|PIUMA .*MONTATURE|TINSEL|'
      r'METAL SLICES|PALL\.POLIST|FOAM|SCORRIFILO|CONIC GUMME', P + _MN + 'Componenti per il montaggio'),
+    # Fionde prima di piombi e pasture ("Fionda ... per pastura")
+    (r'FIONDA|CATAPULT|BAITPULT|THROWING STICK|THROW BOILES', P + _AC + 'Fionde e ricambi'),
     # Piombi e pasturatori
     (r'SPLIT SHOT|\bSTYL\b', P + _PB + 'Pallini spaccati'),
     (r'TORPILL', P + _PB + 'Torpille e sfere'),
     (r'SONDA', P + _PB + 'Sonde'),
     (r'CHEBURASK', P + _PB + 'Cheburashka'),
     (r'AFFONDATORE', P + _PB + 'Per affondatore'),
+    (r'GALLEGGIANTE PASTURATORE|PASTURATORE GALLEGG|FLOATING FEEDER', P + 'Galleggianti / Galleggianti pasturatori'),
     (r'PASTUR\.|PASTURATOR|PAST\.\s*\'|\bSPOD\b', P + _PB + 'Pasturatori'),
     (r'PIOMB|PIOM\.|\bLEAD\b|SURF BOMB|TUNA BOMB|POP-UP WGH', P + 'Piombi'),
     # Esche e pasture
     (r'GROUNDB|PASTURA|PAST\.\s*(CARPA|CAVEDANO|MARE)|SUPR\.G\.BAIT', P + _EP + ' / Sfarinati'),
     (r'\bCORN\b', P + _EP + ' / Mais'),
-    (r'TIGER NUT|\bSEED\b|FORMAGGIO|MAGIC GUM|DISIDRATANTE|\bPASTA\b|OMURA|EFFERVESCENT|POP UP|FIESTA', P + _EP),
+    (r'TIGER NUT|\bSEED\b|FORMAGGIO|MAGIC GUM|DISIDRATANTE|\bPASTA\b|\bOMURA\b|EFFERVESCENT|POP UP|FIESTA', P + _EP),
     # Galleggianti
     (r'VETRINO|SUPER BOMB|BOMBARD', P + 'Galleggianti / Bombarde'),
     (r'\bGALL?\.|GALLEGG|WATER BALL', P + 'Galleggianti'),
     # Accessori
+    (r'BILANCELL', P + 'Guadini, nasse e bilance'),
+    (r'CINTURA PORTACAN', P + 'Borse e foderi / Portacanne'),
+    (r'TIRANOD', P + _AC + 'Strumenti da costruzione'),
+    (r'TELESFERIC|TELEFERIC', P + _AC + 'Accessori surfcasting'),
+    (r'CALIBR', P + _AC + 'Accessori vari'),
     (r'AVVOLG|ROUND WINDER', P + _AC + 'Avvolgilenza'),
     (r'PINZ|ALICATES|PLIER|TIJERAS|SCISSOR|FORBIC', P + _AC + 'Pinze e forbici'),
     (r'COLTELL|KNIFE|CUCHILLO', P + _AC + 'Coltelli e forbici'),
-    (r'FIONDA|CATAPULT|BAITPULT|THROWING STICK|THROW BOILES', P + _AC + 'Fionde e ricambi'),
     (r'RAFFIO|AEROPLANINO|FISH SKI|DIVERGENTE|CONTAMETRI', P + _AC + 'Accessori traina e barca'),
     (r'OSSIGENATORE|SECCHI|FIOCINA|TOWEL|TOALLA|SPRAY|VELCRO|PROTECTOR|SALVAPUNTE|BAIT CRUSHER|DIP CONTAINER|MARKER',
      P + _AC + 'Accessori vari'),
@@ -566,7 +576,7 @@ TODO_NAME = [
     (r'CARRELLO|TROLLEY', P + 'Attrezzatura da campo'),
     (r'SCAT\.|SCA\.X|\bSCX|SCATOL|\bPOLY \d|\bBOX\b|TACKLE SYSTEM|\bCAJA\b|GIBERNETTA', P + 'Valigette e scatole'),
     # Mulinelli, canne, fili
-    (r'CARRETE|MOULINET|\bREEL\b|MULINELL|\d\s*\+\s*\d\s*B\.?\s?B\b', P + 'Mulinelli'),
+    (r'CARRETE|MOULINET|\bREEL\b|MULINELL|\d\s*(\+\s*\d\s*)?B\.?\s?B\b', P + 'Mulinelli'),   # anche "1B.B."
     (r'TOP GUIDE|LEG GUIDE|GUIDAFILO|\bCIMA\b|II PZ\.CARBONIO|AN\.SCORREV', P + 'Canne / Vette'),
     (r'\bCANNA\b|\bLB\.?\s*\d|\d\s*SECT\b|SURFCAST|BEACH CASTER|\bACTION\b|FUJI|QUIVER TIP|POWER GAME|SPECIAL TEAM|'
      r'TELECARP|SPECIMEN|STALKER|PRO CAST|\bSHINEN\b|\bRONIN\b|\bVIGOR\b|\bFF (BLACK ACE|GT SPINNING|GUARDIANA|'
