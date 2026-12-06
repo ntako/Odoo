@@ -148,7 +148,7 @@ Per mettere i prodotti nella categoria giusta (il menu del sito ricalca le categ
    - **Belly boat** (nuova, senza sottocategorie): belly boat, kayak e barchini da pesca con pinne,
      pompe, supporti per ecoscandaglio e portacanne da barca (Pure Fishing "Boats and Motors" e "Rod
      Holders"; prima in Nautica / Barche e motori).
-   - **Accessori**: le 21 sottocategorie di Nencini. Pinze coltelli e attrezzi → Pinze e forbici,
+   - **Accessori**: le 21 sottocategorie di Nencini. Pinze coltelli e attrezzi → Pinze (dal 2026-12-06 tre categorie: Coltelli, Forbici e tagliafilo, Pinze),
      Segnalatori di abboccata → Avvisatori e segnalatori, Bilance e misure → Bilance; Manutenzione
      mulinelli, Altri accessori e il resto di Carpfishing e postazione unite in Accessori vari, che
      raccoglie (debole) anche tutto quello che non ha un posto più preciso.

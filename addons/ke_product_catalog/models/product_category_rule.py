@@ -175,7 +175,12 @@ class ProductCategoryRule(models.Model):
                 # Rinomina o sposta (es. Pesca / Minuteria / Ami → Pesca / Ami): stesso record, con le
                 # sue sottocategorie, i prodotti e ogni riferimento.
                 parent = self._category_by_path(new_path.rsplit('/', 1)[0], create=True)
-                old.write({'name': new_path.rsplit('/', 1)[1].strip(), 'parent_id': parent.id})
+                vals = {'name': new_path.rsplit('/', 1)[1].strip(), 'parent_id': parent.id}
+                # Un "Nome sul sito" uguale al vecchio nome resterebbe sul negozio ("Pinze e forbici", 2026-12-06).
+                if 'ke_web_name' in old._fields and (old._ke_web_name_own('it_IT') or '').strip().lower() == \
+                        (old.name or '').strip().lower():
+                    vals['ke_web_name'] = False
+                old.write(vals)
                 renamed += 1
                 continue
             new = new or self._category_by_path(new_path, create=True)
@@ -213,10 +218,10 @@ class ProductCategoryRule(models.Model):
         disattivano le regole del gruppo che non ci sono più (testo, priorità o categoria cambiati); le nuove
         sono appena state create. I gruppi senza codici né "si applica a" non si toccano (sono anche dell'utente)."""
         keep, groups, targets = set(), set(), {}
-        for seq, kind, pattern, sources, target, _weak, _exclude, codes in suppliers.rules():
+        for seq, kind, pattern, sources, target, weak, _exclude, codes in suppliers.rules():
             if target not in targets:
                 targets[target] = self._category_by_path(target).id
-            keep.add((seq, kind, pattern, targets[target], codes or False))
+            keep.add((seq, kind, pattern, targets[target], codes or False, bool(weak)))
             if codes or sources:
                 groups.add((kind, codes or False, tuple(sorted(sources))))
         count = 0
@@ -227,7 +232,7 @@ class ProductCategoryRule(models.Model):
                 continue
             stale = self.search([('kind', '=', kind), ('code_pattern', '=', codes)]).filtered(
                 lambda r: set(r.source_categ_ids.ids) == set(categs.ids)
-                and (r.sequence, r.kind, r.pattern, r.target_categ_id.id, r.code_pattern) not in keep)
+                and (r.sequence, r.kind, r.pattern, r.target_categ_id.id, r.code_pattern, r.weak) not in keep)
             stale.write({'active': False})
             count += len(stale)
         return count

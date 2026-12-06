@@ -157,7 +157,7 @@ TRABUCCO = {
     '019/KK-030': 'Attrezzatura da campo / Tende',
     '019/KK-090': 'Attrezzatura da campo / Sedie',
     '019/KK-040': 'Borse e foderi / Borse carpfishing',
-    '020/115': 'Accessori / Pinze e forbici',
+    '020/115': 'Accessori / Pinze',
     '020/140': 'Borse e foderi / Borse porta artificiali',
     '020/250': 'Valigette e scatole / Porta mosche',
     '021/BOMB': 'Galleggianti / Bombarde',
@@ -242,7 +242,7 @@ TUBERTINI = {
     'Fionde': 'Pesca / Accessori / Fionde e ricambi',
     'Fluorocarbon': 'Pesca / Fili / Fluorocarbon',
     'Foderi Portacanne': 'Pesca / Borse e foderi / Portacanne',
-    'Forbici e Pinze': 'Pesca / Accessori / Pinze e forbici',
+    'Forbici e Pinze': 'Pesca / Accessori',   # misto: la seconda passata sceglie Pinze o Forbici dal nome
     'Galleggianti Cralusso': 'Pesca / Galleggianti / Accessori',
     'Galleggianti Inglesi': 'Pesca / Galleggianti / Inglese',
     'Galleggianti Non a Catalogo': 'Pesca / Galleggianti',
@@ -348,8 +348,9 @@ LINEAEFFE = [
     (r'REGGICANN|ROD HOLDER|PICCHETT|PUNTALE|ROD POD|TRIPOD', 'Reggicanne e supporti'),
     (r'AVVISATOR|CAMPANELL|BITE ALARM|SEGNALATOR|STARLIGHT|NIGHTLIGHT|LUCE CHIM|CHIMICA', 'Accessori / Avvisatori e segnalatori'),
     (r'LAMPAD|TORCIA|FRONTALE|HEADLAMP', 'Accessori / Torce'),
-    (r'FORBIC|PINZA|PLIER', 'Accessori / Pinze e forbici'),
-    (r'COLTELL|KNIFE', 'Accessori / Coltelli e forbici'),
+    (r'PINZA|PLIER', 'Accessori / Pinze'),
+    (r'FORBIC|SCISSOR|CUTTER', 'Accessori / Forbici e tagliafilo'),
+    (r'COLTELL|KNIFE', 'Accessori / Coltelli'),
     (r'SLAMATOR|DISGORGER', 'Accessori / Slamatori'),
     (r'BILANCIA|\bSCALE\b', 'Accessori / Bilance'),
     (r'FIONDA|CATAPULT', 'Accessori / Fionde e ricambi'),
@@ -396,6 +397,13 @@ C4_SUPPLIER = [
 C4_CODES = r'^C4C-'
 # Gruppi Tubertini "vari": deboli, vince qualsiasi altra regola (Salvaguadino, Bait Box Offshore).
 TUBERTINI_WEAK = {'Accessori Vari', 'Borse Varie'}
+# Trabucco 010/VARI e 010/MATCH sono misti (forbici, pinze, lampade, fish finder, perline…); renderli deboli sposta
+# ~80 prodotti con risultati misti (da rivedere a parte). Per pinze, forbici e coltelli vince il nome (2026-12-06).
+TRABUCCO_NAME = [
+    (r'PLIER|PINZA', 'Pesca / Accessori / Pinze', r'HOLDER|PORTA'),
+    (r'FORBIC|SCISSOR|CUTTER', 'Pesca / Accessori / Forbici e tagliafilo', None),
+    (r'COLTELL|KNIFE', 'Pesca / Accessori / Coltelli', None),
+]
 # Nome prima del gruppo del listino (priorità 9): "Trabucco Mulinello Sonic" sta in "Artificiali Seika Acqua Dolce".
 # "Mulinello" come seconda o terza parola; non bobine, ricambi, borse, fili "… MULINELLO".
 TUBERTINI_NAME = [
@@ -437,7 +445,8 @@ PURE_NAME = [
     (r'rig wallet', 'Pesca / Valigette e scatole / Porta terminali'),
     (r'tackle|herramientas|stowaway|waterproof case|\btrunk\b', 'Pesca / Valigette e scatole'),
     (r'\bbag\b|borsa|bolsa|softsider', 'Pesca / Borse e foderi'),
-    (r'cuchillo|coltell|knife|side cutter|taglierin', 'Pesca / Accessori / Coltelli e forbici'),
+    (r'cuchillo|coltell|knife', 'Pesca / Accessori / Coltelli'),
+    (r'side cutter|taglierin|scissor|tijeras', 'Pesca / Accessori / Forbici e tagliafilo'),
     (r'drogue|ancora galleggiante', 'Pesca / Accessori / Accessori traina e barca'),
     (r'indicator|segnalator', 'Pesca / Accessori / Avvisatori e segnalatori'),
 ]
@@ -479,7 +488,7 @@ TODO_NAME = [
     (r'PISCIN', 'Mare e spiaggia'),
     (r'RACCHETTON|RAQUETAS|PALAS DE P[AÁ]DEL|FRISBEE|PALLONE|BEACH SOCCER|BAL[OÓ]N|CARTE DA GIOCO|PLEIN AIR|AIRE LIBRE',
      'Mare e spiaggia / Giochi'),
-    (r'STUOIA DA SPIAGGIA', 'Mare e spiaggia / Teli e asciugamani'),
+    (r'STUOIA DA SPIAGGIA|FERMA ?ASCIUGAMAN|MOLLETT', 'Mare e spiaggia / Teli e asciugamani'),
     (r'PARAGUAS', 'Mare e spiaggia / Ombrelloni'),
     (r'STENDIBIANCHERIA|TANICA', 'Campeggio e outdoor'),
     # Abbigliamento
@@ -562,8 +571,9 @@ TODO_NAME = [
     (r'TELESFERIC|TELEFERIC', P + _AC + 'Accessori surfcasting'),
     (r'CALIBR', P + _AC + 'Accessori vari'),
     (r'AVVOLG|ROUND WINDER', P + _AC + 'Avvolgilenza'),
-    (r'PINZ|ALICATES|PLIER|TIJERAS|SCISSOR|FORBIC', P + _AC + 'Pinze e forbici'),
-    (r'COLTELL|KNIFE|CUCHILLO', P + _AC + 'Coltelli e forbici'),
+    (r'PINZ|ALICATES|PLIER|FORCEPS', P + _AC + 'Pinze'),
+    (r'TIJERAS|SCISSOR|FORBIC|CUTTER|TAGLIAFIL|NIPPER', P + _AC + 'Forbici e tagliafilo'),
+    (r'COLTELL|KNIFE|CUCHILLO', P + _AC + 'Coltelli'),
     (r'RAFFIO|AEROPLANINO|FISH SKI|DIVERGENTE|CONTAMETRI', P + _AC + 'Accessori traina e barca'),
     (r'OSSIGENATORE|SECCHI|FIOCINA|TOWEL|TOALLA|SPRAY|VELCRO|PROTECTOR|SALVAPUNTE|BAIT CRUSHER|DIP CONTAINER|MARKER',
      P + _AC + 'Accessori vari'),
@@ -598,6 +608,8 @@ def rules():
         out.append((10, 'supplier', rf'^\s*{re.escape(group)}\s*$', [], target, group in TUBERTINI_WEAK, None, r'^TUB-'))
     for pattern, target, exclude in TUBERTINI_NAME:
         out.append((9, 'name', pattern, [], target, False, exclude, r'^TUB-'))
+    for pattern, target, exclude in TRABUCCO_NAME:
+        out.append((9, 'name', pattern, [], target, False, exclude, r'^TRA-'))
     for group, target in PURE_SUPPLIER.items():
         out.append((10, 'supplier', rf'^\s*{re.escape(group)}\s*$', [], target, group in PURE_SUPPLIER_WEAK, None, PURE_CODES))
     for pattern, codes in EXPO_SUPPLIER:

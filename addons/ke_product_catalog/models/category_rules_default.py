@@ -574,7 +574,8 @@ BB_SCOPE = ['Nautica', 'Pesca / Accessori']
 
 # ----------------------------------------------------------------------
 # Accessori (2026-11-26): le 21 sottocategorie di Nencini (1.397 articoli). Pinze coltelli e attrezzi →
-# Pinze e forbici, Segnalatori di abboccata → Avvisatori e segnalatori, Bilance e misure → Bilance;
+# Pinze (dal 2026-12-06 Coltelli, Forbici e tagliafilo, Pinze al posto di "Coltelli e forbici" e "Pinze e
+# forbici", che si sovrapponevano), Segnalatori di abboccata → Avvisatori e segnalatori, Bilance e misure → Bilance;
 # Manutenzione mulinelli, Altri accessori e il resto di Carpfishing e postazione → Accessori vari (che
 # raccoglie anche, debole, tutto quello che non ha un posto più preciso).
 # ----------------------------------------------------------------------
@@ -583,8 +584,9 @@ P = lambda sub: f'{PA} / {sub}'
 PA_SUPPLIER = [
     (r'/\s*(bite alarms|bite indicators)\s*$', P('Avvisatori e segnalatori'), False),
     (r'/\s*rulers and scales\s*$|^\s*008/ACC\s*$', P('Bilance'), True),
-    (r'/\s*(pliers and hook removers|multi-tools)\s*$', P('Pinze e forbici'), True),
-    (r'/\s*(knives|scissors)\s*$', P('Coltelli e forbici'), True),
+    (r'/\s*(pliers and hook removers|multi-tools)\s*$', P('Pinze'), True),
+    (r'/\s*knives\s*$', P('Coltelli'), True),
+    (r'/\s*scissors\s*$', P('Forbici e tagliafilo'), True),
     (r'^\s*tools and equipment / lights\s*$', P('Torce'), False),
     (r'^\s*tools and equipment / buckets\s*$|^\s*porta esche e pasture\s*$', P('Porta esche'), False),
     (r'/\s*lip grips\s*$', P('Boga grip'), False),
@@ -611,10 +613,12 @@ NAME_PA = [(seq, pattern, P(sub), weak) for seq, pattern, sub, weak in [
      'Avvisatori e segnalatori', False),
     (28, r'avvolgilenz|winder|spool box|porta ?bobin', 'Avvolgilenza', False),
     (28, r'morsett|\bvi[cs]e\b|tube fly tool', 'Morsetti', False),
-    (29, r'line clipper|dubbing|bobbin holder|hackle|whip finish|winding tool|annodator|knot tool|tying', 'Strumenti da costruzione',
-     False),
-    (30, r'coltell|knife|sfilett|fillet|affilator|sharpener|forbic|scissor|cutter', 'Coltelli e forbici', False),
-    (31, r'pinz|plier|crimper|multi ?tool', 'Pinze e forbici', False),
+    (29, r'line clipper|dubbing|bobbin holder|hackle|whip finish|winding tool|annodator|knot tool|tying'
+         r'|hook ?(sharpener|file)|affila ?ami', 'Strumenti da costruzione', False),
+    # Pinze prima di forbici e coltelli: "Scissor Pliers", "Cut & Crimp Pliers", "Cutting Plier" sono pinze.
+    (29, r'pinz|plier|crimper|forceps|multi ?tool', 'Pinze', False),
+    (30, r'coltell|knife|knives|sfilett|fillet|affilacoltell|affilator|sharpener', 'Coltelli', False),
+    (31, r'forbic|scissor|cutter|tagliafil|nipper|tronches', 'Forbici e tagliafilo', False),
     (32, r'(?<!bait )elastic|lastic\b|apical|connector|dacron|\bcon[oi]\b|bung|infila elastic', 'Elastici e materiale per montaggio',
      False),
     (33, r'secchi|bucket|bacinell|\bbowl|bait box|porta ?esche', 'Porta esche', False),
@@ -624,7 +628,8 @@ NAME_PA = [(seq, pattern, P(sub), weak) for seq, pattern, sub, weak in [
     (36, r'elettric|electric|recuper|rocchett|staffa|kristal fishing', 'Mulinelli elettrici e recuperi', False),
     (45, r'^\W*\w+', 'Accessori vari', True),   # ripiego: tutto il resto degli accessori
 ]]
-PA_TREE = [(P('Pinze, coltelli e attrezzi'), P('Pinze e forbici')),
+PA_TREE = [(P('Pinze e forbici'), P('Pinze')), (P('Coltelli e forbici'), P('Coltelli')),
+           (P('Pinze, coltelli e attrezzi'), P('Pinze')),
            (P('Segnalatori di abboccata'), P('Avvisatori e segnalatori')),
            (P('Bilance e misure'), P('Bilance')),
            (P('Manutenzione mulinelli'), P('Accessori vari')),
@@ -645,7 +650,10 @@ WRONG = [
     (r'pasturator', 'Pesca / Piombi / Pasturatori'),
     (r'piomb|\bsinker|roccotop', 'Pesca / Piombi'),
     (r'girell|\bsnap|moschetton|swivel|anellin', 'Pesca / Minuteria / Girelle'),
-    (r'slamator|\baghi\b|pinza|forbic|coltell', 'Pesca / Accessori / Pinze e forbici'),
+    (r'slamator|\baghi\b', 'Pesca / Accessori'),
+    (r'pinza|plier', 'Pesca / Accessori / Pinze'),
+    (r'forbic|scissor|cutter', 'Pesca / Accessori / Forbici e tagliafilo'),
+    (r'coltell|knife', 'Pesca / Accessori / Coltelli'),
     (r'artificial|\bmaggot|\besca\b|\blure', 'Pesca / Esche artificiali'),
     (r'\bborsa|\bbag\b|zaino|marsupio|custodia', 'Pesca / Borse e foderi'),
     (r'valigett', 'Pesca / Valigette e scatole'),
@@ -816,7 +824,7 @@ HOOK_OUT = [
     (r'split ?rings?|anell[io] elastic|girell|swivel|moschetton', 'Pesca / Minuteria'),
     (r'montatur|\brig kit\b|\bterminale\b', 'Pesca / Minuteria / Terminali'),
     (r'monofil|nylon|fluoro ?coated|\bfilo\b|\d+ ?mt\b', 'Pesca / Fili'),
-    (r'\bpinz[ae]\b|plier', 'Pesca / Accessori / Pinze e forbici'),
+    (r'\bpinz[ae]\b|plier', 'Pesca / Accessori / Pinze'),
     (r'cintura zavorra|d-ring', 'Subacquea e snorkeling / Zavorre e cinture'),
 ]
 # Anche se il nome dice "ami": il contenitore o l'esca non sono ami.
@@ -983,3 +991,12 @@ BRANCH_WORDS = {
 # 2026-12-04: "porta artificiali" non vale dopo "borsa".
 RETIRED += [('name', r'bait ?box|lure ?box|lurebox|crankbait|jerkbait|swimbait|spinner ?bait|soft plastic|jig box|porta ?artificial'
                      r'|porta ?esche|bait bucket', VA)]
+
+# 2026-12-06: Coltelli, Forbici e tagliafilo, Pinze (prima "Coltelli e forbici" e "Pinze e forbici").
+RETIRED += [
+    ('supplier', r'/\s*(knives|scissors)\s*$', PA),
+    ('name', r'coltell|knife|sfilett|fillet|affilator|sharpener|forbic|scissor|cutter', PA),
+    ('name', r'pinz|plier|crimper|multi ?tool', PA),
+    ('name', r'line clipper|dubbing|bobbin holder|hackle|whip finish|winding tool|annodator|knot tool|tying', PA),
+    ('name', r'slamator|\baghi\b|pinza|forbic|coltell', PA),
+]

@@ -485,7 +485,7 @@ class TestCategoryRules(TransactionCase):
                             'categ_id': False})
         self.assertTrue(self._path(self._proposal(reel).proposed_categ_id).startswith('Pesca / Mulinelli'))
         knife = Tmpl.create({'name': 'IMAX Cuchillo Fishing - 18', 'default_code': 'SAV-47198', 'categ_id': False})
-        self.assertEqual(self._path(self._proposal(knife).proposed_categ_id), 'Pesca / Accessori / Coltelli e forbici')
+        self.assertEqual(self._path(self._proposal(knife).proposed_categ_id), 'Pesca / Accessori / Coltelli')
         merch = Tmpl.create({'name': 'Penn Rebrand Kit - Rod Reel Stand', 'default_code': 'PFS-1652115', 'categ_id': False,
                              'ke_supplier_category': 'Other / Merchandising'})
         self.assertEqual(self._path(self._proposal(merch).proposed_categ_id), 'Altro / Materiale espositivo')
@@ -562,6 +562,23 @@ class TestCategoryRules(TransactionCase):
         self.assertFalse(self._proposal(sup).filtered(lambda p: 'Ami' in p.proposed_categ_id.complete_name))
         odd = self._in('Pesca / Canne', 'YAMASHITA YAMIZUNO 40MM MBH', x_amazon_category='Canne e accessori')
         self.assertFalse(self._proposal(odd))
+
+    def test_knives_scissors_pliers(self):
+        """Coltelli, Forbici e tagliafilo, Pinze (2026-12-06): le due vecchie si rinominano, le forbici si spostano."""
+        Rule = self.env['ke.product.category.rule']
+        # Qui "Coltelli" c'è già (creata dalle regole nel setUp): la vecchia si unisce; in produzione si rinomina.
+        scissors = self._in('Pesca / Accessori / Coltelli e forbici', 'Greys Micro Tip Scissors - 4"')
+        Rule.action_load_default_rules()
+        self.assertFalse(Rule._category_by_path('Pesca / Accessori / Coltelli e forbici'))
+        self.assertEqual(self._path(scissors.categ_id), 'Pesca / Accessori / Coltelli')
+        self.assertEqual(self._path(self._proposal(scissors).proposed_categ_id),
+                         'Pesca / Accessori / Forbici e tagliafilo')
+        cases = [('Savage Gear Mp Cut & Crimp Pliers', 'Pinze'), ('Hardy Scissor Pliers', 'Pinze'),
+                 ('Tubertini Mono Cutter', 'Forbici e tagliafilo'), ('Berkley 6in XCD Fillet Knife', 'Coltelli'),
+                 ('MADCAT Diamond Hook Sharpener', 'Strumenti da costruzione')]
+        for name, sub in cases:
+            p = self._proposal(self._in('Pesca / Accessori', name))
+            self.assertEqual(self._path(p.proposed_categ_id), f'Pesca / Accessori / {sub}', name)
 
     def test_name_beats_noisy_technique(self):
         """"Frizione Posteriore" nel nome vince sulla tecnica Amazon "Spinning" (2026-12-04)."""
