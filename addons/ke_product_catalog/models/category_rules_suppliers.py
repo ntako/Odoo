@@ -366,7 +366,7 @@ LINEAEFFE = [
     (r'MINNOW|CRANK|POPPER|STICKBAIT|PENCIL|\bLURE', 'Esche artificiali / Hard baits'),
     (r'CUCCHIAIN|ONDULANT|SPOON|SPINNER|ROTANT', 'Esche artificiali / Wire baits'),
     (r'GIACCA|GIUBB|PANTALON|SALOPETTE|FELPA|T-SHIRT|MAGLIA|BERRETT|CAPPELL|CAP\b|GUANT|CALZE|(?<!A )\bPILE\b', 'Abbigliamento'),
-    (r'STIVAL|WADER', 'Stivali e waders'),
+    (r'STIVAL|WADER', 'Abbigliamento / Stivali e waders'),
     (r'SEDIA|CHAIR|LETTINO|BEDCHAIR', 'Attrezzatura da campo / Sedie'),
     (r'OMBRELL|UMBRELLA|TENDA|BROLLY', 'Attrezzatura da campo / Ombrelloni'),
     (r'PANIERE|PEDANA|\bSEAT', 'Panieri'),
@@ -420,7 +420,7 @@ PURE_CODES = r'^(PFS|SAV|PRF|SVS|PMC)-'
 # Deboli quelle sul ramo padre: nella seconda passata vincono le regole del ramo (guadino/nassa/manico, stivale/wader).
 PURE_SUPPLIER_WEAK = {'Footwear / Shoes', 'Terminal Tackle / Kits', 'Nets / Net Accessories'}
 PURE_SUPPLIER = {
-    'Footwear / Shoes': 'Pesca / Stivali e waders',
+    'Footwear / Shoes': 'Pesca / Abbigliamento / Stivali e waders',
     'Terminal Tackle / Kits': 'Pesca / Minuteria',
     'Nets / Net Accessories': 'Pesca / Guadini, nasse e bilance',
     'Gear Storage / Storage Trunks': 'Pesca / Valigette e scatole / Valigette',
@@ -496,7 +496,7 @@ TODO_NAME = [
     (r'GORRA|\bCAP\b(?!S)', P + 'Abbigliamento / Cappelli'),
     (r'GLOVES|FINGER PROTECTION', P + 'Abbigliamento / Guanti'),
     (r'CARDIGAN|HEADSCARF|FISHING VEST', P + 'Abbigliamento'),
-    (r'THERMIC BOOTS|STIV\.|STIVAL|WADER', P + 'Stivali e waders'),
+    (r'THERMIC BOOTS|STIV\.|STIVAL|WADER', P + 'Abbigliamento / Stivali e waders'),
     # Elettronica e luci
     (r'AERATOR|OSSIGENATOR|AIR PUMP', P + _AC + 'Accessori vari'),   # "Aeratore a pile"
     (r'BATTERIA AA', P + _AC + 'Accessori vari'),

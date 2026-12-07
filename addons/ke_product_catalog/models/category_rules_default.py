@@ -511,11 +511,11 @@ NAME_AB = [(seq, pattern, A(sub), False) for seq, pattern, sub in [
 ]]
 
 # ----------------------------------------------------------------------
-# Stivali e waders (2026-11-26): Pesca / Stivali e waders come da Nencini (193 articoli, 5 sottocategorie),
+# Stivali e waders (2026-11-26; sotto Abbigliamento dal 2026-12-07): sottocategorie come da Nencini (193 articoli, 5 sottocategorie),
 # come per l'abbigliamento solo quelli da pesca (fornitore "Wading Gear", o "wader/wading/scafandro" nel
 # nome). Le giacche da wading vanno in Abbigliamento / Giacche.
 # ----------------------------------------------------------------------
-SW = 'Pesca / Stivali e waders'
+SW = f'{AB} / Stivali e waders'
 SW_SUPPLIER = [
     (r'^\s*wading gear / waders\s*$', SW, True),
     (r'^\s*wading gear / wading boots\s*$', f'{SW} / Scarpe da wading', False),
@@ -726,7 +726,7 @@ AMAZON_REEL = [(r'mulinelli da spinning', M_FA, True), (r'mulinelli da surfcasti
 # "Abbigliamento e calzature" sotto Pesca (2026-12-03, scelta dell'utente: unire alle categorie che ci sono già, niente
 # doppioni). Prima le sottocategorie, poi il ramo; prodotti e corrispondenze Amazon seguono (stessi conti e costo).
 AE = 'Abbigliamento e calzature'
-AE_TREE = [(f'{AE} / Abbigliamento', AB), (f'{AE} / Cappelli e scaldacollo', f'{AB} / Cappelli'),
+AE_TREE = [('Pesca / Stivali e waders', SW), (f'{AE} / Abbigliamento', AB), (f'{AE} / Cappelli e scaldacollo', f'{AB} / Cappelli'),
            (f'{AE} / Guanti', f'{AB} / Guanti'), (f'{AE} / Occhiali', f'{AB} / Occhiali'),
            (f'{AE} / Calzature e waders', SW), (AE, AB)]
 TREE_CHANGES = [
@@ -923,7 +923,8 @@ def rules():
     for pattern, target, weak in AB_SUPPLIER:
         out.append((10, 'supplier', pattern, [], target, weak, None))
     for seq, pattern, target, weak in NAME_AB:
-        out.append((seq, 'name', pattern, [AB], target, weak, None))
+        # Stivali e waders è qui sotto: uno stivale foderato in pile resta uno stivale.
+        out.append((seq, 'name', pattern, [AB], target, weak, r'stival|\bboots?\b'))
     for pattern, target, weak in SW_SUPPLIER:
         out.append((10, 'supplier', pattern, [], target, weak, None))
     for seq, pattern, target, weak in NAME_SW_ENTRY:

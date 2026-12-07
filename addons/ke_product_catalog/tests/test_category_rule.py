@@ -377,8 +377,16 @@ class TestCategoryRules(TransactionCase):
         boots = self._in('Abbigliamento e calzature / Calzature e waders', 'Stivali in gomma')
         Rule.action_load_default_rules()
         self.assertEqual(self._path(gloves.categ_id), 'Pesca / Abbigliamento / Guanti')
-        self.assertEqual(self._path(boots.categ_id), 'Pesca / Stivali e waders')
+        self.assertEqual(self._path(boots.categ_id), 'Pesca / Abbigliamento / Stivali e waders')
         self.assertFalse(Rule._category_by_path('Abbigliamento e calzature'))
+
+    def test_waders_moved_under_clothing(self):
+        """Pesca / Stivali e waders passa sotto Abbigliamento (2026-12-07): prodotti e sottocategorie compresi."""
+        Rule = self.env['ke.product.category.rule']
+        boots = self._in('Pesca / Stivali e waders / Stivali', 'Stivali in gomma')
+        Rule.action_load_default_rules()
+        self.assertTrue(self._path(boots.categ_id).startswith('Pesca / Abbigliamento / Stivali e waders'))
+        self.assertFalse(Rule._category_by_path('Pesca / Stivali e waders'))
 
     # --- Stivali e waders (2026-11-26) -------------------------------------------------------------
 
@@ -392,9 +400,11 @@ class TestCategoryRules(TransactionCase):
                  ('Flex Neoprene Rubber Boots', 'Footwear / Boots', 'Stivali')]
         for name, supplier, sub in cases:
             p = self._proposal(self._in('Altro / Da classificare', name, ke_supplier_category=supplier))
-            self.assertEqual(self._path(p.proposed_categ_id), f'Pesca / Stivali e waders / {sub}', name)
+            self.assertEqual(self._path(p.proposed_categ_id), f'Pesca / Abbigliamento / Stivali e waders / {sub}', name)
         p = self._proposal(self._in('Pesca / Abbigliamento', 'Stivale scafandro in doppio PVC'))
-        self.assertEqual(self._path(p.proposed_categ_id), 'Pesca / Stivali e waders / Waders PVC')
+        self.assertEqual(self._path(p.proposed_categ_id), 'Pesca / Abbigliamento / Stivali e waders / Waders PVC')
+        fleece = self._proposal(self._in('Pesca / Abbigliamento / Stivali e waders', 'Stivali foderati in pile'))
+        self.assertEqual(self._path(fleece.proposed_categ_id), 'Pesca / Abbigliamento / Stivali e waders / Stivali')
         flip = self._in('Pesca / Abbigliamento', 'SEAC Maui infradito in gomma')
         self.assertFalse(self._proposal(flip).filtered(lambda p: 'Stivali e waders' in p.proposed_categ_id.complete_name))
 

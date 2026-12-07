@@ -137,7 +137,7 @@ Per mettere i prodotti nella categoria giusta (il menu del sito ricalca le categ
      Gilet, Pile e softshell, Polo, Camicie). Ci va solo l'abbigliamento da pesca riconosciuto dal
      fornitore (Pure Fishing Apparel/Eyewear, Tubertini, Trabucco, K-Karp). Dal 2026-12-03 (1.45) il vecchio
      ramo "Abbigliamento e calzature" è unito qui e in Stivali e waders (prodotti e corrispondenze Amazon).
-   - **Stivali e waders** (nuova, **Pesca / Stivali e waders**): Scarpe da wading, Stivali, Waders
+   - **Stivali e waders** (**Pesca / Abbigliamento / Stivali e waders** dal 2026-12-07): Scarpe da wading, Stivali, Waders
      neoprene, Waders PVC, Waders traspiranti. Come l'abbigliamento: solo da pesca (fornitore "Wading
      Gear", o wader/wading/scafandro nel nome). Il materiale conta solo per un wader (uno stivale in
      neoprene è uno stivale); i cosciali vanno in Stivali; le giacche da wading in Abbigliamento.
