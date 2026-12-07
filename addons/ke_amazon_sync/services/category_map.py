@@ -6,7 +6,8 @@ Odoo per ogni nome Amazon come faceva il Full Import (440 categorie su
 odoo_2, la stessa in italiano, spagnolo e inglese).
 
 - category_for(nome): categoria di un prodotto nuovo (Full Import); un nome
-  mai visto crea solo la riga di corrispondenza, vuota.
+  mai visto crea solo la riga di corrispondenza, vuota. Una corrispondenza
+  "generica" vale come vuota.
 - assign(): sposta i prodotti nella categoria della loro corrispondenza; di
   default solo quelli ancora nella categoria predefinita, in "Tutti" o in una
   categoria creata dal vecchio import (stesso nome di una categoria Amazon),
@@ -61,7 +62,9 @@ class CategoryMapper:
         """Categoria Odoo per un prodotto nuovo con questa categoria Amazon. Non crea categorie."""
         if not amazon_name:
             return self.default_category()
-        return self.map_for(amazon_name).categ_id or self.default_category()
+        rec = self.map_for(amazon_name)
+        # Generica (2026-12-07): decidono le regole sul nome, da "Da classificare".
+        return (not rec.generic and rec.categ_id) or self.default_category()
 
     def category_path(self, path):
         """Categoria dal percorso "Pesca / Esche artificiali / Jig", creando i livelli mancanti."""
@@ -92,8 +95,12 @@ class CategoryMapper:
             rec = maps.get(key)
             if not rec:
                 rec = maps[key] = self.Map.create({'name': tmpl.x_amazon_category.strip()})
-            target = rec.categ_id or default
             current = tmpl.categ_id
+            # Generica (2026-12-07): non sposta niente, nemmeno con force (svuoterebbe in "Da classificare" i
+            # prodotti già classificati); solo da "Tutti" alla predefinita.
+            if rec.generic and current and current != all_categ:
+                continue
+            target = (not rec.generic and rec.categ_id) or default
             if not target or current == target:
                 continue
             if not force and not self._replaceable(current, default, all_categ, targets, maps, target, managed):
@@ -105,7 +112,8 @@ class CategoryMapper:
         legacy = self.Category.search([('id', 'not in', list(targets | managed | {default.id}))]).filtered(
             lambda c: category_key(c.name) in maps)
         for categ in legacy:
-            target = maps[category_key(categ.name)].categ_id or default
+            rec = maps[category_key(categ.name)]
+            target = (not rec.generic and rec.categ_id) or default
             if target and target != categ:
                 moves[target.id] += self.Template.search(
                     [('categ_id', '=', categ.id), ('x_amazon_category', 'in', [False, ''])]).ids

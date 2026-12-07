@@ -7,6 +7,7 @@
             <list string="Corrispondenze categorie" editable="bottom">
                 <field name="name"/>
                 <field name="categ_id" options="{'no_create': True}"/>
+                <field name="generic"/>
                 <field name="product_count"/>
                 <button name="action_open_products" type="object" string="Prodotti" icon="fa-list"
                         invisible="not product_count"/>
@@ -21,7 +22,8 @@
             <search>
                 <field name="name"/>
                 <field name="categ_id"/>
-                <filter name="unmapped" string="Da mappare" domain="[('categ_id', '=', False)]"/>
+                <filter name="unmapped" string="Da mappare" domain="[('categ_id', '=', False), ('generic', '=', False)]"/>
+                <filter name="generic" string="Generiche" domain="[('generic', '=', True)]"/>
                 <group>
                     <filter name="group_categ" string="Categoria Odoo" context="{'group_by': 'categ_id'}"/>
                 </group>
@@ -36,7 +38,8 @@
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Nessuna corrispondenza</p>
             <p>Ogni categoria Amazon (in qualunque lingua) punta a una categoria Odoo. Le categorie
-               nuove le aggiunge il Full Import; senza categoria Odoo vale quella predefinita.</p>
+               nuove le aggiunge il Full Import; senza categoria Odoo, o se
+               è segnata "Generica", vale quella predefinita.</p>
         </field>
     </record>
 

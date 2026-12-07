@@ -411,7 +411,7 @@ class ResConfigSettings(models.TransientModel):
         """Categoria Odoo dalla corrispondenza della categoria Amazon (services/category_map.py)."""
         from ..services.category_map import CategoryMapper
         moved = CategoryMapper(self.env).assign()
-        unmapped = self.env['ke.amazon.category.map'].search_count([('categ_id', '=', False)])
+        unmapped = self.env['ke.amazon.category.map'].search_count([('categ_id', '=', False), ('generic', '=', False)])
         return {
             'type': 'ir.actions.client', 'tag': 'display_notification',
             'params': {

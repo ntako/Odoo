@@ -14,6 +14,19 @@ def category_key(text):
     return re.sub(r'\s+', ' ', text.casefold()).strip()
 
 
+# Categorie Amazon che non dicono cos'è il prodotto (2026-12-07): misurate sul catalogo, la categoria Odoo della
+# corrispondenza era sbagliata per buona parte dei prodotti ("Canne e accessori": nessuna canna su 151 riconoscibili;
+# "Mute da immersione" puntava a Hard baits). Nascono "generiche"; da Odoo si può cambiare.
+GENERIC_NAMES = [
+    'Canne e accessori', 'Mulinelli e accessori', 'Esche e accessori', 'Attrezzatura da pesca', 'Pesca',
+    'Aromi attrattivi', 'Esche e aromi', 'Uova', 'Anelli per ami', 'Esche e insetti', 'Esche galleggianti',
+    'Kit di esche', 'Esche piumate', 'Piume', 'Señuelos y moscas', 'Indicatori bite', 'Fili a piombo',
+    'Pesca stivali da pesca e borse in gomma', 'Protezioni di sicurezza', 'Borse impermeabili', 'Tubi', 'Plantillas',
+    'Corde', 'Cime e cavi', 'Ancore', 'Calzini per immersione', 'Mute da immersione', 'Coltelli e forbici da immersione',
+]
+GENERIC_KEYS = {category_key(n) for n in GENERIC_NAMES}
+
+
 class AmazonCategoryMap(models.Model):
     """
     Corrispondenza categoria Amazon → categoria Odoo (2026-11-10, deciso con
@@ -34,9 +47,20 @@ class AmazonCategoryMap(models.Model):
     categ_id = fields.Many2one(
         'product.category', string='Categoria Odoo', ondelete='set null', index=True,
         help='Vuota: i prodotti vanno nella categoria predefinita (Impostazioni → Amazon).')
+    generic = fields.Boolean(
+        'Generica', help='La categoria Amazon non dice cos\'è il prodotto (es. "Canne e accessori"): i prodotti nuovi '
+                         'vanno nella categoria predefinita ("Da classificare") e la categoria la propongono le regole '
+                         'sul nome ("Proponi categorie"). I prodotti già classificati non si spostano.')
     product_count = fields.Integer('Prodotti', compute='_compute_product_count')
 
     _key_uniq = models.Constraint('unique(key)', 'Questa categoria Amazon ha già una corrispondenza.')
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        for vals in vals_list:
+            if 'generic' not in vals and category_key(vals.get('name')) in GENERIC_KEYS:
+                vals['generic'] = True
+        return super().create(vals_list)
 
     @api.depends('name')
     def _compute_key(self):

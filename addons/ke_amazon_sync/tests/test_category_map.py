@@ -55,6 +55,25 @@ class TestCategoryMap(TransactionCase):
         CategoryMapper(self.env).assign(force=True)
         self.assertEqual(c.categ_id, self.squid)
 
+    def test_generic_map_leaves_products_to_the_rules(self):
+        """Generica (2026-12-07): prodotti nuovi in "Da classificare", quelli già classificati restano."""
+        generic = self.Map.create({'name': 'ZZT Canne e accessori', 'categ_id': self.squid.id, 'generic': True})
+        other = self.Category.create({'name': 'ZZT Altrove'})
+        self.assertEqual(_get_or_create_category(self.env, 'ZZT canne e ACCESSORI'), self.default)
+        waiting = self._product('ZZT E', generic.name, self.default)
+        placed = self._product('ZZT F', generic.name, self.squid)
+        moved = self._product('ZZT G', generic.name, other)
+        CategoryMapper(self.env).assign()
+        CategoryMapper(self.env).assign(force=True)
+        self.assertEqual(waiting.categ_id, self.default, 'resta da classificare anche a fine import')
+        self.assertEqual(placed.categ_id, self.squid)
+        self.assertEqual(moved.categ_id, other)
+
+    def test_known_generic_names_start_generic(self):
+        self.Map.search([('key', 'in', ['aromi attrattivi', 'lenze monofilo'])]).unlink()
+        self.assertTrue(self.Map.create({'name': 'Aromi  Attrattivi'}).generic)
+        self.assertFalse(self.Map.create({'name': 'Lenze monofilo'}).generic)
+
     def test_classification_categories_are_not_legacy(self):
         """Una categoria dell'albero di classificazione che si chiama come una categoria Amazon (es.
         "Pesca / Abbigliamento / Guanti") non è un residuo del vecchio import (2026-11-26)."""
