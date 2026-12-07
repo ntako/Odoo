@@ -665,6 +665,19 @@ HOLDERS = [
     (r'\bolio\b|grasso|\boil\b|grease|lubric', 'Pesca / Accessori / Accessori vari'),
     (r'\bcombos?\b', 'Pesca / Kit pesca'),   # canna + mulinello
 ]
+# 2026-12-07: da Canne e Mulinelli escono anche se il nome cita canne o mulinelli, perché la parola è della
+# traduzione o dell'uso ("Rolling Swivel - Girella da pesca, mulinello per luccio", "borsa porta mulinelli").
+# "Swivel" da solo no: ci sono le canne Penn "Swivel Top".
+NEVER_ROD_REEL = [
+    (r'girell|rolling swivel', 'Pesca / Minuteria / Girelle'),
+    (r'\bad connection\b', 'Pesca / Minuteria / Moschettoni'),
+    (r'cestino per feeder|method feeder spike', 'Pesca / Piombi / Pasturatori'),
+    (r'rod holdall', 'Pesca / Borse e foderi / Portacanne'),
+    (r'porta ?mulinell|reel ?bag|spool case|\bmarsupio\b', 'Pesca / Borse e foderi'),
+    (r'porta ?esche', 'Pesca / Accessori / Accessori vari'),
+]
+# Yumizuno ("Yamizuno" negli annunci): artificiale a cucchiaio da surf; "Surf" lo mandava in Surfcasting.
+YUMIZUNO = r'y[au]mizuno|surf bow angle'
 
 
 # ----------------------------------------------------------------------
@@ -852,6 +865,9 @@ def rules():
     for pattern, target in WRONG:
         out.append((20, 'name', pattern, [MUL], target, False, REEL_WORDS))
         out.append((20, 'name', pattern, [CAN], target, False, ROD_WORDS))
+    for pattern, target in NEVER_ROD_REEL:
+        out.append((0, 'name', pattern, [MUL, CAN], target, False, None))
+    out.append((0, 'name', YUMIZUNO, [MUL, CAN, ESC, 'Altro / Da classificare'], L['hard'], False, None))
     out.append((25, 'name', r'^\s*(bobina|spool|manovella|knob|pomello)\b', [MUL], M_BOB,
                 False, r'mulinell|\breel|carrete|filatura'))
     for pattern, target, weak in REEL_SUPPLIER:

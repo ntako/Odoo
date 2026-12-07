@@ -570,8 +570,23 @@ class TestCategoryRules(TransactionCase):
         sup = self._in('Pesca / Canne', 'Trabucco Ganci XPS', x_amazon_category='Canne e accessori',
                        ke_supplier_category='Canne Bolognesi')
         self.assertFalse(self._proposal(sup).filtered(lambda p: 'Ami' in p.proposed_categ_id.complete_name))
-        odd = self._in('Pesca / Canne', 'YAMASHITA YAMIZUNO 40MM MBH', x_amazon_category='Canne e accessori')
+        odd = self._in('Pesca / Canne', 'YAMASHITA 40MM MBH', x_amazon_category='Canne e accessori')
         self.assertFalse(self._proposal(odd))
+
+    def test_never_rods_or_reels(self):
+        """Girelle, yumizuno e simili in Canne e Mulinelli (2026-12-07): escono anche se il nome cita il mulinello."""
+        cases = [('Pesca / Canne', 'YAMASHITA YAMIZUNO 40MM MBH', 'Pesca / Esche artificiali / Hard baits'),
+                 ('Pesca / Mulinelli / Surfcasting', 'Blister 2pcs NEW SURF YUMIZUNO 45mm KH',
+                  'Pesca / Esche artificiali / Hard baits'),
+                 ('Altro / Da classificare', 'Blister 2pcs NEW SURF YUMIZUNO 45mm PH',
+                  'Pesca / Esche artificiali / Hard baits'),
+                 ('Pesca / Mulinelli', 'Spro Matt Black Rolling Swivel - Girella da pesca, mulinello per luccio',
+                  'Pesca / Minuteria / Girelle'),
+                 ('Pesca / Mulinelli', 'SELE AD CONNECTION - SIZE S, BLISTER PCS 5', 'Pesca / Minuteria / Moschettoni')]
+        for categ, name, target in cases:
+            self.assertEqual(self._path(self._proposal(self._in(categ, name)).proposed_categ_id), target, name)
+        rod = self._in('Pesca / Canne', 'Penn Ally II Electric Deep Drop Swivel Top – Canna da casting')
+        self.assertFalse(self._proposal(rod).filtered(lambda p: 'Minuteria' in p.proposed_categ_id.complete_name))
 
     def test_knives_scissors_pliers(self):
         """Coltelli, Forbici e tagliafilo, Pinze (2026-12-06): le due vecchie si rinominano, le forbici si spostano."""
