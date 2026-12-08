@@ -69,6 +69,10 @@ class ProductCategoryRule(models.Model):
                     except re.error as exc:
                         raise UserError(f'Espressione non valida "{value}": {exc}')
 
+    def _is_catch_all(self):
+        """Regola di ripiego: debole, sul nome, e vale per qualsiasi nome (es. "Accessori vari")."""
+        return bool(self.weak and self.kind == 'name' and re.search(self.pattern or '', 'x', re.I))
+
     def _applies_to(self, tmpl, categ=None):
         """categ: la categoria da considerare al posto di quella del prodotto (seconda passata)."""
         if not self.source_categ_ids:
@@ -448,6 +452,12 @@ class ProductCategoryProposal(models.Model):
             if not decision or decision[0] == tmpl.categ_id or self._under(tmpl.categ_id, decision[0]):
                 continue
             categ, rule, reason, certain = decision
+            # Un ripiego che vale per qualsiasi nome ("Accessori vari") non toglie un prodotto da una sottocategoria
+            # dello stesso ramo (2026-12-07: Stonfo Tiranodo da "Strumenti da costruzione"), e non è mai sicuro.
+            if rule._is_catch_all():
+                if self._under(tmpl.categ_id, categ.parent_id):
+                    continue
+                certain = False
             # Dal 2026-11-26 la sync Amazon non tocca le destinazioni delle regole (né i loro rami): una
             # categoria proposta da una regola non rischia più di essere svuotata anche se si chiama come
             # una categoria Amazon (es. "Pesca / Abbigliamento / Guanti").

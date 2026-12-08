@@ -573,6 +573,17 @@ class TestCategoryRules(TransactionCase):
         odd = self._in('Pesca / Canne', 'YAMASHITA 40MM MBH', x_amazon_category='Canne e accessori')
         self.assertFalse(self._proposal(odd))
 
+    def test_catch_all_keeps_subcategories(self):
+        """Il ripiego "Accessori vari" non toglie i prodotti dalle altre sottocategorie (2026-12-07)."""
+        tool = self._in('Pesca / Accessori / Strumenti da costruzione', 'Stonfo Art.548 TIRANODO')
+        self.assertFalse(self._proposal(tool))
+        loose = self._proposal(self._in('Pesca / Accessori', 'Stonfo Art.548 TIRANODO'))
+        self.assertEqual(self._path(loose.proposed_categ_id), 'Pesca / Accessori / Accessori vari')
+        self.assertFalse(loose.certain)
+        # Una regola vera sposta ancora tra sottocategorie.
+        knife = self._proposal(self._in('Pesca / Accessori / Strumenti da costruzione', 'Coltello da pesca'))
+        self.assertEqual(self._path(knife.proposed_categ_id), 'Pesca / Accessori / Coltelli')
+
     def test_never_rods_or_reels(self):
         """Girelle, yumizuno e simili in Canne e Mulinelli (2026-12-07): escono anche se il nome cita il mulinello."""
         cases = [('Pesca / Canne', 'YAMASHITA YAMIZUNO 40MM MBH', 'Pesca / Esche artificiali / Hard baits'),
