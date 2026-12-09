@@ -47,6 +47,17 @@ class TestPsApiClient(TransactionCase):
             self.assertEqual(engine.reset_orphaned_ps_links(), 1)
         self.assertEqual((tmpl.ps_product_id, variant.ps_legacy_product_id, variant.ps_variant_product_id), (0, 0, 0))
 
+    def test_single_resource_list_or_dict(self):
+        """2026-12-09: con display=full PS risponde {"orders": [...]} anche per un id: ordini senza cliente,
+        sync prezzi che rimandava tutto (prezzo PS letto come 0)."""
+        client = PsApiClient.__new__(PsApiClient)
+        with patch.object(PsApiClient, '_get_json', return_value={'products': [{'id': 5, 'price': '9.5'}]}):
+            self.assertEqual(client.get_product(5)['price'], '9.5')
+        with patch.object(PsApiClient, '_get_json', return_value={'customer': {'email': 'a@b.it'}}):
+            self.assertEqual(client.get_customer(2)['email'], 'a@b.it')
+        with patch.object(PsApiClient, '_get_json', return_value=[]):
+            self.assertEqual(client.get_order(3), {})
+
     def test_clean_reference(self):
         self.assertEqual(PsApiClient._clean_reference('ART#12=3;{x}'), 'ART123x')
         self.assertEqual(len(PsApiClient._clean_reference('R' * 100)), 64)
@@ -219,9 +230,23 @@ class FakePsClient:
     def get_order_ids(self, date_from=None, states=None):
         return [1]
 
+    order_state = 2
+    order_upd = '2026-01-01 10:05:00'
+
+    def get_order_list(self, date_field, date_from, date_to):
+        self.order_list_calls = getattr(self, 'order_list_calls', []) + [(date_field, date_from, date_to)]
+        return [{'id': '1', 'current_state': str(self.order_state), 'date_upd': self.order_upd}]
+
+    def get_order_states(self):
+        return {2: {'name': 'Pagamento accettato', 'shipped': False}, 4: {'name': 'Spedito', 'shipped': True},
+                6: {'name': 'Annullato', 'shipped': False}}
+
     def get_order(self, order_id):
         return {
             'id': 1,
+            'payment': 'Bonifico bancario',
+            'total_shipping_tax_excl': '4.90',
+            'total_discounts_tax_excl': '0.00',
             'id_customer': 2,
             'id_address_delivery': 3,
             'id_address_invoice': 3,
@@ -427,6 +452,95 @@ class TestSyncEngine(TransactionCase):
         self.engine.export_products_to_ps(self._log('export_products'))
         self.assertIn((999, 0), self.client.deactivated)
 
+    def _ps_order_product(self):
+        product = self.env['product.template'].create({
+            'name': 'Prodotto Test', 'ps_product_id': 101, 'list_price': 9.99, 'type': 'consu',
+            'is_storable': True})
+        wh = self.env['stock.warehouse'].search([], limit=1)
+        self.env['ir.config_parameter'].sudo().set_param('ke_prestashop_sync.warehouse_id', str(wh.id))
+        self.env['stock.quant']._update_available_quantity(product.product_variant_id, wh.lot_stock_id, 5)
+        return product
+
+    def test_import_order_confirm_ship_cancel(self):
+        """2026-12-09: confermato all'import (merce riservata), convalidato se spedito, mai doppioni."""
+        product = self._ps_order_product()
+        params = self.env['ir.config_parameter'].sudo()
+        self.engine.import_orders_from_ps(self._log('import_orders'))
+        order = self.env['sale.order'].search([('ps_order_id', '=', 1)])
+        self.assertEqual(order.state, 'sale')
+        self.assertEqual(order.team_id.name, 'PrestaShop')
+        self.assertEqual(order.ps_order_state, 'Pagamento accettato')
+        self.assertEqual(order.picking_ids.state, 'assigned', 'merce riservata a Cavallino')
+        self.assertEqual(sorted(order.order_line.mapped('price_unit')), [4.9, 9.99], 'riga spese di spedizione')
+        self.assertEqual(str(order.date_order), '2026-01-01 09:00:00', 'ora del negozio → UTC')
+        self.assertEqual(params.get_param('ke_prestashop_sync.orders_cursor'), '2026-01-01 10:05:00')
+
+        # Secondo giro: riparte dall'ultimo ordine visto, nessun doppione.
+        self.client.order_upd = '2026-01-02 08:00:00'
+        self.client.order_state = 4
+        self.env.company.stock_move_email_validation = True
+        self.engine.import_orders_from_ps(self._log('import_orders'))
+        self.assertFalse(order.picking_ids.message_ids.filtered(lambda m: m.message_type == 'comment'),
+                         'nessuna email di spedizione al cliente')
+        self.assertEqual(self.client.order_list_calls[-1][:2], ('date_upd', '2026-01-01 10:05:00'))
+        self.assertEqual(self.env['sale.order'].search_count([('ps_order_id', '=', 1)]), 1)
+        self.assertEqual(order.picking_ids.state, 'done', 'spedito su PS: consegna convalidata')
+        self.assertEqual(product.qty_available, 3)
+
+        # Annullato dopo la spedizione: non si annulla, avviso.
+        self.client.order_state = 6
+        self.engine.import_orders_from_ps(self._log('import_orders'))
+        self.assertEqual(order.state, 'sale')
+        self.assertTrue(order.ps_order_cancel_warned)
+
+    def test_ps_orders_before_stock_start_do_not_move_stock(self):
+        product = self._ps_order_product()
+        self.env['ir.config_parameter'].sudo().set_param('ke_prestashop_sync.orders_stock_from', '2026-06-01')
+        self.client.order_state = 4
+        self.engine.import_orders_from_ps(self._log('import_orders'))
+        order = self.env['sale.order'].search([('ps_order_id', '=', 1)])
+        self.assertEqual(order.state, 'sale')
+        self.assertEqual(order.picking_ids.state, 'cancel')
+        self.assertEqual(product.qty_available, 5)
+
+    def test_import_order_cancelled_before_shipping(self):
+        self._ps_order_product()
+        self.engine.import_orders_from_ps(self._log('import_orders'))
+        order = self.env['sale.order'].search([('ps_order_id', '=', 1)])
+        self.client.order_state = 6
+        self.engine.import_orders_from_ps(self._log('import_orders'))
+        self.assertEqual(order.state, 'cancel')
+        self.assertEqual(order.picking_ids.state, 'cancel', 'merce liberata')
+
+    def test_import_order_range_and_cancelled_never_imported(self):
+        self._ps_order_product()
+        self.client.order_state = 6
+        log = self._log('import_orders')
+        self.engine.import_orders_from_ps(log, date_from='2025-01-01', date_to='2025-12-31')
+        self.assertEqual(self.client.order_list_calls[-1],
+                         ('date_add', '2025-01-01 00:00:00', '2025-12-31 23:59:59'))
+        self.assertFalse(self.env['sale.order'].search([('ps_order_id', '=', 1)]))
+        self.assertFalse(self.env['ir.config_parameter'].sudo().get_param('ke_prestashop_sync.orders_cursor'),
+                         'il periodo non sposta il punto dell\'import automatico')
+
+    def test_ps_order_unique_index(self):
+        Sale = self.env['sale.order']
+        partner = self.env['res.partner'].create({'name': 'ZZ'})
+        Sale.create({'partner_id': partner.id, 'ps_order_id': 77})
+        Sale.create({'partner_id': partner.id})
+        Sale.create({'partner_id': partner.id})
+        from psycopg2 import IntegrityError
+        with self.assertRaises(IntegrityError), self.env.cr.savepoint():
+            Sale.create({'partner_id': partner.id, 'ps_order_id': 77})
+            self.env.flush_all()
+
+    def test_ps_wizard_range(self):
+        wiz = self.env['ke.ps.order.import'].create({'mode': 'range', 'date_from': '2025-03-01', 'date_to': '2025-03-31'})
+        with patch.object(type(self.env['ke.prestashop.sync.log']), '_get_client', return_value=self.client):
+            action = wiz.action_import()
+        log = self.env['ke.prestashop.sync.log'].browse(action['res_id'])
+        self.assertEqual(json.loads(log.job_kwargs), {'date_from': '2025-03-01', 'date_to': '2025-03-31'})
+
     def test_import_order_creates_sale_order(self):
         self.env['product.template'].create({
             'name': 'Prodotto Test', 'ps_product_id': 101,
@@ -436,7 +550,7 @@ class TestSyncEngine(TransactionCase):
         order = self.env['sale.order'].search([('ps_order_id', '=', 1)])
         self.assertEqual(len(order), 1)
         self.assertEqual(order.partner_id.email, 'mario.rossi@example.com')
-        self.assertEqual(order.order_line.product_uom_qty, 2)
+        self.assertEqual(order.order_line.filtered(lambda l: l.product_id.ps_product_id).product_uom_qty, 2)
         self.assertEqual(order.partner_shipping_id.city, 'Milano')
         self.assertEqual(order.partner_shipping_id.country_id.code, 'IT')
 

@@ -1331,21 +1331,57 @@ class AmazonSyncLog(models.Model):
         except ValueError:
             _log.warning('Cron import_orders_store saltato: credenziali SP-API non configurate.')
             return
-        self.action_start_import_orders(name_prefix='Import Ordini Amazon (automatico)')
+        self.action_start_import_orders(name_prefix='Import Ordini Amazon (automatico)', incremental=True)
 
-    def action_start_import_orders(self, name_prefix='Import Ordini Amazon'):
+    _ORDERS_CURSOR = 'ke_amazon_sync.orders_last_updated_after'
+
+    @api.model
+    def _orders_window(self, date_from=None, date_to=None, incremental=False):
         """
-        Avvia l'import degli ordini Amazon degli ultimi N giorni, su tutti i
-        marketplace attivi (Magazzino → Amazon Sync → Marketplace) — un
-        marketplace alla volta, in coda (vedi _thread_import_orders).
+        Finestra dell'import ordini (2026-12-09), date ISO UTC per l'Orders API:
+        - date_from/date_to ('YYYY-MM-DD', giorni italiani compresi): ordini creati in quei giorni (storico);
+        - incremental: ordini creati o cambiati dall'ultimo import riuscito (cron), con 15 minuti di margine;
+          la prima volta, creati negli ultimi N giorni delle Impostazioni;
+        - altrimenti: creati negli ultimi N giorni.
+        Ritorna (dict per fetch_orders_page, testo per il log).
         """
-        from datetime import timedelta, timezone
+        from datetime import datetime, time as dtime, timedelta, timezone
+        from zoneinfo import ZoneInfo
+        params = self.env['ir.config_parameter'].sudo()
+        iso = '%Y-%m-%dT%H:%M:%SZ'
+        now = datetime.now(timezone.utc)
+        if date_from or date_to:
+            rome = ZoneInfo('Europe/Rome')
+            start = datetime.combine(fields.Date.to_date(date_from or '2015-01-01'), dtime.min, rome)
+            end = datetime.combine(fields.Date.to_date(date_to) if date_to else now.date(), dtime.max, rome)
+            # Amazon: CreatedBefore almeno 2 minuti prima di adesso.
+            end = min(end.astimezone(timezone.utc), now - timedelta(minutes=3))
+            start = start.astimezone(timezone.utc)
+            return ({'created_after': start.strftime(iso), 'created_before': end.strftime(iso)},
+                    f'ordini creati dal {start.astimezone(rome):%d/%m/%Y} al {end.astimezone(rome):%d/%m/%Y}')
+        cursor = params.get_param(self._ORDERS_CURSOR) if incremental else None
+        if cursor:
+            since = datetime.strptime(cursor, iso).replace(tzinfo=timezone.utc) - timedelta(minutes=15)
+            return ({'last_updated_after': since.strftime(iso)},
+                    f'ordini creati o cambiati dal {since:%d/%m/%Y %H:%M} UTC')
+        days_back = int(params.get_param('ke_amazon_sync.orders_days_back', '30'))
+        start = now - timedelta(days=days_back)
+        return ({'created_after': start.strftime(iso)}, f'ordini degli ultimi {days_back} giorni (da {start:%d/%m/%Y})')
+
+    def action_start_import_orders(self, name_prefix='Import Ordini Amazon', date_from=None, date_to=None,
+                                   incremental=False):
+        """
+        Avvia l'import degli ordini Amazon su tutti i marketplace attivi (Magazzino → Amazon Sync →
+        Marketplace), un marketplace alla volta, in coda (vedi _thread_import_orders). Finestra: vedi
+        _orders_window. Un solo import alla volta; gli ordini già in Odoo si aggiornano (mai doppioni,
+        indice univoco su x_amazon_order_id).
+        """
+        import json
         from odoo.exceptions import UserError
         params = self.env['ir.config_parameter'].sudo()
-        days_back = int(params.get_param('ke_amazon_sync.orders_days_back', '30'))
-        created_after = (
-            fields.Datetime.now().replace(tzinfo=timezone.utc) - timedelta(days=days_back)
-        ).strftime('%Y-%m-%dT%H:%M:%SZ')
+        if params.get_param('ke_amazon_sync.orders_import_state') == 'running':
+            raise UserError('Un import ordini Amazon è già in corso: aspetta che finisca.')
+        window, description = self._orders_window(date_from, date_to, incremental)
 
         marketplaces = self.env['ke.amazon.marketplace'].search([('active', '=', True)])
         if not marketplaces:
@@ -1361,13 +1397,16 @@ class AmazonSyncLog(models.Model):
             'state': 'running',
             'start_date': fields.Datetime.now(),
             'log_lines': (
-                f'Importazione ordini degli ultimi {days_back} giorni (da {created_after[:10]}) '
+                f'Importazione {description} '
                 f'su {len(marketplaces)} marketplace: {", ".join(marketplaces.mapped("code"))}.'
             ),
         })
         params.set_param('ke_amazon_sync.orders_import_state', 'running')
         params.set_param('ke_amazon_sync.orders_import_log_id', str(log_rec.id))
-        params.set_param('ke_amazon_sync.orders_import_created_after', created_after)
+        params.set_param('ke_amazon_sync.orders_import_window', json.dumps(window))
+        params.set_param('ke_amazon_sync.orders_import_incremental', '1' if incremental else '')
+        params.set_param('ke_amazon_sync.orders_import_started_at',
+                         fields.Datetime.now().strftime('%Y-%m-%dT%H:%M:%SZ'))
         params.set_param('ke_amazon_sync.orders_import_marketplace_queue',
                           ','.join(str(i) for i in marketplaces.ids))
         params.set_param('ke_amazon_sync.orders_import_current_marketplace_id', '')
@@ -1412,13 +1451,21 @@ class AmazonSyncLog(models.Model):
             log_rec = SyncLog.browse(log_id)
             params = env['ir.config_parameter'].sudo()
             try:
-                created_after = params.get_param('ke_amazon_sync.orders_import_created_after', '')
+                import json
+                from datetime import datetime, timedelta
+                window = json.loads(params.get_param('ke_amazon_sync.orders_import_window') or '{}')
                 all_marketplaces = env['ke.amazon.marketplace'].search([('active', '=', True)])
-                data_end_time = fields.Datetime.now().replace(tzinfo=timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+                iso = '%Y-%m-%dT%H:%M:%SZ'
+                data_end_time = window.get('created_before') or \
+                    fields.Datetime.now().replace(tzinfo=timezone.utc).strftime(iso)
+                # Report per data d'ordine: con l'import incrementale si parte 3 giorni prima (un ordine nuovo
+                # creato prima, se manca nel report, prende le righe con getOrderItems).
+                report_start = window.get('created_after') or (
+                    datetime.strptime(window['last_updated_after'], iso) - timedelta(days=3)).strftime(iso)
 
                 report_client = SpApiClient(env, marketplace_id=all_marketplaces[0].marketplace_id)
                 report_id = report_client.request_orders_report(
-                    created_after, data_end_time,
+                    report_start, data_end_time,
                     marketplace_ids=all_marketplaces.mapped('marketplace_id'),
                 )
                 msg = f'Report articoli-ordine richiesto (ID: {report_id}). In attesa...'
@@ -1462,7 +1509,7 @@ class AmazonSyncLog(models.Model):
 
                     next_token = None
                     while True:
-                        orders, next_token = engine.fetch_orders_page(created_after, next_token)
+                        orders, next_token = engine.fetch_orders_page(next_token=next_token, **window)
                         offset = 0
                         while offset is not None and orders:
                             offset = engine.import_orders_chunk(
@@ -1502,9 +1549,14 @@ class AmazonSyncLog(models.Model):
         return self.env['ke.amazon.marketplace'].browse(next_id)
 
     def _finish_import_orders(self, log_rec):
-        """Chiude l'import ordini: coda marketplace esaurita."""
+        """
+        Chiude l'import ordini: coda marketplace esaurita. Import incrementale senza errori: il prossimo
+        riparte dall'inizio di questo (con errori si rilegge la stessa finestra, senza doppioni).
+        """
         log_rec.write({'state': 'done', 'end_date': fields.Datetime.now()})
         params = self.env['ir.config_parameter'].sudo()
+        if params.get_param('ke_amazon_sync.orders_import_incremental') and not log_rec.products_error:
+            params.set_param(self._ORDERS_CURSOR, params.get_param('ke_amazon_sync.orders_import_started_at'))
         params.set_param('ke_amazon_sync.orders_import_state', 'idle')
         self.env.cr.commit()
 

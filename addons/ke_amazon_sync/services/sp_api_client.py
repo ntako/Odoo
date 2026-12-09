@@ -780,9 +780,11 @@ class SpApiClient:
         resp = api.get_orders(**params)
         return resp.payload
 
-    def get_orders(self, created_after, next_token=None, order_statuses=None):
+    def get_orders(self, created_after=None, next_token=None, order_statuses=None,
+                   created_before=None, last_updated_after=None):
         """
-        Recupera una pagina di ordini Amazon.
+        Recupera una pagina di ordini Amazon: creati fra created_after e created_before, oppure cambiati
+        dopo last_updated_after (import incrementale, 2026-12-09). Date ISO UTC.
         Ritorna (orders_list, next_token_or_None).
         """
         params = {
@@ -792,7 +794,12 @@ class SpApiClient:
         if next_token:
             params['NextToken'] = next_token
         else:
-            params['CreatedAfter'] = created_after
+            if last_updated_after:
+                params['LastUpdatedAfter'] = last_updated_after
+            else:
+                params['CreatedAfter'] = created_after
+                if created_before:
+                    params['CreatedBefore'] = created_before
             if order_statuses:
                 params['OrderStatuses'] = order_statuses
         payload = self._get_orders_call(**params)

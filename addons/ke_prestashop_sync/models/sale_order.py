@@ -15,7 +15,7 @@ class SaleOrder(models.Model):
         string='Stato PS',
         readonly=True,
         copy=False,
-        help='Stato dell\'ordine su PrestaShop al momento dell\'importazione.',
+        help='Stato dell\'ordine su PrestaShop, aggiornato a ogni import.',
     )
     ps_order_reference = fields.Char(
         string='Riferimento PS',
@@ -23,3 +23,8 @@ class SaleOrder(models.Model):
         copy=False,
         help='Numero di riferimento ordine PrestaShop (es. XKBKNABJK).',
     )
+    ps_order_cancel_warned = fields.Boolean(copy=False, readonly=True)
+
+    # Un ordine PS una volta sola (2026-12-09): due import contemporanei o ripetuti non lo duplicano.
+    _ps_order_uniq = models.UniqueIndex('(ps_order_id) WHERE ps_order_id > 0',
+                                        'Ordine PrestaShop già importato.')

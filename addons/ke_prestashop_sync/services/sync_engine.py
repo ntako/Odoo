@@ -13,7 +13,8 @@ import base64
 import logging
 import re
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from odoo import fields
 
@@ -1734,56 +1735,101 @@ class SyncEngine:
     # ------------------------------------------------------------------
 
     # Stati PS che costituiscono un ordine da importare (pagato/in lavorazione)
-    _IMPORTABLE_STATES = [2, 3, 9]
+    _ORDERS_CURSOR = 'ke_prestashop_sync.orders_cursor'
+    # Consegne degli ordini importati (2026-12-09): niente SMS né email di spedizione da Odoo al cliente. Amazon
+    # vieta di contattare i clienti (l'indirizzo anonimo inoltra comunque) e PrestaShop manda già le sue.
+    _NO_CUSTOMER_MESSAGES = {'skip_sms': True, 'ke_no_delivery_mail': True}
 
-    def import_orders_from_ps(self, log_rec, hours_back=24):
-        """
-        Importa gli ordini PrestaShop come sale.order in Odoo.
-        Salta ordini già presenti (controllo su ps_order_id).
-        """
-        date_from = (datetime.now() - timedelta(hours=hours_back)).strftime('%Y-%m-%d %H:%M:%S')
-        order_ids = self.client.get_order_ids(
-            date_from=date_from,
-            states=self._IMPORTABLE_STATES,
-        )
-        auto_confirm = self._param('order_auto_confirm') in ('True', 'true', '1', True)
+    def _order_cancel_states(self):
+        """Stati PS che annullano l'ordine: Annullato, Rimborsato, Errore di pagamento (id standard di PS)."""
+        raw = self._param('order_cancel_states') or '6,7,8'
+        return {int(x) for x in raw.split(',') if x.strip().isdigit()}
 
-        total = len(order_ids)
-        created = skipped = err = 0
-        lines = []
+    def _order_state(self, state_id):
+        """(nome, spedito) dello stato PS: dagli stati del negozio, letti una volta per giro."""
+        if getattr(self, '_order_states_cache', None) is None:
+            try:
+                self._order_states_cache = self.client.get_order_states()
+            except Exception as exc:  # noqa: BLE001 - senza gli stati valgono quelli standard
+                _log.warning('Stati ordine PS non letti: %s', exc)
+                self._order_states_cache = {}
+        info = self._order_states_cache.get(state_id)
+        if info:
+            return info['name'] or self.client.order_state_label(state_id), info['shipped']
+        return self.client.order_state_label(state_id), state_id in (4, 5)
+
+    def import_orders_from_ps(self, log_rec, hours_back=24, date_from=None, date_to=None):
+        """
+        Ordini PS → ordini di vendita (2026-12-09).
+        - Senza periodo (cron e "nuovi e aggiornati"): ordini creati o cambiati dall'ultimo import, cioè con
+          data di modifica PS da quella dell'ultimo ordine visto (la prima volta: ultime hours_back ore).
+        - Con periodo (date_from/date_to 'YYYY-MM-DD', anche per lo storico): ordini creati in quei giorni.
+        Mai doppioni: un ordine già in Odoo (ps_order_id, indice univoco) si aggiorna e basta. Nuovo: confermato
+        (riserva la merce in magazzino). Spedito su PS: consegna convalidata. Annullato su PS: annullato in
+        Odoo. Già annullato prima di arrivare in Odoo: non si importa.
+        """
+        params = self.env['ir.config_parameter'].sudo()
+        incremental = not (date_from or date_to)
+        if incremental:
+            since = params.get_param(self._ORDERS_CURSOR) or (
+                datetime.now() - timedelta(hours=hours_back or 24)).strftime('%Y-%m-%d %H:%M:%S')
+            heads = self.client.get_order_list('date_upd', since, '2100-01-01 00:00:00')
+            lines = [f'Ordini creati o cambiati su PS dal {since}: {len(heads)}']
+        else:
+            start, end = f'{date_from or "2000-01-01"} 00:00:00', f'{date_to or "2100-01-01"} 23:59:59'
+            heads = self.client.get_order_list('date_add', start, end)
+            lines = [f'Ordini creati su PS dal {start[:10]} al {end[:10]}: {len(heads)}']
+
+        cancel_states = self._order_cancel_states()
+        total = len(heads)
+        created = updated = skipped = err = 0
+        cursor = None
+        failed = False
         SaleOrder = self.env['sale.order']
 
-        for i, order_id in enumerate(order_ids, 1):
+        for i, head in enumerate(heads, 1):
+            order_id = int(head.get('id') or 0)
+            state_id = int(head.get('current_state') or 0)
             try:
-                # Verifica se già importato
-                if SaleOrder.search([('ps_order_id', '=', order_id)], limit=1):
-                    skipped += 1
-                else:
-                    ps_order = self.client.get_order(order_id)
-                    sale = self._create_sale_order_from_ps(ps_order, auto_confirm=auto_confirm)
+                with self.env.cr.savepoint():
+                    sale = SaleOrder.search([('ps_order_id', '=', order_id)], limit=1)
                     if sale:
-                        lines.append(f'[NEW] Ordine PS #{order_id} → {sale.name}')
-                        created += 1
-                    else:
-                        lines.append(f'[SKIP] Ordine PS #{order_id}: nessuna riga valida')
+                        if self._update_ps_order(sale, state_id, lines):
+                            updated += 1
+                        else:
+                            skipped += 1
+                    elif state_id in cancel_states:
+                        lines.append(f'[SKIP] Ordine PS #{order_id}: annullato prima dell\'import')
                         skipped += 1
-
+                    else:
+                        sale = self._create_sale_order_from_ps(self.client.get_order(order_id), lines)
+                        if sale:
+                            lines.append(f'[NEW] Ordine PS #{order_id} → {sale.name}')
+                            created += 1
+                        else:
+                            lines.append(f'[SKIP] Ordine PS #{order_id}: nessuna riga')
+                            skipped += 1
+                if not failed:
+                    cursor = head.get('date_upd') or cursor
             except Exception as exc:
-                _log.warning('import_orders: errore ordine ps_id=%s: %s', order_id, exc)
+                _log.warning('import_orders: errore ordine ps_id=%s: %s', order_id, exc, exc_info=True)
                 lines.append(f'[ERR] Ordine PS #{order_id}: {exc}')
                 err += 1
+                failed = True  # il prossimo giro riparte da questo ordine
 
-            counters = {'products_total': created + skipped + err,
-                        'products_created': created, 'products_skipped': skipped,
-                        'products_error': err}
+            counters = {'products_total': created + updated + skipped + err, 'products_created': created,
+                        'products_updated': updated, 'products_skipped': skipped, 'products_error': err}
             if self._tick(log_rec, i, total, lines, counters):
                 self._finalize_cancelled(log_rec, lines, counters)
                 return created, skipped, err
 
+        if incremental and cursor:
+            params.set_param(self._ORDERS_CURSOR, cursor)
         log_rec.write({
             'state': 'done' if err == 0 else 'error',
-            'products_total': created + skipped + err,
+            'products_total': created + updated + skipped + err,
             'products_created': created,
+            'products_updated': updated,
             'products_skipped': skipped,
             'products_error': err,
             'end_date': fields.Datetime.now(),
@@ -1792,24 +1838,107 @@ class SyncEngine:
         self.env.cr.commit()
         return created, skipped, err
 
-    def _create_sale_order_from_ps(self, ps_order, auto_confirm=False):
-        """Crea un sale.order a partire dal dict ordine PS."""
+    def _update_ps_order(self, sale, state_id, lines):
+        """Ordine già in Odoo: stato PS, poi conferma, spedizione o annullamento. True se è cambiato qualcosa."""
+        label, shipped = self._order_state(state_id)
+        before = (sale.ps_order_state, sale.state, tuple(sale.picking_ids.mapped('state')))
+        if sale.ps_order_state != label:
+            sale.ps_order_state = label
+        if state_id in self._order_cancel_states():
+            self._cancel_sale(sale, lines)
+        else:
+            self._progress_sale(sale, shipped, lines)
+        changed = before != (sale.ps_order_state, sale.state, tuple(sale.picking_ids.mapped('state')))
+        if changed:
+            lines.append(f'[UPD] Ordine PS #{sale.ps_order_id} → {sale.name}: {label}')
+        return changed
+
+    def _progress_sale(self, sale, shipped, lines):
+        """Conferma l'ordine (riserva la merce); se spedito su PS convalida la consegna."""
+        if sale.state == 'cancel':
+            return
+        if sale.state == 'draft':
+            if not sale.order_line.filtered(lambda l: l.product_id and l.product_id.type != 'service'):
+                return
+            date_order = sale.date_order
+            sale.action_confirm()
+            sale.date_order = date_order  # action_confirm la porta a oggi
+        start = self._param('orders_stock_from')
+        if start and str(sale.date_order.date()) < start:
+            # Prima della data "Scarica il magazzino dagli ordini dal": la giacenza ne tiene già conto.
+            pickings = sale.picking_ids.filtered(lambda p: p.state not in ('done', 'cancel'))
+            if pickings:
+                pickings.action_cancel()
+                sale.message_post(body=f'Ordine precedente al {start}: nessun movimento di magazzino (la giacenza '
+                                       f'ne tiene già conto). Consegna {", ".join(pickings.mapped("name"))} annullata.')
+            return
+        if shipped:
+            for picking in sale.picking_ids.filtered(lambda p: p.state not in ('done', 'cancel')):
+                for move in picking.move_ids:
+                    move.quantity = move.product_uom_qty
+                    move.picked = True  # Odoo 19: _action_done elabora solo i movimenti prelevati
+                try:
+                    picking.with_context(skip_immediate=True, skip_backorder=True, **self._NO_CUSTOMER_MESSAGES)._action_done()
+                except Exception as exc:  # noqa: BLE001
+                    lines.append(f'[ERR] {sale.name}: consegna {picking.name} da convalidare a mano: {exc}')
+                    sale.message_post(body=f'Spedito su PrestaShop, consegna {picking.name} non convalidata: {exc}')
+
+    def _cancel_sale(self, sale, lines):
+        """Annullato su PS: annullato in Odoo, se la merce non è già uscita."""
+        if sale.state == 'cancel':
+            return
+        if sale.picking_ids.filtered(lambda p: p.state == 'done'):
+            if not sale.ps_order_cancel_warned:
+                sale.ps_order_cancel_warned = True
+                sale.message_post(body='Annullato o rimborsato su PrestaShop, ma la consegna è già convalidata in '
+                                       'Odoo: se la merce rientra registra il reso.')
+                lines.append(f'[ATTENZIONE] {sale.name}: annullato su PS dopo la spedizione, verifica il reso')
+            return
+        sale._action_cancel()
+
+    @staticmethod
+    def _ps_datetime_to_utc(value):
+        """Data PS (ora italiana del negozio, 'YYYY-MM-DD HH:MM:SS') → UTC come la vuole Odoo."""
+        try:
+            local = datetime.strptime(value, '%Y-%m-%d %H:%M:%S')
+        except (TypeError, ValueError):
+            return None
+        return local.replace(tzinfo=ZoneInfo('Europe/Rome')).astimezone(timezone.utc).replace(tzinfo=None)
+
+    def _ps_team(self):
+        """Team di vendita "PrestaShop" (canale nelle analisi vendite), creato al primo ordine."""
+        team = self.env['crm.team'].search([('name', '=', 'PrestaShop')], limit=1)
+        return team or self.env['crm.team'].create({'name': 'PrestaShop'})
+
+    def _ps_service_product(self, code, name):
+        """Prodotto servizio per spese di spedizione e sconti degli ordini PS."""
+        product = self.env['product.product'].search([('default_code', '=', code)], limit=1)
+        if not product:
+            product = self.env['product.template'].create({
+                'name': name, 'default_code': code, 'type': 'service', 'list_price': 0.0,
+                'ps_sync_enabled': False, 'sale_ok': True, 'purchase_ok': False,
+            }).product_variant_ids[:1]
+        return product
+
+    def _create_sale_order_from_ps(self, ps_order, lines=None):
+        """Crea il sale.order dell'ordine PS, confermato (e convalidato se già spedito)."""
+        lines = lines if lines is not None else []
         order_id = int(ps_order.get('id', 0))
         customer_id = int(ps_order.get('id_customer', 0))
         delivery_addr_id = int(ps_order.get('id_address_delivery', 0))
         invoice_addr_id = int(ps_order.get('id_address_invoice', 0) or delivery_addr_id)
 
+        order_rows = ps_order.get('associations', {}).get('order_rows', [])
+        if isinstance(order_rows, dict):
+            order_rows = [order_rows]
+        if not order_rows:
+            return None
+
         partner = self._find_or_create_partner(customer_id)
         if not partner:
             raise ValueError(f'Impossibile trovare/creare il cliente PS #{customer_id}')
-
         shipping = self._find_or_create_address(partner, delivery_addr_id, 'delivery') or partner
         invoice = self._find_or_create_address(partner, invoice_addr_id, 'invoice') or partner
-
-        # Righe ordine
-        order_rows = ps_order.get('associations', {}).get('order_rows', [])
-        if not order_rows:
-            return None
 
         order_lines = []
         for row in order_rows:
@@ -1824,12 +1953,8 @@ class SyncEngine:
                 ['|', ('ps_variant_product_id', '=', ps_product_id),
                  ('ps_legacy_product_id', '=', ps_product_id)], limit=1) if ps_product_id else None
             product = own_variant.product_tmpl_id if own_variant else self.env['product.template'].search(
-                [('ps_product_id', '=', ps_product_id)], limit=1)
-            if not product:
-                # Fallback: cerca per reference usando il nome
-                product = self.env['product.template'].search(
-                    [('name', '=ilike', product_name)], limit=1)
-
+                [('ps_product_id', '=', ps_product_id)], limit=1) if ps_product_id else None
+            # Niente ricerca per nome (2026-12-09): poteva prendere un prodotto diverso con lo stesso nome.
             if product:
                 variant = own_variant or self._order_row_variant(product, row)
                 order_lines.append((0, 0, {
@@ -1839,7 +1964,8 @@ class SyncEngine:
                     'name': product_name or variant.name,
                 }))
             else:
-                # Prodotto non trovato: crea riga con note
+                lines.append(f'[ATTENZIONE] Ordine PS #{order_id}: prodotto PS {ps_product_id} "{product_name}" '
+                             f'non collegato a Odoo, riga sul prodotto generico')
                 order_lines.append((0, 0, {
                     'product_id': self._get_generic_product().id,
                     'product_uom_qty': qty,
@@ -1847,17 +1973,21 @@ class SyncEngine:
                     'name': f'[PS:{ps_product_id}] {product_name}',
                 }))
 
-        if not order_lines:
-            return None
+        shipping_cost = float(ps_order.get('total_shipping_tax_excl') or 0)
+        if shipping_cost:
+            product = self._ps_service_product('PS-SHIPPING', 'Spese di spedizione PrestaShop')
+            order_lines.append((0, 0, {'product_id': product.id, 'product_uom_qty': 1,
+                                       'price_unit': shipping_cost, 'name': 'Spese di spedizione'}))
+        discount = float(ps_order.get('total_discounts_tax_excl') or 0)
+        if discount:
+            product = self._ps_service_product('PS-DISCOUNT', 'Sconto PrestaShop')
+            order_lines.append((0, 0, {'product_id': product.id, 'product_uom_qty': 1,
+                                       'price_unit': -discount, 'name': 'Sconto'}))
 
         state_id = int(ps_order.get('current_state', 0))
-        state_label = self.client.order_state_label(state_id)
+        state_label, shipped = self._order_state(state_id)
         ps_reference = ps_order.get('reference', '')
-        date_order = ps_order.get('date_add', fields.Datetime.now())
-
-        # Normalizza il formato data
-        if not (isinstance(date_order, str) and len(date_order) == 19):
-            date_order = fields.Datetime.now()
+        date_order = self._ps_datetime_to_utc(ps_order.get('date_add')) or fields.Datetime.now()
 
         order_vals = {
             'partner_id': partner.id,
@@ -1868,18 +1998,14 @@ class SyncEngine:
             'ps_order_id': order_id,
             'ps_order_state': state_label,
             'ps_order_reference': ps_reference,
-            'note': f'Ordine PrestaShop #{order_id} — Rif: {ps_reference} — Stato: {state_label}',
+            'team_id': self._ps_team().id,
+            'note': f'Ordine PrestaShop #{order_id} — Rif: {ps_reference} — Pagamento: {ps_order.get("payment", "")}',
             'order_line': order_lines,
         }
         if int(self._param('warehouse_id') or 0):
             order_vals['warehouse_id'] = self._warehouse().id
         sale = self.env['sale.order'].create(order_vals)
-        if auto_confirm:
-            try:
-                sale.action_confirm()
-            except Exception as exc:
-                _log.warning('import_orders: conferma ordine %s fallita: %s', sale.name, exc)
-        self.env.cr.commit()
+        self._progress_sale(sale, shipped, lines)
         return sale
 
     def _map_country(self, ps_country_id):
@@ -1965,7 +2091,10 @@ class SyncEngine:
             tmpl = self.env['product.template'].create({
                 'name': 'Prodotto PrestaShop (generico)',
                 'default_code': 'PS-GENERIC',
-                'type': 'consu',
+                # Servizio (2026-12-09): una riga senza prodotto collegato non deve muovere magazzino né
+                # finire sul sito.
+                'type': 'service',
+                'ps_sync_enabled': False,
                 'list_price': 0.0,
             })
             product = tmpl.product_variant_ids[:1]

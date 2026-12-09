@@ -115,17 +115,18 @@
                                  invisible="not ps_cron_import_orders_active">
                             <field name="ps_import_orders_interval"/>
                         </setting>
-                        <setting string="Importa ordini delle ultime N ore"
-                                 help="Importa tutti gli ordini PS creati nelle ultime N ore">
+                        <setting string="Primo import: ordini delle ultime N ore"
+                                 help="Ogni import prende gli ordini creati o cambiati su PrestaShop dall'ultimo visto. La prima volta, quelli delle ultime N ore. Gli ordini nuovi si confermano (riservano la merce), quelli spediti su PrestaShop convalidano la consegna, quelli annullati si annullano. Mai doppioni.">
                             <field name="ps_import_orders_hours_back"/>
                         </setting>
-                        <setting string="Conferma automatica ordini"
-                                 help="Conferma gli ordini importati invece di lasciarli come preventivo">
-                            <field name="ps_order_auto_confirm"/>
+                        <setting string="Scarica il magazzino dagli ordini dal"
+                                 help="Gli ordini precedenti si importano confermati (analisi vendite) ma senza movimenti di magazzino: la giacenza di oggi ne tiene già conto.">
+                            <field name="ps_orders_stock_from"/>
                         </setting>
                         <div class="mt8">
-                            <button name="action_run_import_orders" type="object"
-                                    string="Import ordini adesso" class="btn btn-sm btn-secondary"/>
+                            <button name="%(ke_prestashop_sync.action_ps_order_import)d" type="action"
+                                    string="Import ordini adesso" class="btn btn-sm btn-secondary"
+                                    help="Nuovi e aggiornati, oppure gli ordini di un periodo (storico)."/>
                         </div>
                     </block>
 

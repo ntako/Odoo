@@ -4907,7 +4907,7 @@ class SyncEngine:
                 # resta bloccato in stato 'assigned' invece di 'done'. Trovato con
                 # un test reale (ship_to_fba) su Odoo 19 in locale.
                 move.picked = True
-            picking.with_context(skip_immediate=True, skip_backorder=True)._action_done()
+            picking.with_context(skip_immediate=True, skip_backorder=True, **self._NO_CUSTOMER_MESSAGES)._action_done()
         return picking
 
     def ship_to_fba(self, source_warehouse, lines, marketplace=None):
@@ -5274,9 +5274,15 @@ class SyncEngine:
     # Import ordini Amazon → sale.order
     # ------------------------------------------------------------------
 
+    # Senza Pending (2026-12-09): un ordine non ancora pagato non ha prezzi, arriva quando passa a Unshipped.
+    # Con Canceled: l'annullamento di un ordine già importato si riporta in Odoo.
     _ORDER_STATUSES = [
-        'Pending', 'Unshipped', 'PartiallyShipped', 'Shipped', 'InvoiceUnconfirmed',
+        'Unshipped', 'PartiallyShipped', 'Shipped', 'InvoiceUnconfirmed', 'Canceled',
     ]
+    _SHIPPED_STATUSES = ('Shipped', 'InvoiceUnconfirmed')
+    # Consegne degli ordini importati (2026-12-09): niente SMS né email di spedizione da Odoo al cliente. Amazon
+    # vieta di contattare i clienti (l'indirizzo anonimo inoltra comunque) e PrestaShop manda già le sue.
+    _NO_CUSTOMER_MESSAGES = {'skip_sms': True, 'ke_no_delivery_mail': True}
     # Ordini committati a blocco durante l'elaborazione: da quando le righe ordine
     # vengono lette dal report bulk pre-scaricato (items_by_order_id, vedi
     # _thread_import_orders) invece che da una chiamata get_order_items per
@@ -5287,15 +5293,19 @@ class SyncEngine:
     # riga costa di più: partner, ordine, righe, eventuale conferma FBA).
     _ORDERS_CHUNK_SIZE = 15
 
-    def fetch_orders_page(self, created_after, next_token=None):
+    def fetch_orders_page(self, created_after=None, next_token=None, created_before=None,
+                          last_updated_after=None):
         """
-        Scarica una pagina di ordini Amazon (fino a 100, secondo l'Orders API).
+        Scarica una pagina di ordini Amazon (fino a 100, secondo l'Orders API): creati fra created_after e
+        created_before, oppure cambiati dopo last_updated_after.
         Ritorna (orders_list, next_token_o_None).
         """
         return self.client.get_orders(
             created_after=created_after,
             next_token=next_token,
             order_statuses=self._ORDER_STATUSES,
+            created_before=created_before,
+            last_updated_after=last_updated_after,
         )
 
     def import_orders_chunk(self, log_rec, orders, offset=0, chunk_size=None, items_by_order_id=None):
@@ -5321,41 +5331,45 @@ class SyncEngine:
         for order_data in chunk:
             amazon_id = order_data.get('AmazonOrderId', '')
             try:
-                existing = self.env['sale.order'].search(
-                    [('x_amazon_order_id', '=', amazon_id)], limit=1,
-                )
-                if existing:
-                    new_status = order_data.get('OrderStatus', '')
-                    write_vals = {'x_amazon_order_status': new_status}
-                    # Corregge la data ordine su record già creati con la data di
-                    # importazione invece che con quella reale di acquisto Amazon
-                    # (es. import fatti prima del fix del parsing).
-                    purchase_date = self._parse_amazon_datetime(
-                        order_data.get('PurchaseDate') or order_data.get('LastUpdateDate')
+                # Savepoint per ordine: un errore annulla solo quell'ordine, non il blocco.
+                with self.env.cr.savepoint():
+                    existing = self.env['sale.order'].search(
+                        [('x_amazon_order_id', '=', amazon_id)], limit=1,
                     )
-                    if purchase_date:
-                        write_vals['x_amazon_purchase_date'] = purchase_date
-                        write_vals['date_order'] = purchase_date
-                    existing.write(write_vals)
-                    if not existing.order_line:
-                        # Ordine creato ma senza righe — probabile: una sync
-                        # precedente ha fallito la richiesta righe DOPO aver già
-                        # creato l'ordine (un bug ora corretto con un savepoint
-                        # in _create_amazon_sale_order, ma un ordine "fantasma"
-                        # creato prima del fix resterebbe altrimenti orfano per
-                        # sempre, dato che questo ramo prima aggiornava solo
-                        # stato/data). Ritenta il recupero righe.
-                        self._fetch_and_create_order_lines(existing, amazon_id, items_by_order_id)
-                    if (existing.x_amazon_fulfillment_channel == 'AFN'
-                            and new_status == 'Shipped'
-                            and existing.state == 'draft'):
-                        self._confirm_and_validate_fba_order(existing)
-                    updated += 1
-                    lines.append(f'AGGIORNATO: {amazon_id}')
-                else:
-                    order = self._create_amazon_sale_order(order_data, items_by_order_id)
-                    created += 1
-                    lines.append(f'CREATO: {amazon_id} → {order.name}')
+                    if existing:
+                        new_status = order_data.get('OrderStatus', '')
+                        write_vals = {'x_amazon_order_status': new_status}
+                        # Corregge la data ordine su record già creati con la data di
+                        # importazione invece che con quella reale di acquisto Amazon
+                        # (es. import fatti prima del fix del parsing).
+                        purchase_date = self._parse_amazon_datetime(
+                            order_data.get('PurchaseDate') or order_data.get('LastUpdateDate')
+                        )
+                        if purchase_date:
+                            write_vals['x_amazon_purchase_date'] = purchase_date
+                            write_vals['date_order'] = purchase_date
+                        if not existing.team_id and existing.x_amazon_marketplace_id:
+                            write_vals['team_id'] = existing.x_amazon_marketplace_id._sales_team().id
+                        existing.write(write_vals)
+                        if not existing.order_line:
+                            # Ordine creato ma senza righe — probabile: una sync
+                            # precedente ha fallito la richiesta righe DOPO aver già
+                            # creato l'ordine (un bug ora corretto con un savepoint
+                            # in _create_amazon_sale_order, ma un ordine "fantasma"
+                            # creato prima del fix resterebbe altrimenti orfano per
+                            # sempre, dato che questo ramo prima aggiornava solo
+                            # stato/data). Ritenta il recupero righe.
+                            self._fetch_and_create_order_lines(existing, amazon_id, items_by_order_id)
+                        self._apply_amazon_status(existing, new_status)
+                        updated += 1
+                        lines.append(f'AGGIORNATO: {amazon_id} ({new_status})')
+                    elif order_data.get('OrderStatus') == 'Canceled':
+                        skipped += 1
+                        lines.append(f'SALTATO: {amazon_id} annullato prima dell\'import')
+                    else:
+                        order = self._create_amazon_sale_order(order_data, items_by_order_id)
+                        created += 1
+                        lines.append(f'CREATO: {amazon_id} → {order.name}')
             except Exception as exc:
                 errors += 1
                 lines.append(f'ERRORE {amazon_id}: {exc}')
@@ -5366,6 +5380,7 @@ class SyncEngine:
             'products_updated': log_rec.products_updated + updated,
             'products_created': (getattr(log_rec, 'products_created', 0) or 0) + created,
             'products_error': log_rec.products_error + errors,
+            'products_skipped': log_rec.products_skipped + skipped,
             'log_lines': new_lines,
         })
         self.env.cr.commit()
@@ -5421,6 +5436,8 @@ class SyncEngine:
             'x_amazon_sales_channel': order_data.get('SalesChannel', ''),
             'x_amazon_marketplace_id': marketplace.id,
         }
+        if marketplace:
+            order_vals['team_id'] = marketplace._sales_team().id
         if wh_id:
             order_vals['warehouse_id'] = wh_id
         if purchase_date:
@@ -5438,8 +5455,7 @@ class SyncEngine:
         with self.env.cr.savepoint():
             order = self.env['sale.order'].create(order_vals)
             self._fetch_and_create_order_lines(order, amazon_id, items_by_order_id)
-            if fulfillment_channel == 'AFN' and order_data.get('OrderStatus') == 'Shipped':
-                self._confirm_and_validate_fba_order(order)
+            self._apply_amazon_status(order, order_data.get('OrderStatus', ''), notify=True)
 
         return order
 
@@ -5483,60 +5499,74 @@ class SyncEngine:
             'OrderItemId': row.get('order-item-id', ''),
         }
 
-    def _confirm_and_validate_fba_order(self, order):
+    def _apply_amazon_status(self, order, status, notify=False):
         """
-        Conferma un ordine FBA e valida immediatamente il picking in uscita.
-        Amazon ha già spedito: registriamo il movimento di stock dal magazzino FBA
-        e creiamo la fattura bozza pronta per la revisione.
-        Salta gli ordini senza righe fatturabili (prodotti non trovati in Odoo).
+        Stato Amazon → ordine Odoo (2026-12-09, deciso con l'utente), FBA e FBM allo stesso modo:
+        - da spedire: confermato, la merce resta riservata nel magazzino del canale (FBA o FBM);
+        - spedito: consegna convalidata, la merce esce dal magazzino;
+        - annullato: annullato in Odoo, se la merce non è già uscita (altrimenti un avviso sull'ordine).
+        Nessuna fattura automatica: si decide più avanti con il commercialista.
         """
-        billable_lines = order.order_line.filtered(
-            lambda l: not l.display_type and l.price_unit > 0
-        )
-        if not billable_lines:
-            msg = (
-                f'FBA order {order.x_amazon_order_id} ignorato: nessun prodotto trovato '
-                f'in Odoo (solo righe nota).'
-            )
-            _log.info(msg)
-            order.message_post(body=(
-                '<b>Ordine non confermato automaticamente</b><br/>'
-                'Nessuna riga prodotto abbinata (solo righe "[NON TROVATO]") — '
-                'niente da spedire/fatturare finché non risolvi il match SKU/ASIN.'
-            ))
+        if status == 'Canceled':
+            self._cancel_amazon_order(order)
             return
-        order.action_confirm()
-        # action_confirm() tratta date_order come "data di conferma" e la
-        # sovrascrive con l'istante corrente: la ripristiniamo alla data di
-        # acquisto Amazon reale, già corretta su x_amazon_purchase_date.
-        if order.x_amazon_purchase_date:
-            order.write({'date_order': order.x_amazon_purchase_date})
+        if order.state == 'cancel' or status not in ('Unshipped', 'PartiallyShipped') + self._SHIPPED_STATUSES:
+            return
+        if order.state == 'draft':
+            if not order.order_line.filtered(lambda l: l.product_id and not l.display_type):
+                if notify:
+                    order.message_post(body=(
+                        '<b>Ordine non confermato automaticamente</b><br/>'
+                        'Nessuna riga prodotto abbinata (solo righe "[NON TROVATO]"): collega lo SKU/ASIN al '
+                        'prodotto e conferma l\'ordine a mano.'))
+                return
+            order.action_confirm()
+            # action_confirm() porta date_order a oggi: si rimette la data di acquisto Amazon.
+            if order.x_amazon_purchase_date:
+                order.write({'date_order': order.x_amazon_purchase_date})
+        if self._before_stock_start(order):
+            return
+        if status not in self._SHIPPED_STATUSES:
+            return
         for picking in order.picking_ids.filtered(lambda p: p.state not in ('done', 'cancel')):
             for move in picking.move_ids:
                 move.quantity = move.product_uom_qty
+                move.picked = True  # Odoo 19: _action_done elabora solo i movimenti prelevati
             try:
-                picking.with_context(
-                    skip_immediate=True,
-                    skip_backorder=True,
-                )._action_done()
+                picking.with_context(skip_immediate=True, skip_backorder=True, **self._NO_CUSTOMER_MESSAGES)._action_done()
             except Exception as e:
-                _log.warning(
-                    'Validazione picking FBA %s fallita: %s — ordine confermato, consegna non validata',
-                    picking.name, e,
-                )
+                _log.warning('Validazione consegna %s fallita: %s', picking.name, e)
                 order.message_post(body=(
-                    f'<b>Attenzione: validazione consegna FBA fallita</b><br/>'
-                    f'Picking {picking.name} non validato automaticamente: {e}<br/>'
-                    f'L\'ordine è confermato ma la consegna va verificata/validata manualmente.'
-                ))
-        try:
-            order._create_invoices()
-        except Exception as e:
-            _log.warning('Creazione fattura FBA per %s fallita: %s', order.name, e)
-            order.message_post(body=(
-                f'<b>Attenzione: creazione fattura FBA fallita</b><br/>{e}<br/>'
-                f'Va creata manualmente.'
-            ))
+                    f'<b>Attenzione: consegna non convalidata</b><br/>Spedito su Amazon, ma {picking.name} non si è '
+                    f'convalidata da sola: {e}<br/>Va convalidata a mano.'))
+
+    def _before_stock_start(self, order):
+        """
+        Ordine di prima della data "Scarica il magazzino dagli ordini dal" (2026-12-09): la giacenza di oggi
+        tiene già conto di quella merce uscita, scaricarla di nuovo la toglierebbe due volte (primo import,
+        storico). Confermato, quindi nelle analisi vendite, ma la consegna si annulla. True se è così.
+        """
+        start = self.env['ir.config_parameter'].sudo().get_param('ke_amazon_sync.orders_stock_from')
+        purchase = order.x_amazon_purchase_date or order.date_order
+        if not start or not purchase or str(purchase.date()) >= start:
+            return False
+        pickings = order.picking_ids.filtered(lambda p: p.state not in ('done', 'cancel'))
+        if pickings:
+            pickings.action_cancel()
+            order.message_post(body=f'Ordine precedente al {start}: nessun movimento di magazzino (la giacenza '
+                                    f'ne tiene già conto). Consegna {", ".join(pickings.mapped("name"))} annullata.')
+        return True
+
+    def _cancel_amazon_order(self, order):
+        if order.state == 'cancel':
+            return
+        if order.picking_ids.filtered(lambda p: p.state == 'done'):
+            if not order.x_amazon_cancel_warned:
+                order.write({'x_amazon_cancel_warned': True})
+                order.message_post(body='<b>Annullato su Amazon</b> dopo che la consegna è stata convalidata in Odoo: '
+                                        'se la merce rientra registra il reso.')
+            return
+        order._action_cancel()
 
     def _find_or_create_amazon_partner(self, order_data):
         buyer = order_data.get('BuyerInfo', {})

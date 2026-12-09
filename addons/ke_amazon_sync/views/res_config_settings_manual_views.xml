@@ -22,10 +22,9 @@
                                 string="Richiedi nuovo report" type="action" class="btn btn-secondary"/>
                     </setting>
                     <setting string="Ordini"
-                             help="Importa gli ordini Amazon dei giorni indicati in &quot;Import Ordini&quot;. Gira anche con l'azione pianificata.">
-                        <button name="%(ke_amazon_sync.action_amazon_import_orders_server)d"
-                                string="Importa ordini" type="action" class="btn btn-secondary"
-                                confirm="Avvio l'import degli ordini Amazon in background. Continuare?"/>
+                             help="Nuovi e aggiornati dall'ultimo import, oppure gli ordini creati in un periodo (storico). Gli ordini da spedire si confermano (riservano la merce), quelli spediti convalidano la consegna, gli annullati si annullano. Mai doppioni. L'azione pianificata importa i nuovi e aggiornati.">
+                        <button name="%(ke_amazon_sync.action_amazon_order_import_wizard)d"
+                                string="Importa ordini" type="action" class="btn btn-secondary"/>
                     </setting>
                     <setting string="Resi"
                              help="Importa i resi FBA da Amazon e registra i rientri in Odoo.">

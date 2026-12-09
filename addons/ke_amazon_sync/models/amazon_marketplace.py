@@ -108,6 +108,19 @@ class AmazonMarketplace(models.Model):
     # con un'installazione locale reale (Docker/odoo/), non solo per sentito
     # dire: il vecchio stile installava comunque ma con un warning esplicito
     # "no longer supported, please define models.Constraint".
+    team_id = fields.Many2one(
+        'crm.team', string='Team di vendita',
+        help='Canale degli ordini di questo marketplace nelle analisi vendite (2026-12-09). Vuoto: al primo '
+             'ordine si crea "Amazon <codice>".')
+
+    def _sales_team(self):
+        self.ensure_one()
+        if not self.team_id:
+            name = f'Amazon {self.code}'
+            self.team_id = self.env['crm.team'].search([('name', '=', name)], limit=1) or \
+                self.env['crm.team'].create({'name': name})
+        return self.team_id
+
     _marketplace_id_uniq = models.Constraint(
         'unique(marketplace_id)',
         'Esiste già un marketplace con questo Marketplace ID.',

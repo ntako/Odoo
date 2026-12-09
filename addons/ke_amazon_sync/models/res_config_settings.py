@@ -174,6 +174,22 @@ class ResConfigSettings(models.TransientModel):
         default=30,
         help='Numero di giorni nel passato da cui recuperare gli ordini Amazon ad ogni import.',
     )
+    amazon_orders_stock_from = fields.Date(
+        string='Scarica il magazzino dagli ordini dal',
+        compute='_compute_amazon_orders_stock_from', inverse='_inverse_amazon_orders_stock_from',
+        help='Gli ordini con data precedente si importano confermati (contano nelle analisi vendite) ma senza '
+             'movimenti di magazzino: la giacenza di oggi ne tiene già conto. Vuota: tutti gli ordini muovono '
+             'il magazzino.')
+
+    def _compute_amazon_orders_stock_from(self):
+        value = self.env['ir.config_parameter'].sudo().get_param('ke_amazon_sync.orders_stock_from')
+        for rec in self:
+            rec.amazon_orders_stock_from = value or False
+
+    def _inverse_amazon_orders_stock_from(self):
+        for rec in self:
+            self.env['ir.config_parameter'].sudo().set_param('ke_amazon_sync.orders_stock_from', str(rec.amazon_orders_stock_from) if rec.amazon_orders_stock_from else '')
+
     amazon_default_vat_rate = fields.Float(
         string='Aliquota IVA predefinita (%)',
         config_parameter='ke_amazon_sync.default_vat_rate',

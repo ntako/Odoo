@@ -31,6 +31,7 @@ _PS_ORDER_STATES = {
     5: 'Delivered',
     6: 'Cancelled',
     7: 'Refunded',
+    8: 'Payment error',
 }
 
 
@@ -195,8 +196,7 @@ class PsApiClient:
 
     def get_product(self, ps_id):
         """Dettaglio prodotto come dict JSON."""
-        data = self._get_json(f'products/{ps_id}')
-        return data.get('product', {})
+        return self._get_one('products', 'product', ps_id)
 
     def get_product_name(self, product_dict):
         """Estrae il nome nella lingua configurata (fallback: prima disponibile)."""
@@ -929,8 +929,7 @@ class PsApiClient:
 
     def get_combination(self, combo_id):
         """Dettaglio combinazione come dict JSON."""
-        data = self._get_json(f'combinations/{combo_id}')
-        return data.get('combination', {}) if isinstance(data, dict) else {}
+        return self._get_one('combinations', 'combination', combo_id)
 
     def update_combination_price(self, combo_id, price_impact):
         """Aggiorna l'impatto prezzo di una combinazione su PS."""
@@ -1032,31 +1031,63 @@ class PsApiClient:
         params = {'display': '[id]', 'sort': '[id_ASC]'}
         if date_from:
             params['filter[date_add]'] = f'>[{date_from}]'
+            params['date'] = '1'
         if states:
             state_str = '|'.join(str(s) for s in states)
             params['filter[current_state]'] = f'[{state_str}]'
         data = self._get_json('orders', params)
         return [int(o['id']) for o in self._rows(data, 'orders')]
 
+    def get_order_list(self, date_field, date_from, date_to):
+        """
+        Testate degli ordini con date_field ('date_add' o 'date_upd', ora del negozio) fra date_from e date_to
+        compresi ('YYYY-MM-DD HH:MM:SS'), in ordine di date_field: [{id, current_state, date_upd}].
+        Senza date=1 PS rifiuta i filtri sulle date ("This filter does not exist", 2026-12-09).
+        """
+        data = self._get_json('orders', {
+            'display': '[id,current_state,date_add,date_upd]', 'date': '1',
+            f'filter[{date_field}]': f'[{date_from},{date_to}]', 'sort': f'[{date_field}_ASC,id_ASC]',
+        })
+        return self._rows(data, 'orders')
+
+    def _get_one(self, resource, key, resource_id):
+        """
+        Una risorsa per id. Con display=full PS risponde {"<risorse>": [...]} anche per un solo id, non
+        {"<risorsa>": {...}} (2026-12-09: ordini importati senza righe né cliente). Vanno bene entrambe.
+        """
+        data = self._get_json(f'{resource}/{resource_id}')
+        if isinstance(data, dict) and isinstance(data.get(key), dict):
+            return data[key]
+        rows = self._rows(data, resource)
+        return rows[0] if rows else {}
+
     def get_order(self, order_id):
         """Dettaglio ordine."""
-        data = self._get_json(f'orders/{order_id}')
-        return data.get('order', {})
+        return self._get_one('orders', 'order', order_id)
+
+    def get_order_states(self):
+        """{id stato: {'name': nome nella lingua principale, 'shipped': bool}} dagli stati del negozio."""
+        data = self._get_json('order_states', {'display': '[id,name,shipped]'})
+        states = {}
+        for row in self._rows(data, 'order_states'):
+            names = row.get('name')
+            if isinstance(names, list):
+                names = next((n.get('value') for n in names if str(n.get('id')) == str(self._lang_id)),
+                             names[0].get('value') if names else '')
+            states[int(row['id'])] = {'name': names or '', 'shipped': str(row.get('shipped')) == '1'}
+        return states
 
     def get_customer(self, customer_id):
         """Dati cliente PS."""
-        data = self._get_json(f'customers/{customer_id}')
-        return data.get('customer', {})
+        return self._get_one('customers', 'customer', customer_id)
 
     def get_address(self, address_id):
         """Indirizzo PS."""
-        data = self._get_json(f'addresses/{address_id}')
-        return data.get('address', {})
+        return self._get_one('addresses', 'address', address_id)
 
     def get_country(self, country_id):
         """Paese PS (per mappare il country_id Odoo)."""
-        data = self._get_json(f'countries/{country_id}')
-        return data.get('country', {})
+        return self._get_one('countries', 'country', country_id)
 
     @staticmethod
     def order_state_label(state_id):

@@ -15,6 +15,7 @@ class SaleOrder(models.Model):
         ('Shipped', 'Spedito'),
         ('Canceled', 'Annullato'),
         ('Unfulfillable', 'Non evadibile'),
+        ('InvoiceUnconfirmed', 'Spedito (fattura da confermare)'),
     ], string='Stato Amazon', copy=False, readonly=True)
     x_amazon_fulfillment_channel = fields.Selection([
         ('AFN', 'FBA (Amazon Logistics)'),
@@ -34,6 +35,12 @@ class SaleOrder(models.Model):
         'Ha resi Amazon', copy=False, readonly=True,
         help='Almeno un reso cliente è stato registrato per questo ordine (vedi note).',
     )
+    x_amazon_cancel_warned = fields.Boolean(copy=False, readonly=True)
+
+    # Un ordine Amazon una volta sola (2026-12-09): import ripetuti o contemporanei non lo duplicano.
+    _amazon_order_uniq = models.UniqueIndex(
+        "(x_amazon_order_id) WHERE x_amazon_order_id IS NOT NULL AND x_amazon_order_id != ''",
+        'Ordine Amazon già importato.')
 
 
 class SaleOrderLine(models.Model):

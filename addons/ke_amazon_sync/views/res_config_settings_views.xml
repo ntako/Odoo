@@ -193,10 +193,14 @@
                     </block>
 
                     <block title="Import Ordini" name="amazon_orders">
-                        <setting string="Giorni da importare"
-                                 help="Numero di giorni nel passato da cui recuperare gli ordini Amazon ad ogni import manuale.">
+                        <setting string="Primo import: ultimi N giorni"
+                                 help="Il primo import (e l'azione pianificata finché non ne è riuscito uno) prende gli ordini creati negli ultimi N giorni; poi solo quelli creati o cambiati dall'ultimo import. Per lo storico: Importa ordini → periodo.">
                             <field name="amazon_orders_days_back"/>
                             <span class="ms-2 text-muted">giorni</span>
+                        </setting>
+                        <setting string="Scarica il magazzino dagli ordini dal"
+                                 help="Gli ordini precedenti si importano confermati (analisi vendite) ma senza movimenti di magazzino: la giacenza di oggi ne tiene già conto.">
+                            <field name="amazon_orders_stock_from"/>
                         </setting>
                         <setting string="Aliquota IVA predefinita (%)"
                                  help="Aliquota IVA usata per convertire i prezzi lordi Amazon in prezzi netti Odoo (IT: 22, DE: 19, FR: 20, ES: 21). Per le righe ordine viene usata l'imposta esatta fornita da Amazon.">
