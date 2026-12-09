@@ -53,6 +53,11 @@ class PrestashopSyncLog(models.Model):
     end_date = fields.Datetime('Fine')
     duration = fields.Float('Durata (s)', compute='_compute_duration', store=True)
 
+    zero_price_tmpl_ids = fields.Many2many(
+        'product.template', 'ke_ps_log_zero_price_rel', 'log_id', 'product_tmpl_id',
+        string='Prodotti a prezzo zero', copy=False)
+    zero_price_count = fields.Integer('A prezzo zero', compute='_compute_zero_price_count')
+
     log_lines = fields.Text('Log dettagliato')
     error_summary = fields.Text('Sommario errori')
 
@@ -63,6 +68,11 @@ class PrestashopSyncLog(models.Model):
                 rec.duration = (rec.end_date - rec.start_date).total_seconds()
             else:
                 rec.duration = 0.0
+
+    @api.depends('zero_price_tmpl_ids')
+    def _compute_zero_price_count(self):
+        for rec in self:
+            rec.zero_price_count = len(rec.zero_price_tmpl_ids)
 
     def action_open(self):
         return self.action_refresh()

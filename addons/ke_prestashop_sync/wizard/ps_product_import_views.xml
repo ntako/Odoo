@@ -56,6 +56,12 @@
                     <field name="preview_count" invisible="1"/>
                 </div>
                 <div class="alert alert-warning" role="alert"
+                     invisible="not zero_price_tmpl_ids">
+                    <strong>Prodotti a prezzo zero, non verranno esportati</strong> (quelli già sul sito restano
+                    come sono). Metti il prezzo, nelle famiglie a tutte le varianti:
+                    <field name="zero_price_tmpl_ids" widget="many2many_tags" readonly="1" nolabel="1"/>
+                </div>
+                <div class="alert alert-warning" role="alert"
                      invisible="preview_count != 0">
                     Nessun prodotto verrà esportato con questi criteri: verifica il
                     magazzino, la disponibilità libera e l'opzione "Solo prodotti con

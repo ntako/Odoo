@@ -122,6 +122,20 @@ class SyncEngine:
             price = price / (1 + tax.amount / 100.0)
         return round(price, 6)
 
+    def _is_zero_price(self, tmpl):
+        """
+        Sul negozio costerebbe 0,00 € (2026-12-09: 7 prodotti online a zero): non si esporta e il suo prezzo
+        non si manda. Famiglia: basta una variante a zero, perché i prezzi delle combinazioni dipendono dal
+        padre. Il prezzo del padre a zero non conta se tutte le varianti ne hanno uno.
+        """
+        products = tmpl.product_variant_ids if self._is_configurable(tmpl) else tmpl
+        return any(self._ps_price(p) < 0.005 for p in products)
+
+    def split_zero_price(self, templates):
+        """(esportabili, a prezzo zero)."""
+        zero = templates.filtered(self._is_zero_price)
+        return templates - zero, zero
+
     def _ps_category_id(self, tmpl):
         """Categoria PS del prodotto (product.template._ke_ps_category); 0 = predefinita."""
         return tmpl._ke_ps_category().ps_id or 0
@@ -466,15 +480,22 @@ class SyncEngine:
         total = len(products)
         ok = skip = err = 0
         lines = []
+        zero_price = self.env['product.template']
 
         for i, tmpl in enumerate(products, 1):
             ps_id = tmpl.ps_product_id
             try:
                 ps_product = self.client.get_product(ps_id)
+                zero = self._is_zero_price(tmpl)
                 ps_price = float(ps_product.get('price', 0) or 0)
                 odoo_price = self._ps_price(tmpl)
 
-                if abs(ps_price - odoo_price) < 0.001:
+                if zero:
+                    # Il prezzo sul negozio (anche delle combinazioni) resta quello che è.
+                    zero_price |= tmpl
+                    lines.append(f'[PREZZO ZERO] {tmpl.display_name}: prezzo non inviato')
+                    skip += 1
+                elif abs(ps_price - odoo_price) < 0.001:
                     skip += 1
                 else:
                     self.client.update_product_price(ps_id, odoo_price)
@@ -483,7 +504,7 @@ class SyncEngine:
                     ok += 1
 
                 # --- Combinazioni: impatto prezzo ---
-                if len(tmpl.product_variant_ids) > 1:
+                if not zero and len(tmpl.product_variant_ids) > 1:
                     for variant in tmpl.product_variant_ids:
                         if not variant.ps_combination_id:
                             continue
@@ -529,6 +550,11 @@ class SyncEngine:
             try:
                 ps_price = float(self.client.get_product(variant.ps_variant_product_id).get('price', 0) or 0)
                 odoo_price = self._ps_price(variant)
+                if odoo_price < 0.005:
+                    zero_price |= variant.product_tmpl_id
+                    lines.append(f'[PREZZO ZERO] {variant.display_name}: prezzo non inviato')
+                    skip += 1
+                    continue
                 if abs(ps_price - odoo_price) < 0.001:
                     skip += 1
                     continue
@@ -545,6 +571,7 @@ class SyncEngine:
 
         log_rec.write({
             'state': 'done' if err == 0 else 'error',
+            'zero_price_tmpl_ids': [(6, 0, zero_price.ids)],
             'products_total': ok + skip + err,
             'products_updated': ok,
             'products_skipped': skip,
@@ -782,7 +809,7 @@ class SyncEngine:
 
     def export_products_to_ps(self, log_rec, product_ids=None, full_resync=False,
                               only_in_stock=False, warehouse_id=None, family_mode=None,
-                              categories_checked=False):
+                              categories_checked=False, zero_price_ids=None):
         """
         family_mode: 'combinations' | 'separate' scelto nel wizard per questo
         export (2026-11-13); vuoto = quello delle Impostazioni.
@@ -797,6 +824,7 @@ class SyncEngine:
         magazzino warehouse_id.
         categories_checked: albero delle categorie già controllato (turni successivi, export riaccodato
         dopo la sincronizzazione delle categorie).
+        zero_price_ids: prodotti a prezzo zero già esclusi nei turni precedenti, per l'avviso sul log.
         """
         self._family_mode = family_mode or None
         if not categories_checked and self._categories_first(
@@ -806,6 +834,13 @@ class SyncEngine:
         all_candidates = self.export_candidates(
             product_ids, full_resync, only_in_stock, warehouse_id)
 
+        # Prodotti a prezzo zero: non si esportano. L'elenco passa di turno in turno, così l'ultimo log li ha tutti.
+        all_candidates, zero_price = self.split_zero_price(all_candidates)
+        lines = [f'[PREZZO ZERO] {t.display_name}: non esportato' for t in zero_price]
+        skipped = len(zero_price)
+        zero_price |= self.env['product.template'].browse(zero_price_ids or []).exists()
+        log_rec.write({'zero_price_tmpl_ids': [(6, 0, zero_price.ids)]})
+
         # In modalità "Solo nuovi" la lista si riduce da sola man mano che i
         # prodotti ricevono ps_product_id: si lavora a lotti e si riaccoda un
         # export per il resto, così non si supera il limite di tempo del cron.
@@ -814,12 +849,12 @@ class SyncEngine:
         remaining = len(all_candidates) - len(products)
 
         total = len(products)
-        created = updated = skipped = err = 0
-        lines = []
+        created = updated = err = 0
         started = self._start_turn()
         time_cut = False
         requeue = dict(full_resync=full_resync, only_in_stock=only_in_stock,
-                       warehouse_id=warehouse_id, family_mode=family_mode, categories_checked=True)
+                       warehouse_id=warehouse_id, family_mode=family_mode, categories_checked=True,
+                       zero_price_ids=zero_price.ids)
 
         for i, tmpl in enumerate(products, 1):
             if i > 1 and time.monotonic() - started > self._EXPORT_TIME_BUDGET_S:
@@ -875,7 +910,7 @@ class SyncEngine:
                 label=f'Export prodotti → PS (segue) — '
                       f'{fields.Datetime.now().strftime("%d/%m/%Y %H:%M")}',
                 only_in_stock=only_in_stock, warehouse_id=warehouse_id, family_mode=family_mode,
-                categories_checked=True,
+                categories_checked=True, zero_price_ids=zero_price.ids,
             )
 
         # --- Ultimo turno: albero delle categorie del sito (2026-11-17) ---

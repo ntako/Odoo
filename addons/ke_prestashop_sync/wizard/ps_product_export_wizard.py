@@ -46,6 +46,8 @@ class PsProductExportWizard(models.TransientModel):
     preview_count = fields.Integer(
         string='Prodotti da esportare', compute='_compute_preview')
     preview_info = fields.Char(compute='_compute_preview')
+    zero_price_tmpl_ids = fields.Many2many(
+        'product.template', string='Non esportati: prezzo zero', compute='_compute_preview')
 
     @api.model
     def _default_warehouse_id(self):
@@ -65,7 +67,7 @@ class PsProductExportWizard(models.TransientModel):
         for wiz in self:
             try:
                 pids = wiz.product_ids.ids if wiz.export_mode == 'selected' else None
-                count = len(engine.export_candidates(
+                products, zero_price = engine.split_zero_price(engine.export_candidates(
                     product_ids=pids,
                     full_resync=wiz.export_mode == 'full_resync',
                     only_in_stock=wiz.only_in_stock,
@@ -73,9 +75,12 @@ class PsProductExportWizard(models.TransientModel):
                 ))
             except Exception:  # noqa: BLE001 - l'anteprima non deve bloccare il wizard
                 wiz.preview_count = -1
+                wiz.zero_price_tmpl_ids = False
                 wiz.preview_info = 'Impossibile calcolare l\'anteprima (vedi log).'
                 continue
+            count = len(products)
             wiz.preview_count = count
+            wiz.zero_price_tmpl_ids = zero_price
             scope = (
                 f'disponibilità libera > 0 in "{wiz.warehouse_id.display_name}"'
                 if wiz.only_in_stock and wiz.warehouse_id

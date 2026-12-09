@@ -342,6 +342,49 @@ class TestSyncEngine(TransactionCase):
         self.assertTrue(tmpl.ps_product_id)
         self.assertEqual(len(self.client.created_products), 1)
 
+    def test_zero_price_not_exported(self):
+        """2026-12-09: prodotti online a 0,00 €. Non si esportano e restano segnalati fino all'ultimo turno."""
+        Tmpl = self.env['product.template']
+        zero = Tmpl.create({'name': 'ZZP zero', 'list_price': 0.0, 'type': 'consu'})
+        good = Tmpl.create({'name': 'ZZP buono', 'list_price': 4.0, 'type': 'consu'})
+        attr = self.env['product.attribute'].create({
+            'name': 'ZZP misura', 'value_ids': [(0, 0, {'name': n}) for n in ('A', 'B')]})
+        family = Tmpl.create({
+            'name': 'ZZP famiglia', 'list_price': 5.0, 'type': 'consu', 'attribute_line_ids': [
+                (0, 0, {'attribute_id': attr.id, 'value_ids': [(6, 0, attr.value_ids.ids)]})]})
+        prices = {family.product_variant_ids[0].id: 0.0}
+        real = SyncEngine._ps_price
+
+        def ps_price(engine, product):
+            if product._name == 'product.product' and product.id in prices:
+                return prices[product.id]
+            return real(engine, product)
+
+        with patch.object(SyncEngine, '_ps_price', ps_price):
+            self.assertTrue(self.engine._is_zero_price(family), 'basta una variante a zero')
+            prices.clear()
+            self.assertFalse(self.engine._is_zero_price(family))
+        earlier = Tmpl.create({'name': 'ZZP turno prima', 'list_price': 0.0, 'type': 'consu'})
+        log = self._log('export_products')
+        self.engine.export_products_to_ps(log, product_ids=(zero + good).ids, zero_price_ids=earlier.ids)
+        self.assertEqual([kw['name'] for kw in self.client.created_products], ['ZZP buono'])
+        self.assertFalse(zero.ps_product_id)
+        self.assertEqual(log.zero_price_tmpl_ids, zero + earlier)
+        self.assertEqual((log.state, log.products_created, log.products_skipped, log.zero_price_count), ('done', 1, 1, 2))
+        self.assertIn('[PREZZO ZERO] ZZP zero', log.log_lines)
+
+        wiz = self.env['ke.ps.product.export'].create({
+            'export_mode': 'selected', 'product_ids': [(6, 0, (zero + good).ids)], 'only_in_stock': False})
+        self.assertEqual((wiz.preview_count, wiz.zero_price_tmpl_ids.ids), (1, zero.ids))
+
+    def test_zero_price_not_sent_by_price_sync(self):
+        tmpl = self.env['product.template'].create({
+            'name': 'ZZP sync', 'ps_product_id': 101, 'list_price': 0.0, 'type': 'consu'})
+        log = self._log('sync_prices')
+        self.engine.sync_prices_to_prestashop(log)
+        self.assertNotIn(101, [ps_id for ps_id, _price in self.client.price_updates])
+        self.assertIn(tmpl, log.zero_price_tmpl_ids)
+
     def test_sync_prices_clears_orphaned_link(self):
         self.client.missing_ids = {888}
         tmpl = self.env['product.template'].create({

@@ -25,6 +25,7 @@
                 <field name="products_created"/>
                 <field name="products_updated"/>
                 <field name="products_error"/>
+                <field name="zero_price_count" decoration-danger="zero_price_count"/>
                 <field name="start_date"/>
                 <field name="duration" string="Durata (s)"/>
             </list>
@@ -63,6 +64,13 @@
                          invisible="not (state == 'running' and cancel_requested)">
                         Interruzione richiesta: la sincronizzazione si fermerà a breve.
                     </div>
+                    <div class="alert alert-warning" role="alert"
+                         invisible="not zero_price_count">
+                        <strong><field name="zero_price_count" readonly="1" class="oe_inline"/>
+                        prodotti a prezzo zero</strong> saltati: non sono stati esportati, o il loro prezzo non è
+                        stato inviato. Quelli già sul sito restano come sono. Elenco nella scheda
+                        "Prezzo zero": metti il prezzo (nelle famiglie, a tutte le varianti) e riesporta.
+                    </div>
                     <group>
                         <group>
                             <field name="sync_type"/>
@@ -97,6 +105,16 @@
                         </group>
                     </group>
                     <notebook>
+                        <page string="Prezzo zero" invisible="not zero_price_count">
+                            <field name="zero_price_tmpl_ids" readonly="1">
+                                <list>
+                                    <field name="default_code"/>
+                                    <field name="name"/>
+                                    <field name="list_price"/>
+                                    <field name="ps_product_id"/>
+                                </list>
+                            </field>
+                        </page>
                         <page string="Log dettagliato">
                             <field name="log_lines" widget="text"
                                    style="font-family: monospace; font-size: 12px;"/>
