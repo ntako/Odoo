@@ -24,6 +24,7 @@ import time
 from datetime import datetime, timezone
 
 import requests
+from markupsafe import Markup
 
 from odoo import fields
 from odoo.exceptions import UserError
@@ -5518,10 +5519,10 @@ class SyncEngine:
         if order.state == 'draft':
             if not order.order_line.filtered(lambda l: l.product_id and not l.display_type):
                 if notify:
-                    order.message_post(body=(
+                    order.message_post(body=Markup(
                         '<b>Ordine non confermato automaticamente</b><br/>'
-                        'Nessuna riga prodotto abbinata (solo righe "[NON TROVATO]"): collega lo SKU/ASIN al '
-                        'prodotto e conferma l\'ordine a mano.'))
+                        'Nessuna riga prodotto abbinata (righe mancanti o solo "[NON TROVATO]"): collega lo '
+                        'SKU/ASIN al prodotto e conferma l\'ordine a mano.'))
                 return
             order.action_confirm()
             # action_confirm() porta date_order a oggi: si rimette la data di acquisto Amazon.
@@ -5539,9 +5540,9 @@ class SyncEngine:
                 picking.with_context(skip_immediate=True, skip_backorder=True, **self._NO_CUSTOMER_MESSAGES)._action_done()
             except Exception as e:
                 _log.warning('Validazione consegna %s fallita: %s', picking.name, e)
-                order.message_post(body=(
-                    f'<b>Attenzione: consegna non convalidata</b><br/>Spedito su Amazon, ma {picking.name} non si è '
-                    f'convalidata da sola: {e}<br/>Va convalidata a mano.'))
+                order.message_post(body=Markup(
+                    '<b>Attenzione: consegna non convalidata</b><br/>Spedito su Amazon, ma {} non si è '
+                    'convalidata da sola: {}<br/>Va convalidata a mano.').format(picking.name, str(e)))
 
     def _no_stock_moves(self, order):
         """Ordine FBA: la consegna si annulla, nessuna riserva né movimento (vedi _apply_amazon_status)."""
@@ -5578,8 +5579,8 @@ class SyncEngine:
         if order.picking_ids.filtered(lambda p: p.state == 'done'):
             if not order.x_amazon_cancel_warned:
                 order.write({'x_amazon_cancel_warned': True})
-                order.message_post(body='<b>Annullato su Amazon</b> dopo che la consegna è stata convalidata in Odoo: '
-                                        'se la merce rientra registra il reso.')
+                order.message_post(body=Markup('<b>Annullato su Amazon</b> dopo che la consegna è stata convalidata in Odoo: '
+                                        'se la merce rientra registra il reso.'))
             return
         order._action_cancel()
 
