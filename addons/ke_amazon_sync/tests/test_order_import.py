@@ -75,6 +75,21 @@ class TestOrderImport(TransactionCase):
         self.assertEqual(order.state, 'sale', 'già uscita: non si annulla')
         self.assertTrue(order.x_amazon_cancel_warned)
 
+    def test_fba_order_no_reservation_no_move(self):
+        """FBA: confermato, ma la giacenza FBA la aggiorna la Sync Giacenze FBA, non gli ordini."""
+        fba = self.env['stock.warehouse'].create({'name': 'ZZ FBA', 'code': 'ZFBA'})
+        self.env.company.amazon_fba_warehouse_id = fba
+        self.marketplace.fba_warehouse_id = fba
+        self.env['stock.quant']._update_available_quantity(self.product, fba.lot_stock_id, 5)
+        order = self._run('Unshipped', channel='AFN')
+        self.assertEqual(order.state, 'sale', 'confermato: conta nelle analisi vendite')
+        self.assertEqual(order.picking_ids.state, 'cancel', 'nessuna riserva')
+        self._run('Shipped', channel='AFN')
+        self.assertEqual(len(order.picking_ids), 1)
+        self.assertEqual(self.product.with_context(warehouse_id=fba.id).qty_available, 5, 'nessun movimento')
+        self._run('Canceled', channel='AFN')
+        self.assertEqual(order.state, 'cancel')
+
     def test_orders_before_stock_start_do_not_move_stock(self):
         """Primo import / storico: ordini già spediti prima della data non scaricano di nuovo il magazzino."""
         self.env['ir.config_parameter'].sudo().set_param('ke_amazon_sync.orders_stock_from', '2026-12-05')

@@ -5501,10 +5501,13 @@ class SyncEngine:
 
     def _apply_amazon_status(self, order, status, notify=False):
         """
-        Stato Amazon → ordine Odoo (2026-12-09, deciso con l'utente), FBA e FBM allo stesso modo:
-        - da spedire: confermato, la merce resta riservata nel magazzino del canale (FBA o FBM);
+        Stato Amazon → ordine Odoo (2026-12-09, deciso con l'utente):
+        - da spedire: confermato, la merce resta riservata nel magazzino FBM;
         - spedito: consegna convalidata, la merce esce dal magazzino;
         - annullato: annullato in Odoo, se la merce non è già uscita (altrimenti un avviso sull'ordine).
+        Ordini FBA (2026-12-10): solo confermati, nessuna riserva né movimento. La giacenza FBA in Odoo la
+        allinea la Sync Giacenze FBA ai numeri di Amazon, che ha già tolto la merce venduta: scaricarla
+        anche dagli ordini la toglierebbe due volte.
         Nessuna fattura automatica: si decide più avanti con il commercialista.
         """
         if status == 'Canceled':
@@ -5524,7 +5527,7 @@ class SyncEngine:
             # action_confirm() porta date_order a oggi: si rimette la data di acquisto Amazon.
             if order.x_amazon_purchase_date:
                 order.write({'date_order': order.x_amazon_purchase_date})
-        if self._before_stock_start(order):
+        if self._no_stock_moves(order) or self._before_stock_start(order):
             return
         if status not in self._SHIPPED_STATUSES:
             return
@@ -5539,6 +5542,18 @@ class SyncEngine:
                 order.message_post(body=(
                     f'<b>Attenzione: consegna non convalidata</b><br/>Spedito su Amazon, ma {picking.name} non si è '
                     f'convalidata da sola: {e}<br/>Va convalidata a mano.'))
+
+    def _no_stock_moves(self, order):
+        """Ordine FBA: la consegna si annulla, nessuna riserva né movimento (vedi _apply_amazon_status)."""
+        if order.x_amazon_fulfillment_channel != 'AFN':
+            return False
+        pickings = order.picking_ids.filtered(lambda p: p.state not in ('done', 'cancel'))
+        if pickings:
+            pickings.action_cancel()
+            order.message_post(body='Ordine FBA: nessun movimento di magazzino in Odoo, la giacenza FBA la '
+                                    'aggiorna la Sync Giacenze FBA. Consegna '
+                                    f'{", ".join(pickings.mapped("name"))} annullata.')
+        return True
 
     def _before_stock_start(self, order):
         """
