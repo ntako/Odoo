@@ -1,6 +1,6 @@
 {
     'name': 'KE PrestaShop Sync',
-    'version': '19.0.3.9.0',
+    'version': '19.0.3.10.0',
     'category': 'Inventory/Configuration',
     'summary': 'Sincronizzazione prodotti, stock, prezzi, immagini e ordini con PrestaShop (WebService API)',
     'author': 'KE',

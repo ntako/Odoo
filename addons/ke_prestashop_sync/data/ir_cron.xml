@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<odoo>
+<!-- noupdate="1" (2026-12-11): i cron si creano all'installazione, poi un aggiornamento del modulo non
+     li riaccende né li spegne (prima l'aggiornamento rimetteva active=False sui cron accesi a mano). -->
+<odoo noupdate="1">
 
     <!-- Runner della coda job: esegue le sincronizzazioni accodate (manuali,
          da wizard o dai cron periodici). Attivo per default: senza questo cron
