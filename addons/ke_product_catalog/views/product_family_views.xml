@@ -181,12 +181,12 @@
                     ricreano, giacenze, ordini, inserzioni Amazon, EAN e costi restano attaccati. Il prodotto
                     rimasto vuoto viene archiviato.</p>
                 <group>
-                    <field name="source_tmpl_ids" widget="many2many_tags" invisible="1"/>
+                    <field name="source_tmpl_ids" widget="many2many_tags" invisible="1" force_save="1"/>
                     <field name="target_tmpl_id" options="{'no_create': True}"/>
                 </group>
                 <field name="line_ids" nolabel="1">
                     <list editable="bottom" create="0" delete="0">
-                        <field name="product_id" column_invisible="1"/>
+                        <field name="product_id" column_invisible="1" force_save="1"/>
                         <field name="default_code"/>
                         <field name="source_tmpl_id"/>
                         <field name="label"/>

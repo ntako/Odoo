@@ -51,8 +51,9 @@ class ProductFamilyMove(models.TransientModel):
     def _compute_preview(self):
         Tmpl = self.env['product.template']
         for wiz in self:
-            target = wiz.target_tmpl_id
-            variants = wiz.line_ids.product_id
+            # _origin: a schermo (onchange) i record collegati sono copie "nuove", non uguali ai veri.
+            target = wiz.target_tmpl_id._origin
+            variants = wiz.line_ids.product_id._origin
             if not target:
                 wiz.preview, wiz.blocked = 'Scegli la famiglia di destinazione.', True
                 continue
@@ -65,7 +66,7 @@ class ProductFamilyMove(models.TransientModel):
             for line in wiz.line_ids:
                 out.append(f'  + {line.default_code or line.product_id.display_name}: '
                            f'"{line.label or "?"}" (da "{line.source_tmpl_id.name}")')
-            gone = wiz.source_tmpl_ids.filtered(lambda t: not (t.product_variant_ids - variants))
+            gone = wiz.source_tmpl_ids._origin.filtered(lambda t: not (t.product_variant_ids - variants))
             if gone:
                 out.append('Restano vuoti e vengono archiviati: ' + ', '.join(f'"{t.name}"' for t in gone))
                 if 'ps_product_id' in gone._fields and gone.filtered('ps_product_id'):
@@ -79,11 +80,11 @@ class ProductFamilyMove(models.TransientModel):
     def _problems(self):
         self.ensure_one()
         Tmpl = self.env['product.template']
-        target, variants = self.target_tmpl_id, self.line_ids.product_id
+        target, variants = self.target_tmpl_id._origin, self.line_ids.product_id._origin
         out = []
         if not variants:
             out.append('nessuna variante da spostare')
-        if target in self.source_tmpl_ids:
+        if target in self.source_tmpl_ids._origin:
             out.append('la famiglia di destinazione è tra i prodotti da spostare')
         out += Tmpl._ke_family_blockers(target, variants)
         # Etichette: uniche tra loro e rispetto a quelle già nella famiglia.

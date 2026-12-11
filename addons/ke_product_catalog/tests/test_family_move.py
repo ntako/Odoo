@@ -1,5 +1,5 @@
 """Applicazione delle proposte di famiglia: spostamento delle varianti (2026-11-20)."""
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import Form, TransactionCase, tagged
 
 
 @tagged('post_install', '-at_install')
@@ -107,15 +107,20 @@ class TestFamilyMove(TransactionCase):
 
         Wizard = self.env['ke.product.family.move'].with_context(
             active_model='product.template', active_ids=alone.ids)
-        wiz = Wizard.create({'target_tmpl_id': fam.id})
+        # Come dalla schermata (onchange e salvataggio): campi in sola lettura salvati, confronti sui veri record.
+        form = Form(Wizard)
+        form.target_tmpl_id = fam
+        with form.line_ids.edit(0) as line:
+            self.assertEqual(line.label, 'ZZF-O', 'prodotto semplice: di partenza il codice')
+            line.label = 'b'
+        self.assertTrue(form.blocked, 'etichetta già nella famiglia')
+        self.assertIn('già usata', form.preview)
+        with form.line_ids.edit(0) as line:
+            line.label = 'O'
+        self.assertFalse(form.blocked)
+        self.assertIn('vengono archiviati', form.preview)
+        wiz = form.save()
         self.assertEqual(wiz.line_ids.product_id, orange)
-        self.assertEqual(wiz.line_ids.label, 'ZZF-O', 'prodotto semplice: di partenza il codice')
-        wiz.line_ids.label = 'b'
-        self.assertTrue(wiz.blocked, 'etichetta già nella famiglia')
-        self.assertIn('già usata', wiz.preview)
-        wiz.line_ids.label = 'O'
-        self.assertFalse(wiz.blocked)
-        self.assertIn('vengono archiviati', wiz.preview)
 
         wiz.action_move()
         self.assertEqual(orange.product_tmpl_id, fam, 'stessa variante, spostata')
