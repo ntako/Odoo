@@ -489,17 +489,43 @@ class SyncEngine:
     # 2. Sync prezzi Odoo → PrestaShop
     # ------------------------------------------------------------------
 
+    def _ps_prices(self, product_ids, combo_ids):
+        """Prezzi PS di prodotti e combinazioni letti in blocco (2026-12-11). Se la lettura in blocco non
+        riesce si torna alla lettura uno per uno (dizionari vuoti), lenta ma come prima."""
+        try:
+            return (self.client.get_product_prices(product_ids),
+                    self.client.get_combination_prices(combo_ids))
+        except Exception as exc:   # noqa: BLE001
+            _log.warning('sync_prices: lettura prezzi in blocco non riuscita, uno per uno: %s', exc)
+            return {}, {}
+
+    def _ps_product_price(self, ps_prices, ps_id):
+        """Prezzo PS del prodotto: dalla lettura in blocco; se lì non c'è, dalla scheda (che dice se il
+        prodotto non esiste più su PS: PsResourceNotFound, il collegamento si azzera)."""
+        price = ps_prices.get(ps_id)
+        if price is None:
+            price = float(self.client.get_product(ps_id).get('price', 0) or 0)
+        return price
+
     def sync_prices_to_prestashop(self, log_rec):
         """
         Per ogni prodotto Odoo con ps_product_id > 0 e ps_sync_enabled=True,
         confronta list_price con il prezzo su PS e aggiorna se diverso.
         Per i prodotti configurabili allinea anche l'impatto prezzo (price_extra)
-        di ogni combinazione collegata.
+        di ogni combinazione collegata. I prezzi PS si leggono in blocco all'inizio (_ps_prices).
         """
         products = self._product_templates([
             ('ps_product_id', '>', 0),
             ('ps_sync_enabled', '=', True),
         ])
+        separate = self.env['product.product'].search([
+            ('ps_variant_product_id', '>', 0), ('product_tmpl_id.ps_sync_enabled', '=', True)]
+            + self._published_brand_domain('product_tmpl_id.'))
+        combos = products.filtered(lambda t: len(t.product_variant_ids) > 1).product_variant_ids.filtered(
+            'ps_combination_id')
+        ps_prices, combo_prices = self._ps_prices(
+            products.mapped('ps_product_id') + separate.mapped('ps_variant_product_id'),
+            combos.mapped('ps_combination_id'))
 
         total = len(products)
         ok = skip = err = 0
@@ -509,9 +535,8 @@ class SyncEngine:
         for i, tmpl in enumerate(products, 1):
             ps_id = tmpl.ps_product_id
             try:
-                ps_product = self.client.get_product(ps_id)
+                ps_price = self._ps_product_price(ps_prices, ps_id)
                 zero = self._is_zero_price(tmpl)
-                ps_price = float(ps_product.get('price', 0) or 0)
                 odoo_price = self._ps_price(tmpl)
 
                 if zero:
@@ -534,8 +559,9 @@ class SyncEngine:
                             continue
                         try:
                             impact = round(self._ps_price(variant) - odoo_price, 6)
-                            combo = self.client.get_combination(variant.ps_combination_id)
-                            cur = float(combo.get('price', 0) or 0)
+                            cur = combo_prices.get(variant.ps_combination_id)
+                            if cur is None:
+                                cur = float(self.client.get_combination(variant.ps_combination_id).get('price', 0) or 0)
                             if abs(cur - impact) < 0.001:
                                 skip += 1
                                 continue
@@ -569,11 +595,9 @@ class SyncEngine:
                 self._finalize_cancelled(log_rec, lines, counters)
                 return ok, skip, err
 
-        for variant in self.env['product.product'].search([
-                ('ps_variant_product_id', '>', 0), ('product_tmpl_id.ps_sync_enabled', '=', True)]
-            + self._published_brand_domain('product_tmpl_id.')):
+        for variant in separate:
             try:
-                ps_price = float(self.client.get_product(variant.ps_variant_product_id).get('price', 0) or 0)
+                ps_price = self._ps_product_price(ps_prices, variant.ps_variant_product_id)
                 odoo_price = self._ps_price(variant)
                 if odoo_price < 0.005:
                     zero_price |= variant.product_tmpl_id

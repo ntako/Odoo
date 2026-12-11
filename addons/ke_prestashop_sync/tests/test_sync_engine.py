@@ -58,6 +58,23 @@ class TestPsApiClient(TransactionCase):
         with patch.object(PsApiClient, '_get_json', return_value=[]):
             self.assertEqual(client.get_order(3), {})
 
+    def test_bulk_prices_in_chunks(self):
+        """Prezzi letti in blocco, 100 id per richiesta, solo id e prezzo (2026-12-11)."""
+        client = PsApiClient.__new__(PsApiClient)
+        calls = []
+
+        def fake_get(_self, resource, params=None):
+            calls.append((resource, params['display']))
+            ids = params['filter[id]'].strip('[]').split('|')
+            return {resource: [{'id': i, 'price': '1.500000'} for i in ids if i != '7']}
+
+        with patch.object(PsApiClient, '_get_json', fake_get):
+            prices = client.get_product_prices(list(range(1, 251)) + [0, 5])
+            self.assertEqual(client.get_combination_prices([]), {})
+        self.assertEqual(calls, [('products', '[id,price]')] * 3)
+        self.assertEqual((len(prices), prices[1]), (249, 1.5))
+        self.assertNotIn(7, prices, 'id che PS non restituisce: mancano')
+
     def test_clean_reference(self):
         self.assertEqual(PsApiClient._clean_reference('ART#12=3;{x}'), 'ART123x')
         self.assertEqual(len(PsApiClient._clean_reference('R' * 100)), 64)
@@ -115,6 +132,12 @@ class FakePsClient:
             'name': [{'id': 1, 'value': 'Prodotto Test'}],
             'description_short': [{'id': 1, 'value': '<p>Descrizione</p>'}],
         }
+
+    def get_product_prices(self, ps_ids):
+        return {i: 9.99 for i in ps_ids if i not in self.missing_ids}
+
+    def get_combination_prices(self, combo_ids):
+        return {i: 0.0 for i in combo_ids}
 
     def get_product_name(self, product_dict):
         names = product_dict.get('name')
@@ -618,6 +641,23 @@ class TestSyncEngine(TransactionCase):
         })
         self.engine.sync_prices_to_prestashop(self._log('sync_prices'))
         self.assertEqual(self.client.price_updates, [(101, 12.50)])
+
+    def test_sync_prices_reads_prices_in_bulk(self):
+        """La scheda del prodotto si legge solo se il prezzo non è arrivato in blocco (2026-12-11)."""
+        self.client.missing_ids = {888}
+        self.env['product.template'].create({
+            'name': 'ZZB in blocco', 'ps_product_id': 101, 'list_price': 12.50, 'type': 'consu'})
+        orphan = self.env['product.template'].create({
+            'name': 'ZZB orfano', 'ps_product_id': 888, 'list_price': 5.0, 'type': 'consu'})
+        single = []
+        get_product = self.client.get_product
+        self.client.get_product = lambda ps_id: single.append(ps_id) or get_product(ps_id)
+        log = self._log('sync_prices')
+        self.engine.sync_prices_to_prestashop(log)
+        self.assertIn((101, 12.50), self.client.price_updates)
+        self.assertNotIn(101, single)
+        self.assertEqual(single.count(888), 1, 'non arrivato in blocco: letto uno per uno')
+        self.assertEqual(orphan.ps_product_id, 0, 'non esiste su PS: collegamento azzerato come prima')
 
     def test_queue_enqueue_and_run(self):
         Log = self.env['ke.prestashop.sync.log']

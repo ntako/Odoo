@@ -198,6 +198,35 @@ class PsApiClient:
         """Dettaglio prodotto come dict JSON."""
         return self._get_one('products', 'product', ps_id)
 
+    # Id per richiesta nelle letture in blocco (filtro nell'indirizzo: 100 id stanno larghi).
+    _BULK_IDS = 100
+
+    def _bulk_prices(self, resource, ids):
+        """
+        {id: prezzo} letti in blocco, _BULK_IDS per richiesta, solo id e prezzo (2026-12-11). La sync prezzi
+        leggeva la scheda completa di ogni prodotto e ogni combinazione una per una (oltre 4.000 richieste):
+        superava il tempo massimo dei cron e si fermava sempre a metà. Gli id che PS non restituisce mancano.
+        """
+        ids = sorted({int(i) for i in ids if i})
+        out = {}
+        for start in range(0, len(ids), self._BULK_IDS):
+            chunk = ids[start:start + self._BULK_IDS]
+            data = self._get_json(resource, {'display': '[id,price]',
+                                             'filter[id]': '[' + '|'.join(map(str, chunk)) + ']'})
+            for row in self._rows(data, resource):
+                # Riga senza prezzo: meglio rileggerla uno per uno che prenderla per zero e riscrivere tutto.
+                if row.get('id') and row.get('price') not in (None, ''):
+                    out[int(row['id'])] = float(row['price'])
+        return out
+
+    def get_product_prices(self, ps_ids):
+        """Prezzo base (senza tasse) di più prodotti: {id prodotto: prezzo}."""
+        return self._bulk_prices('products', ps_ids)
+
+    def get_combination_prices(self, combo_ids):
+        """Impatto prezzo di più combinazioni: {id combinazione: impatto}."""
+        return self._bulk_prices('combinations', combo_ids)
+
     def get_product_name(self, product_dict):
         """Estrae il nome nella lingua configurata (fallback: prima disponibile)."""
         names = product_dict.get('name', [])
