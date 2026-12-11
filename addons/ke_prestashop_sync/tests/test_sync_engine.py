@@ -452,6 +452,30 @@ class TestSyncEngine(TransactionCase):
         self.engine.export_products_to_ps(self._log('export_products'))
         self.assertIn((999, 0), self.client.deactivated)
 
+    def test_brand_not_published_on_site(self):
+        """Marca "Non pubblicare sul sito" (2026-12-11, Seac): fuori da export e sync, da spegnere su PS."""
+        Brand = self.env['ke.product.brand']
+        seac = Brand.create({'name': 'ZZ Seac', 'ps_exclude': True})
+        other = Brand.create({'name': 'ZZ Altra'})
+        Tmpl = self.env['product.template']
+        hidden = Tmpl.create({'name': 'ZZ Maschera', 'type': 'consu', 'ps_product_id': 9001, 'ke_brand_id': seac.id})
+        shown = Tmpl.create({'name': 'ZZ Mulinello', 'type': 'consu', 'ps_product_id': 9002, 'ke_brand_id': other.id})
+        no_brand = Tmpl.create({'name': 'ZZ Senza marca', 'type': 'consu', 'ps_product_id': 9003})
+        unticked = Tmpl.create({'name': 'ZZ Tolto', 'type': 'consu', 'ps_product_id': 9004, 'ps_sync_enabled': False})
+        new_seac = Tmpl.create({'name': 'ZZ Pinne nuove', 'type': 'consu', 'ke_brand_id': seac.id})
+
+        mine = [('id', 'in', (hidden | shown | no_brand | unticked | new_seac).ids)]
+        synced = self.engine._product_templates([('ps_product_id', '>', 0), ('ps_sync_enabled', '=', True)] + mine)
+        self.assertEqual(synced, shown | no_brand, 'prezzi, giacenze e immagini: niente Seac, i senza marca restano')
+
+        to_export = Tmpl.search([('ps_sync_enabled', '=', True)] + self.engine._published_brand_domain() + mine)
+        self.assertNotIn(new_seac, to_export, 'un prodotto Seac nuovo non va sul negozio')
+        self.assertIn(no_brand, to_export)
+
+        gone, _variants = self.engine._unpublished_on_ps()
+        self.assertEqual(gone & (hidden | shown | no_brand | unticked), hidden | unticked,
+                         'da spegnere su PS: marca esclusa e "Sync PS attiva" tolta')
+
     def _ps_order_product(self):
         product = self.env['product.template'].create({
             'name': 'Prodotto Test', 'ps_product_id': 101, 'list_price': 9.99, 'type': 'consu',

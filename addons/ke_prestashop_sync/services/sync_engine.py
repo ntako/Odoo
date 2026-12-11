@@ -74,8 +74,30 @@ class SyncEngine:
 
     def _product_templates(self, domain):
         """Prodotti già su PS per le sync di giacenze/prezzi/immagini: tutti,
-        anche a giacenza zero (va azzerata anche su PS)."""
-        return self.env['product.template'].search(domain)
+        anche a giacenza zero (va azzerata anche su PS). Mai quelli delle marche
+        "Non pubblicare sul sito"."""
+        return self.env['product.template'].search(domain + self._published_brand_domain())
+
+    def _published_brand_domain(self, prefix=''):
+        """Esclude le marche "Non pubblicare sul sito" (2026-12-11). I prodotti senza marca restano."""
+        excluded = self.env['ke.product.brand'].with_context(active_test=False).search(
+            [('ps_exclude', '=', True)]).ids
+        return [(f'{prefix}ke_brand_id', 'not in', excluded)] if excluded else []
+
+    def _unpublished_on_ps(self):
+        """Prodotti già su PS da togliere dal negozio: archiviati in Odoo, "Sync PS attiva" tolta,
+        oppure marca "Non pubblicare sul sito" (2026-12-11)."""
+        Tmpl = self.env['product.template'].with_context(active_test=False)
+        excluded = self.env['ke.product.brand'].with_context(active_test=False).search(
+            [('ps_exclude', '=', True)]).ids
+        domain = ['|', '|', ('active', '=', False), ('ps_sync_enabled', '=', False),
+                  ('ke_brand_id', 'in', excluded or [0])]
+        templates = Tmpl.search([('ps_product_id', '>', 0)] + domain)
+        variants = self.env['product.product'].with_context(active_test=False).search(
+            [('ps_variant_product_id', '>', 0)]
+            + ['|', '|', ('product_tmpl_id.active', '=', False), ('product_tmpl_id.ps_sync_enabled', '=', False),
+               ('product_tmpl_id.ke_brand_id', 'in', excluded or [0])])
+        return templates, variants
 
     # ------------------------------------------------------------------
     # Giacenza, prezzo, categoria, marca
@@ -437,7 +459,8 @@ class SyncEngine:
 
         # Modalità prodotti separati: le varianti col loro prodotto PS.
         variants = self.env['product.product'].search([
-            ('ps_variant_product_id', '>', 0), ('product_tmpl_id.ps_sync_enabled', '=', True)])
+            ('ps_variant_product_id', '>', 0), ('product_tmpl_id.ps_sync_enabled', '=', True)]
+            + self._published_brand_domain('product_tmpl_id.'))
         if variants:
             qty_v = self._free_qty_by_variant(variants)
             for variant in variants:
@@ -547,7 +570,8 @@ class SyncEngine:
                 return ok, skip, err
 
         for variant in self.env['product.product'].search([
-                ('ps_variant_product_id', '>', 0), ('product_tmpl_id.ps_sync_enabled', '=', True)]):
+                ('ps_variant_product_id', '>', 0), ('product_tmpl_id.ps_sync_enabled', '=', True)]
+            + self._published_brand_domain('product_tmpl_id.')):
             try:
                 ps_price = float(self.client.get_product(variant.ps_variant_product_id).get('price', 0) or 0)
                 odoo_price = self._ps_price(variant)
@@ -724,7 +748,7 @@ class SyncEngine:
         else:
             wh = self._warehouse()
 
-        domain = [('type', '!=', 'service'), ('ps_sync_enabled', '=', True)]
+        domain = [('type', '!=', 'service'), ('ps_sync_enabled', '=', True)] + self._published_brand_domain()
         if product_ids:
             domain = [('id', 'in', product_ids)]
         if want_stock:
@@ -924,21 +948,20 @@ class SyncEngine:
                     label=f'Albero categorie → PS (dopo l\'export) — {fields.Datetime.now().strftime("%d/%m/%Y %H:%M")}'):
                 lines.append('[CATEGORIE] accodata la sincronizzazione dell\'albero delle categorie')
 
-        # --- Prodotti archiviati in Odoo → disattiva su PS (solo ultimo lotto) ---
+        # --- Prodotti da togliere dal negozio → disattivati su PS (solo ultimo lotto) ---
+        # Archiviati in Odoo, "Sync PS attiva" tolta o marca "Non pubblicare sul sito" (2026-12-11).
         if not time_cut and not product_ids and remaining == 0:
-            archived = self.env['product.template'].with_context(active_test=False).search([
-                ('active', '=', False),
-                ('ps_product_id', '>', 0),
-            ])
-            for tmpl in archived:
+            gone_tmpls, gone_variants = self._unpublished_on_ps()
+            for rec, ps_id in ([(t, t.ps_product_id) for t in gone_tmpls]
+                               + [(v, v.ps_variant_product_id) for v in gone_variants]):
                 try:
-                    self.client.update_product_active(tmpl.ps_product_id, 0)
-                    lines.append(f'[ARCHIVE→PS] {tmpl.name} → ps_id={tmpl.ps_product_id}')
+                    self.client.update_product_active(ps_id, 0)
+                    lines.append(f'[OFF→PS] {rec.display_name} → ps_id={ps_id}')
                     updated += 1
                 except Exception as exc:
                     _log.warning('export_products: disattivazione %s fallita: %s',
-                                 tmpl.name, exc)
-                    lines.append(f'[ERR] {tmpl.name} (disattivazione): {exc}')
+                                 rec.display_name, exc)
+                    lines.append(f'[ERR] {rec.display_name} (disattivazione): {exc}')
                     err += 1
 
         log_rec.write({

@@ -146,6 +146,12 @@ class ProductBrand(models.Model):
         help='Marca (produttore) PrestaShop associata. 0: la associa l\'export per nome, anche '
              'con i nomi alternativi, e la crea su PS se manca.',
     )
+    ps_exclude = fields.Boolean(
+        'Non pubblicare sul sito',
+        help='I prodotti di questa marca non vanno sul negozio PrestaShop (2026-12-11, es. Seac): l\'export '
+             'non li crea e disattiva su PS quelli già presenti; prezzi, giacenze e immagini non li toccano. '
+             'Sul resto (Amazon, magazzino) non cambia nulla.',
+    )
 
 
 class ResConfigSettingsPsCatalog(models.TransientModel):
