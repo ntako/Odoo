@@ -1103,6 +1103,8 @@ class SyncEngine:
             return
         Listing = self.env['ke.amazon.listing'].sudo()
         sku = data.get('sku') or False
+        # SKU = codice di un'altra variante della famiglia: l'annuncio è di quella (2026-12-10).
+        variant = Listing._right_variant_for_sku(variant, sku)
         vals = {
             'sku': sku,
             'product_type': data.get('product_type', ''),
@@ -5653,7 +5655,8 @@ class SyncEngine:
             sku_alt = sku[:-1] if sku.endswith('+') else sku + '+'
             variant = Product.search([('x_amazon_sku', '=', sku_alt)], limit=1)
         if variant:
-            return variant
+            # SKU = codice di un'altra variante della famiglia: la riga è di quella (2026-12-10).
+            return self.env['ke.amazon.listing']._right_variant_for_sku(variant, sku)
 
         # Cerca prodotto per SKU, poi ASIN (copre i rifornimenti con '+' quando
         # l'ASIN è già tracciato sul record), poi default_code, poi SKU con '+'

@@ -113,6 +113,7 @@
 
     <menuitem id="menu_amazon_section_catalog" name="Catalogo e prezzi" parent="menu_amazon_sync_root" sequence="20"/>
     <menuitem id="menu_amazon_listing" name="Inserzioni per marketplace" parent="menu_amazon_section_catalog" action="action_amazon_listing" sequence="10"/>
+    <menuitem id="menu_amazon_listing_variant_fix" name="Annunci sulla variante sbagliata" parent="menu_amazon_section_catalog" action="action_amazon_listing_variant_fix" sequence="15"/>
     <menuitem id="menu_amazon_resell_offer" name="Offerte usato (Grade &amp; Resell)" parent="menu_amazon_section_catalog" action="action_amazon_resell_offer" sequence="20"/>
     <menuitem id="menu_amazon_price_analysis" name="Analisi prezzi" parent="menu_amazon_section_catalog" action="action_amazon_price_analysis" sequence="30"/>
     <menuitem id="menu_amazon_category_map" name="Corrispondenze categorie" parent="menu_amazon_section_catalog" action="action_amazon_category_map" sequence="40"/>

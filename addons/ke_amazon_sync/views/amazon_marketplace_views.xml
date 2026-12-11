@@ -32,6 +32,7 @@
                         <field name="sequence"/>
                         <field name="fba_warehouse_id"/>
                         <field name="team_id"/>
+                        <field name="invoices_by_amazon"/>
                     </group>
                     <group string="Prezzi inviati ad Amazon">
                         <field name="pricelist_id" options="{'no_create': True}"/>

@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_amazon_listing_variant_fix_form" model="ir.ui.view">
+        <field name="name">ke.amazon.listing.variant.fix.form</field>
+        <field name="model">ke.amazon.listing.variant.fix</field>
+        <field name="arch" type="xml">
+            <form string="Annunci sulla variante sbagliata">
+                <field name="done" invisible="1"/>
+                <div class="alert alert-info" role="status" invisible="done">
+                    Annunci il cui SKU (senza "+") è il codice di un'altra variante della stessa famiglia: vanno
+                    spostati su quella, con le righe degli ordini Amazon già importate (prezzo e descrizione di
+                    Amazon restano). Ogni ordine corretto riceve una nota. Gli import faranno da soli lo stesso
+                    controllo da ora in poi.
+                </div>
+                <div class="alert alert-success" role="status" invisible="not done">
+                    <field name="result" nolabel="1"/>
+                </div>
+                <notebook>
+                    <page string="Da correggere" name="fix">
+                        <field name="line_ids" readonly="1">
+                            <list>
+                                <field name="marketplace_id"/>
+                                <field name="sku"/>
+                                <field name="status"/>
+                                <field name="current_id"/>
+                                <field name="target_id"/>
+                                <field name="order_line_count"/>
+                            </list>
+                        </field>
+                    </page>
+                    <page string="Da guardare a mano" name="doubtful">
+                        <p class="text-muted">
+                            Non si spostano in automatico: codici quasi uguali (doppioni della stessa variante),
+                            annunci incrociati tra due varianti, annunci abbinati a mano.
+                        </p>
+                        <field name="doubtful_ids" readonly="1">
+                            <list>
+                                <field name="marketplace_id"/>
+                                <field name="sku"/>
+                                <field name="status"/>
+                                <field name="current_id"/>
+                                <field name="target_id"/>
+                                <field name="order_line_count"/>
+                            </list>
+                        </field>
+                    </page>
+                </notebook>
+                <footer>
+                    <button name="action_apply" type="object" string="Correggi" class="btn-primary" invisible="done"
+                            confirm="Sposto gli annunci della scheda 'Da correggere' e le loro righe ordine sulla variante giusta?"/>
+                    <button string="Chiudi" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_amazon_listing_variant_fix" model="ir.actions.act_window">
+        <field name="name">Annunci sulla variante sbagliata</field>
+        <field name="res_model">ke.amazon.listing.variant.fix</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+</odoo>

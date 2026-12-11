@@ -100,6 +100,16 @@ class TestOrderImport(TransactionCase):
         self._run('Shipped')
         self.assertEqual(len(order.picking_ids), 1)
 
+    def test_invoiced_by_amazon_nothing_to_invoice(self):
+        """Fatture emesse da Amazon: "Nulla da fatturare", "Crea fattura" non li considera."""
+        order = self._run('Shipped', channel='AFN')
+        self.assertTrue(order.x_amazon_invoiced_by_amazon)
+        self.assertEqual(order.order_line.qty_to_invoice, 0)
+        self.assertEqual(order.invoice_status, 'no')
+        self.marketplace.invoices_by_amazon = False
+        self.assertFalse(order.x_amazon_invoiced_by_amazon)
+        self.assertEqual(order.invoice_status, 'to invoice', 'fatturato dal venditore: da fatturare')
+
     def test_cancel_before_shipping_releases_stock(self):
         order = self._run('Unshipped')
         self._run('Canceled')

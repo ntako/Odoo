@@ -13,3 +13,4 @@ from . import amazon_listing_new_wizard
 from . import amazon_base_price_wizard
 from . import amazon_category_map_import
 from . import amazon_order_import_wizard
+from . import amazon_listing_variant_fix_wizard

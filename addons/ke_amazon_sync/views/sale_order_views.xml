@@ -19,6 +19,7 @@
                             <field name="x_amazon_purchase_date" string="Data acquisto Amazon"/>
                             <field name="x_amazon_sales_channel" string="Canale di vendita"/>
                             <field name="x_amazon_has_return" string="Ha resi" widget="boolean_toggle" readonly="1"/>
+                            <field name="x_amazon_invoiced_by_amazon"/>
                         </group>
                     </group>
                 </page>

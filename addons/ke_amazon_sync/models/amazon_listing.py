@@ -1,3 +1,5 @@
+import re
+
 from odoo import api, fields, models
 
 
@@ -156,6 +158,34 @@ class AmazonListing(models.Model):
         if 'product_id' in vals and 'manual_product' not in vals and not self.env.context.get('ke_import_listing'):
             vals = dict(vals, manual_product=True)
         return super().write(vals)
+
+    @api.model
+    def _right_variant_for_sku(self, variant, sku):
+        """
+        Variante giusta per uno SKU Amazon dentro la famiglia di 'variant' (2026-12-10). Se lo SKU senza "+"
+        è esattamente il codice di UN'ALTRA variante della stessa famiglia, l'annuncio è di quella: prima
+        l'import lo lasciava sulla variante trovata per ASIN o per un altro SKU (TRA-034-82-650+, la 6500,
+        sulla variante 1500; 133 annunci su 30 famiglie nella copia del 27/11), e ordini, prezzi e giacenze
+        FBA finivano sulla taglia sbagliata.
+        Non cambia nulla (ritorna 'variant') nei casi dubbi:
+        - codici "quasi uguali" (uno inizia con l'altro: "PFS-1532034." e "PFS-1532034", "TUB-24214BIS",
+          "TUB-20105-in comune…"): doppioni della stessa variante, da guardare a mano;
+        - annunci incrociati: la variante "giusta" ha già un annuncio con il codice di quella attuale
+          (SPRO-4621-104/105 scambiati), da guardare a mano.
+        """
+        code = re.sub(r'\++$', '', (sku or '').strip())
+        if not variant or not code:
+            return variant
+        current = variant.default_code or ''
+        if current == code or (current and (current.startswith(code) or code.startswith(current))):
+            return variant
+        target = variant.product_tmpl_id.product_variant_ids.filtered(lambda v: v.default_code == code)
+        if len(target) != 1:
+            return variant
+        if current and any(re.sub(r'\++$', '', l.sku or '') == current
+                           for l in self.sudo().search([('product_id', '=', target.id)])):
+            return variant
+        return target
 
     def _price_to_send(self):
         """

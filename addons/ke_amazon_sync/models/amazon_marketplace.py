@@ -113,6 +113,12 @@ class AmazonMarketplace(models.Model):
         help='Canale degli ordini di questo marketplace nelle analisi vendite (2026-12-09). Vuoto: al primo '
              'ordine si crea "Amazon <codice>".')
 
+    invoices_by_amazon = fields.Boolean(
+        'Fatture emesse da Amazon', default=True,
+        help='Amazon emette le fatture di questo marketplace (servizio di calcolo IVA / VCS): gli ordini '
+             'importati sono "Nulla da fatturare" e "Crea fattura" non li considera, per non fare un doppione '
+             'della fattura di Amazon (2026-12-11).')
+
     def _sales_team(self):
         self.ensure_one()
         if not self.team_id:

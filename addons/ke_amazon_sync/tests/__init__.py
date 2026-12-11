@@ -38,3 +38,4 @@ from . import test_fba_qty_display
 from . import test_sync_exclusive
 from . import test_multi_attribute_family
 from . import test_order_import
+from . import test_listing_variant_fix
