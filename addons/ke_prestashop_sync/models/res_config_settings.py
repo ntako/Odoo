@@ -277,7 +277,8 @@ class ResConfigSettings(models.TransientModel):
         raise UserError('Connessione a PrestaShop riuscita!')
 
     def action_run_sync_stock(self):
-        return self._run('sync_stock', 'sync_stock_to_prestashop')
+        """Come il cron: prima l'import ordini PS, poi le quantità (vedi enqueue_stock_sync)."""
+        return self._open_log_record(self.env['ke.prestashop.sync.log'].enqueue_stock_sync(validate=True))
 
     def action_run_sync_prices(self):
         return self._run('sync_prices', 'sync_prices_to_prestashop')

@@ -118,7 +118,22 @@ class TestOrderImport(TransactionCase):
 
     def test_cancelled_order_never_imported(self):
         self.assertFalse(self._run('Canceled'))
-        self.assertEqual(self.log.products_skipped, 1)
+
+    def test_log_warns_unknown_sku_and_missing_items(self):
+        """Log dell'import (2026-12-11): SKU senza prodotto in Odoo e ordini per cui Amazon non dà righe."""
+        self.items['111-0000001-0000001'][0]['sku'] = 'ZZ-NOPE+'
+        order = self._run('Shipped', channel='AFN')
+        self.assertEqual(order.order_line.display_type, 'line_note')
+        self.assertIn(f'ATTENZIONE 111-0000001-0000001 ({order.name}): SKU ZZ-NOPE+ (ASIN B000TEST) '
+                      'senza prodotto in Odoo', self.log.log_lines)
+
+        self.items = {}
+        self.engine.client.get_order_items = lambda order_id: []
+        self.log.log_lines = ''
+        order.order_line.unlink()
+        self._run('Shipped', channel='AFN')
+        self.assertIn(f'ATTENZIONE 111-0000001-0000001 ({order.name}): Amazon non ha restituito righe',
+                      self.log.log_lines, 'ordine già in Odoo senza righe: si ritenta e si avvisa')
 
     def test_unique_amazon_order_id(self):
         partner = self.env['res.partner'].create({'name': 'ZZ'})

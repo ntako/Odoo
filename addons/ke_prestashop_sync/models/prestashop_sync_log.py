@@ -188,7 +188,7 @@ class PrestashopSyncLog(models.Model):
             self.env.cr.commit()
 
         # 2. un job per esecuzione; se ne restano altri, ri-innesca il cron
-        job = self.search([('state', '=', 'queued')], order='create_date asc', limit=1)
+        job = self.search([('state', '=', 'queued')], order='create_date asc, id asc', limit=1)
         if not job:
             return
         job._run_job()
@@ -231,15 +231,27 @@ class PrestashopSyncLog(models.Model):
     # ------------------------------------------------------------------
 
     def _cron_sync_stock(self):
-        self.enqueue('sync_stock', 'sync_stock_to_prestashop', skip_if_pending=True)
+        self.enqueue_stock_sync(skip_if_pending=True)
+
+    @api.model
+    def enqueue_stock_sync(self, validate=False, skip_if_pending=False):
+        """Sync quantità → PS, preceduta dall'import ordini PS (2026-12-11, deciso con l'utente).
+        Una vendita sul negozio abbassa subito la giacenza PS, ma Odoo la conosce solo dopo l'import
+        dell'ordine (che riserva la merce): una sync quantità nel mezzo rimanderebbe su PS la giacenza
+        di prima. In coda l'import va prima (la coda esegue un job alla volta, in ordine di creazione);
+        se un import è già in coda o in corso, la sync quantità parte dopo di lui.
+        Ritorna l'id del log della sync quantità (0 se saltata)."""
+        self._cron_import_orders(validate=validate)
+        return self.enqueue('sync_stock', 'sync_stock_to_prestashop', validate=validate,
+                            skip_if_pending=skip_if_pending)
 
     def _cron_sync_prices(self):
         self.enqueue('sync_prices', 'sync_prices_to_prestashop', skip_if_pending=True)
 
-    def _cron_import_orders(self):
+    def _cron_import_orders(self, validate=False):
         hours_back = int(self.env['ir.config_parameter'].sudo().get_param(
             'ke_prestashop_sync.orders_hours_back', '24'))
-        self.enqueue('import_orders', 'import_orders_from_ps',
+        self.enqueue('import_orders', 'import_orders_from_ps', validate=validate,
                      skip_if_pending=True, hours_back=hours_back)
 
     def _cron_sync_images(self):

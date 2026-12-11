@@ -5362,17 +5362,23 @@ class SyncEngine:
                             # creato prima del fix resterebbe altrimenti orfano per
                             # sempre, dato che questo ramo prima aggiornava solo
                             # stato/data). Ritenta il recupero righe.
-                            self._fetch_and_create_order_lines(existing, amazon_id, items_by_order_id)
+                            line_warnings = self._fetch_and_create_order_lines(
+                                existing, amazon_id, items_by_order_id)
+                        else:
+                            line_warnings = []
                         self._apply_amazon_status(existing, new_status)
                         updated += 1
                         lines.append(f'AGGIORNATO: {amazon_id} ({new_status})')
+                        lines.extend(line_warnings)
                     elif order_data.get('OrderStatus') == 'Canceled':
                         skipped += 1
                         lines.append(f'SALTATO: {amazon_id} annullato prima dell\'import')
                     else:
-                        order = self._create_amazon_sale_order(order_data, items_by_order_id)
+                        line_warnings = []
+                        order = self._create_amazon_sale_order(order_data, items_by_order_id, line_warnings)
                         created += 1
                         lines.append(f'CREATO: {amazon_id} → {order.name}')
+                        lines.extend(line_warnings)
             except Exception as exc:
                 errors += 1
                 lines.append(f'ERRORE {amazon_id}: {exc}')
@@ -5408,7 +5414,9 @@ class SyncEngine:
             dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
         return dt.strftime('%Y-%m-%d %H:%M:%S')
 
-    def _create_amazon_sale_order(self, order_data, items_by_order_id=None):
+    def _create_amazon_sale_order(self, order_data, items_by_order_id=None, log_lines=None):
+        """Crea l'ordine con le sue righe. 'log_lines' (lista del log dell'import), se data, riceve gli avvisi
+        sulle righe: Amazon senza articoli, SKU senza prodotto in Odoo."""
         amazon_id = order_data.get('AmazonOrderId', '')
         partner = self._find_or_create_amazon_partner(order_data)
 
@@ -5457,9 +5465,10 @@ class SyncEngine:
         # nuovo (self-healing anche senza il fallback in import_orders_chunk).
         with self.env.cr.savepoint():
             order = self.env['sale.order'].create(order_vals)
-            self._fetch_and_create_order_lines(order, amazon_id, items_by_order_id)
+            warnings = self._fetch_and_create_order_lines(order, amazon_id, items_by_order_id)
             self._apply_amazon_status(order, order_data.get('OrderStatus', ''), notify=True)
-
+        if log_lines is not None:
+            log_lines.extend(warnings)
         return order
 
     def _fetch_and_create_order_lines(self, order, amazon_id, items_by_order_id=None):
@@ -5474,14 +5483,22 @@ class SyncEngine:
         raro, il report copre "fino a poco fa") o se items_by_order_id non è
         stato passato affatto, ricade sulla chiamata diretta get_order_items,
         più lenta ma sempre corretta — mai un ordine senza righe per questo.
+        Ritorna le righe di avviso per il log dell'import (2026-12-11): Amazon non ha restituito
+        articoli, oppure SKU senza prodotto in Odoo (riga "[NON TROVATO]", ordine da completare a mano).
         """
         if items_by_order_id is not None and amazon_id in items_by_order_id:
-            for row in items_by_order_id[amazon_id]:
-                self._create_amazon_order_line(order, self._order_report_row_to_item(row))
-            return
-        items = self.client.get_order_items(amazon_id)
+            items = [self._order_report_row_to_item(row) for row in items_by_order_id[amazon_id]]
+        else:
+            items = self.client.get_order_items(amazon_id)
+        if not items:
+            return [f'  ATTENZIONE {amazon_id} ({order.name}): Amazon non ha restituito righe, ordine senza righe.']
+        warnings = []
         for item in items:
-            self._create_amazon_order_line(order, item)
+            if not self._create_amazon_order_line(order, item):
+                warnings.append(
+                    f'  ATTENZIONE {amazon_id} ({order.name}): SKU {item.get("SellerSKU") or "-"} '
+                    f'(ASIN {item.get("ASIN") or "-"}) senza prodotto in Odoo, riga "[NON TROVATO]".')
+        return warnings
 
     @staticmethod
     def _order_report_row_to_item(row):
@@ -6002,16 +6019,17 @@ class SyncEngine:
                 'x_amazon_asin': asin,
                 'x_amazon_order_item_id': item_id,
             })
-        else:
-            # Prodotto non trovato: riga di testo con dati completi
-            self.env['sale.order.line'].create({
-                'order_id': order.id,
-                'display_type': 'line_note',
-                'name': (
-                    f'[NON TROVATO] SKU: {sku} | ASIN: {asin} | '
-                    f'Qty: {qty} | Prezzo: {total_gross:.2f} (IVA incl.) | {title}'
-                ),
-            })
+            return True
+        # Prodotto non trovato: riga di testo con dati completi
+        self.env['sale.order.line'].create({
+            'order_id': order.id,
+            'display_type': 'line_note',
+            'name': (
+                f'[NON TROVATO] SKU: {sku} | ASIN: {asin} | '
+                f'Qty: {qty} | Prezzo: {total_gross:.2f} (IVA incl.) | {title}'
+            ),
+        })
+        return False
 
     def process_returns_report_rows(self, log_rec, rows):
         """

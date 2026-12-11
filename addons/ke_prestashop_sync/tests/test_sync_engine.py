@@ -609,6 +609,25 @@ class TestSyncEngine(TransactionCase):
         self.assertEqual(log.state, 'done')
         self.assertEqual(self.client.price_updates, [(101, 12.50)])
 
+    def test_stock_sync_runs_after_order_import(self):
+        """Sync quantità: prima l'import ordini PS, così le vendite del negozio sono già riservate (2026-12-11)."""
+        Log = self.env['ke.prestashop.sync.log']
+        stock_id = Log.enqueue_stock_sync()
+        queued = Log.search([('state', '=', 'queued')], order='create_date asc, id asc')
+        self.assertEqual(queued.mapped('sync_type'), ['import_orders', 'sync_stock'])
+        self.assertEqual(queued[1].id, stock_id)
+        ran = []
+        with patch.object(type(Log), '_run_job', lambda rec: (ran.append(rec.sync_type), rec.write({'state': 'done'}))):
+            Log._cron_run_queue()
+            Log._cron_run_queue()
+        self.assertEqual(ran, ['import_orders', 'sync_stock'])
+
+        # Import già in coda: non se ne accoda un altro, la sync quantità va comunque dopo.
+        Log.enqueue('import_orders', 'import_orders_from_ps')
+        Log.enqueue_stock_sync()
+        queued = Log.search([('state', '=', 'queued')], order='create_date asc, id asc')
+        self.assertEqual(queued.mapped('sync_type'), ['import_orders', 'sync_stock'])
+
     def test_queue_reaps_stale_running_job(self):
         Log = self.env['ke.prestashop.sync.log']
         stale = Log.create({
