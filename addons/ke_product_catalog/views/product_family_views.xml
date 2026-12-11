@@ -171,6 +171,48 @@
     <menuitem id="menu_ke_family_names" name="Nomi dal catalogo fornitore" parent="stock.menu_product_in_config_stock"
               action="action_ke_family_names_wizard" groups="product.group_product_manager" sequence="40"/>
 
+    <!-- Sposta nella famiglia (2026-12-11): prodotti selezionati dentro un'altra famiglia, a mano. -->
+    <record id="view_ke_family_move_form" model="ir.ui.view">
+        <field name="name">ke.product.family.move.form</field>
+        <field name="model">ke.product.family.move</field>
+        <field name="arch" type="xml">
+            <form string="Sposta nella famiglia">
+                <p class="text-muted">Le varianti dei prodotti selezionati entrano nella famiglia scelta: non si
+                    ricreano, giacenze, ordini, inserzioni Amazon, EAN e costi restano attaccati. Il prodotto
+                    rimasto vuoto viene archiviato.</p>
+                <group>
+                    <field name="source_tmpl_ids" widget="many2many_tags" invisible="1"/>
+                    <field name="target_tmpl_id" options="{'no_create': True}"/>
+                </group>
+                <field name="line_ids" nolabel="1">
+                    <list editable="bottom" create="0" delete="0">
+                        <field name="product_id" column_invisible="1"/>
+                        <field name="default_code"/>
+                        <field name="source_tmpl_id"/>
+                        <field name="label"/>
+                    </list>
+                </field>
+                <field name="blocked" invisible="1"/>
+                <field name="preview" nolabel="1" class="font-monospace"/>
+                <footer>
+                    <button name="action_move" type="object" string="Sposta" class="btn-primary"
+                            invisible="blocked"/>
+                    <button special="cancel" string="Annulla"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_ke_family_move" model="ir.actions.act_window">
+        <field name="name">Sposta nella famiglia…</field>
+        <field name="res_model">ke.product.family.move</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+        <field name="binding_model_id" ref="product.model_product_template"/>
+        <field name="binding_view_types">list,form</field>
+        <field name="group_ids" eval="[(4, ref('product.group_product_manager'))]"/>
+    </record>
+
     <!-- Famiglia del fornitore nella lista varianti (colonne facoltative). -->
     <record id="view_product_product_tree_ke_family" model="ir.ui.view">
         <field name="name">product.product.list.ke.family</field>

@@ -108,9 +108,10 @@ class ProductTemplate(models.Model):
         return self._ke_variant_attribute()
 
     @api.model
-    def ke_family_move(self, variants, target=None, name=None, family_name=None):
+    def ke_family_move(self, variants, target=None, name=None, family_name=None, chosen_labels=None):
         """
         Porta 'variants' nella famiglia 'target' (o in una nuova, chiamata 'name'). Ritorna la famiglia.
+        chosen_labels: {id variante: etichetta} scelte a mano (wizard "Sposta nella famiglia"); le altre come sempre.
         Da chiamare dentro un savepoint: in caso di errore non deve restare niente a metà.
         """
         variants = variants.exists()
@@ -138,7 +139,7 @@ class ProductTemplate(models.Model):
         used = set() if was_single else {self._ke_variant_label(v).casefold() for v in target.product_variant_ids}
         labels = {}
         for variant in keep | moving:
-            label = self._ke_variant_label(variant)
+            label = ((chosen_labels or {}).get(variant.id) or '').strip() or self._ke_variant_label(variant)
             for candidate in (label, f'{label} ({variant.default_code})', f'{label} (#{variant.id})'):
                 if candidate.casefold() not in used:
                     label = candidate

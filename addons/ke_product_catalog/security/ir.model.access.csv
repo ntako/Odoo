@@ -20,3 +20,5 @@ access_ke_category_propose_wizard,ke.product.category.propose.wizard,model_ke_pr
 access_ke_family_proposal_manager,ke.product.family.proposal,model_ke_product_family_proposal,product.group_product_manager,1,1,1,1
 access_ke_family_names_wizard,ke.product.family.names.wizard,model_ke_product_family_names_wizard,product.group_product_manager,1,1,1,1
 access_ke_attribute_proposal_manager,ke.product.attribute.proposal,model_ke_product_attribute_proposal,product.group_product_manager,1,1,1,1
+access_ke_family_move,ke.product.family.move,model_ke_product_family_move,product.group_product_manager,1,1,1,1
+access_ke_family_move_line,ke.product.family.move.line,model_ke_product_family_move_line,product.group_product_manager,1,1,1,1

@@ -94,3 +94,35 @@ class TestFamilyMove(TransactionCase):
         self.assertEqual(prop.state, 'pending')
         self.assertIn('Calcola proposte', result['params']['message'])
         self.assertEqual(len(t1.product_variant_ids), 1)
+
+    def test_move_wizard_simple_product_into_family(self):
+        """"Sposta nella famiglia…" (2026-12-11, SUDP-20665-O fuori dalla famiglia DTD Ballistic)."""
+        attr = self.env['product.attribute'].create({
+            'name': 'ZZF Colore', 'value_ids': [(0, 0, {'name': n}) for n in ('B', 'G')]})
+        fam = self.Tmpl.create({
+            'name': 'ZZF Ballistic COLOR B', 'list_price': 14.25, 'is_storable': True,
+            'attribute_line_ids': [(0, 0, {'attribute_id': attr.id, 'value_ids': [(6, 0, attr.value_ids.ids)]})]})
+        alone = self._simple('ZZF Ballistic COLOR O', 'ZZF-O', 14.25, ref=False, qty=4)
+        orange = alone.product_variant_id
+
+        Wizard = self.env['ke.product.family.move'].with_context(
+            active_model='product.template', active_ids=alone.ids)
+        wiz = Wizard.create({'target_tmpl_id': fam.id})
+        self.assertEqual(wiz.line_ids.product_id, orange)
+        self.assertEqual(wiz.line_ids.label, 'ZZF-O', 'prodotto semplice: di partenza il codice')
+        wiz.line_ids.label = 'b'
+        self.assertTrue(wiz.blocked, 'etichetta già nella famiglia')
+        self.assertIn('già usata', wiz.preview)
+        wiz.line_ids.label = 'O'
+        self.assertFalse(wiz.blocked)
+        self.assertIn('vengono archiviati', wiz.preview)
+
+        wiz.action_move()
+        self.assertEqual(orange.product_tmpl_id, fam, 'stessa variante, spostata')
+        self.assertEqual(orange.qty_available, 4)
+        self.assertEqual(orange.default_code, 'ZZF-O')
+        self.assertEqual(orange.product_template_attribute_value_ids.name, 'O')
+        self.assertEqual(len(fam.product_variant_ids), 3)
+        self.assertFalse(alone.active)
+        fam._create_variant_ids()
+        self.assertEqual(len(fam.with_context(active_test=False).product_variant_ids), 3, 'nessuna variante fantasma')
