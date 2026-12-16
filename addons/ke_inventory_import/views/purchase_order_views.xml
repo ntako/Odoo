@@ -11,4 +11,35 @@
             <xpath expr="//chatter" position="replace"/>
         </field>
     </record>
+
+    <!-- Export righe in Excel/CSV (2026-12-16): codice, codice fornitore, EAN e il resto, per RdP e ordini. -->
+    <record id="view_purchase_order_form_ke_export" model="ir.ui.view">
+        <field name="name">purchase.order.form.ke.export</field>
+        <field name="model">purchase.order</field>
+        <field name="inherit_id" ref="purchase.purchase_order_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <button name="action_ke_export_lines" type="object" string="Esporta Excel"
+                        invisible="not order_line"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="action_ke_purchase_export_xlsx" model="ir.actions.server">
+        <field name="name">Esporta righe in Excel</field>
+        <field name="model_id" ref="purchase.model_purchase_order"/>
+        <field name="binding_model_id" ref="purchase.model_purchase_order"/>
+        <field name="binding_view_types">list,form</field>
+        <field name="state">code</field>
+        <field name="code">action = records.action_ke_export_lines('xlsx')</field>
+    </record>
+
+    <record id="action_ke_purchase_export_csv" model="ir.actions.server">
+        <field name="name">Esporta righe in CSV</field>
+        <field name="model_id" ref="purchase.model_purchase_order"/>
+        <field name="binding_model_id" ref="purchase.model_purchase_order"/>
+        <field name="binding_view_types">list,form</field>
+        <field name="state">code</field>
+        <field name="code">action = records.action_ke_export_lines('csv')</field>
+    </record>
 </odoo>

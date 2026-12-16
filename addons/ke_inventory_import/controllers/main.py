@@ -74,3 +74,25 @@ class KeCsvUploadController(http.Controller):
             'record_id': record.id,
             'file_name': file_name,
         })
+
+
+class KePurchaseExportController(http.Controller):
+
+    @http.route('/ke_inventory_import/purchase_export', type='http', auth='user', methods=['GET'])
+    def purchase_export(self, ids='', fmt='xlsx', **kw):
+        """File Excel/CSV con le righe degli ordini a fornitore. I permessi
+        sono quelli dell'utente: chi non vede gli ordini non li scarica."""
+        from ..services import purchase_export
+        order_ids = [int(i) for i in ids.split(',') if i.strip().isdigit()]
+        orders = request.env['purchase.order'].browse(order_ids).exists()
+        orders.check_access('read')
+        rows = purchase_export.order_rows(orders)
+        if fmt == 'csv':
+            data, mime, ext = purchase_export.to_csv(rows), 'text/csv;charset=utf-8', 'csv'
+        else:
+            data = purchase_export.to_xlsx(rows)
+            mime, ext = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xlsx'
+        return request.make_response(data, headers=[
+            ('Content-Type', mime),
+            ('Content-Disposition', http.content_disposition(purchase_export.file_name(orders, ext))),
+        ])

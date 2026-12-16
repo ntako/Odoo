@@ -143,3 +143,29 @@ class TestKitBom(TransactionCase):
         wiz2.line_ids.create_bom = True
         with self.assertRaises(UserError):
             wiz2.action_prepare_components()
+
+    def test_components_from_screen(self):
+        """Come dalla schermata: le colonne in sola lettura passano dal form."""
+        kit = self.env['product.product'].create({
+            'name': 'ZZK Set Totanare Ragno', 'default_code': 'ZZK-6661301-6661304', 'is_storable': True,
+        })
+        form = Form(self.env['ke.kit.bom.wizard'].with_context(
+            active_model='product.product', active_ids=kit.ids))
+        with form.line_ids.edit(0) as line:
+            line.create_bom = True
+        wiz = form.save()
+        self.assertEqual(wiz.line_ids.missing, 'ZZK-6661301, ZZK-6661304')
+        wiz.action_prepare_components()
+
+        form = Form(wiz)
+        with form.component_ids.edit(0) as comp:
+            comp.name = 'ZZK Totanara Ragno #2.5 col. 01'
+        wiz = form.save()
+        wiz.action_create_components()
+        self.assertEqual(wiz.line_ids.state, 'ok')
+
+        form = Form(wiz)
+        wiz = form.save()
+        wiz.action_create()
+        self.assertEqual(kit.bom_ids.bom_line_ids.product_id.mapped('name'),
+                         ['ZZK Totanara Ragno #2.5 col. 01', 'ZZK Totanare Ragno – ZZK-6661304'])
