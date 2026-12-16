@@ -4,6 +4,16 @@ from odoo.exceptions import UserError
 from ..services import kit_bom
 
 
+def _short_name(name, limit=35):
+    """Inizio del nome del componente, tagliato a fine parola: i nomi
+    Amazon sono lunghi e allungano troppo le righe dell'anteprima."""
+    name = ' '.join((name or '').split())
+    if len(name) <= limit:
+        return name
+    cut = name[:limit].rsplit(' ', 1)[0].rstrip(' -–,|(')
+    return (cut or name[:limit]) + '…'
+
+
 class KeKitBomWizardLine(models.TransientModel):
     _name = 'ke.kit.bom.wizard.line'
     _description = 'Kit da controllare'
@@ -60,7 +70,7 @@ class KeKitBomWizard(models.TransientModel):
         found = kit_bom.find_components(self.env, codes, codes_map)
         missing = [c for c in dict.fromkeys(codes) if c not in found]
         found_text = '\n'.join(
-            '%s %s' % (code, found[code].name) for code in dict.fromkeys(codes) if code in found
+            '%s %s' % (code, _short_name(found[code].name)) for code in dict.fromkeys(codes) if code in found
         )
         if kit_bom.has_bom(self.env, product):
             state = 'has_bom'

@@ -1,6 +1,6 @@
 {
     'name': 'KE Kit (distinte dai codici)',
-    'version': '19.0.1.0.0',
+    'version': '19.0.1.0.1',
     'category': 'Manufacturing/Manufacturing',
     'summary': 'Distinte base di assemblaggio per i kit, lette dal codice (es. SUDP-538126-538122-538125)',
     'description': """
