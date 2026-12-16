@@ -115,7 +115,10 @@ class KeKitBomWizard(models.TransientModel):
             raise UserError(_('Spunta almeno un kit con componenti mancanti.'))
         vals, problems, seen = [], [], set(self.component_ids.mapped('code'))
         for line in lines:
-            for code in line.missing.split(', '):
+            # Ricalcolati dal codice: le colonne in sola lettura della lista
+            # possono non essere salvate dalla schermata.
+            missing = self._line_vals(line.product_id).get('missing') or ''
+            for code in [c for c in missing.split(', ') if c]:
                 if code in seen:
                     continue
                 seen.add(code)

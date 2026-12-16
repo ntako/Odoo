@@ -22,8 +22,8 @@
                           decoration-muted="state in ('has_bom', 'not_kit')">
                         <field name="create_bom" readonly="state not in ('ok', 'missing')"/>
                         <field name="product_id" force_save="1"/>
-                        <field name="found"/>
-                        <field name="missing"/>
+                        <field name="found" force_save="1"/>
+                        <field name="missing" force_save="1"/>
                         <field name="state" force_save="1"/>
                     </list>
                 </field>
