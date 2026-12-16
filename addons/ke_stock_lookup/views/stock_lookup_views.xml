@@ -81,7 +81,7 @@
     </record>
 
     <menuitem id="menu_ke_stock_lookup_root" name="Cerca merce" action="action_ke_stock_lookup"
-              web_icon="stock,static/description/icon.png" groups="stock.group_stock_user" sequence="25"/>
+              web_icon="stock,static/description/icon.png" groups="stock.group_stock_user" sequence="4"/>
     <menuitem id="menu_ke_stock_lookup" name="Cerca merce" parent="stock.menu_stock_root"
               action="action_ke_stock_lookup" groups="stock.group_stock_user" sequence="1"/>
 </odoo>

@@ -1,0 +1,3 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_ke_kit_bom_wizard,ke.kit.bom.wizard,model_ke_kit_bom_wizard,mrp.group_mrp_manager,1,1,1,1
+access_ke_kit_bom_wizard_line,ke.kit.bom.wizard.line,model_ke_kit_bom_wizard_line,mrp.group_mrp_manager,1,1,1,1

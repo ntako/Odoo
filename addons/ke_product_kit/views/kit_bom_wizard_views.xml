@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_ke_kit_bom_wizard_form" model="ir.ui.view">
+        <field name="name">ke.kit.bom.wizard.form</field>
+        <field name="model">ke.kit.bom.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Crea distinte kit dai codici">
+                <div class="text-muted mb-2">
+                    Il codice del kit indica i componenti: SUDP-538126-538122-538125 =
+                    SUDP-538126 + SUDP-538122 + SUDP-538125, un pezzo ciascuno.
+                    La distinta è di assemblaggio: il kit tiene la sua giacenza,
+                    si confeziona con un ordine di produzione e si separa con lo Smontaggio.
+                </div>
+                <field name="summary" class="fw-bold"/>
+                <field name="line_ids">
+                    <list editable="bottom" create="0" delete="0"
+                          decoration-success="state == 'ok'"
+                          decoration-warning="state == 'missing'"
+                          decoration-muted="state in ('has_bom', 'not_kit')">
+                        <field name="create_bom" readonly="state != 'ok'"/>
+                        <field name="product_id" force_save="1"/>
+                        <field name="found"/>
+                        <field name="missing"/>
+                        <field name="state" force_save="1"/>
+                    </list>
+                </field>
+                <footer>
+                    <button name="action_create" type="object" string="Crea distinte" class="btn-primary"/>
+                    <button string="Annulla" special="cancel" class="btn-secondary"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_ke_kit_bom_wizard" model="ir.actions.act_window">
+        <field name="name">Crea distinte kit dai codici</field>
+        <field name="res_model">ke.kit.bom.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+
+    <!-- Dalla lista prodotti: solo i prodotti selezionati. -->
+    <record id="action_ke_kit_bom_wizard_products" model="ir.actions.act_window">
+        <field name="name">Crea distinta kit dal codice</field>
+        <field name="res_model">ke.kit.bom.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+        <field name="binding_model_id" ref="product.model_product_template"/>
+        <field name="binding_view_types">list,form</field>
+        <field name="group_ids" eval="[(4, ref('mrp.group_mrp_manager'))]"/>
+    </record>
+
+    <menuitem id="menu_ke_kit_bom_wizard"
+              name="Crea distinte kit dai codici"
+              parent="mrp.menu_mrp_bom"
+              action="action_ke_kit_bom_wizard"
+              groups="mrp.group_mrp_manager"
+              sequence="90"/>
+</odoo>

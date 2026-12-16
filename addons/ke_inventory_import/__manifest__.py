@@ -1,6 +1,6 @@
 {
     'name': 'KE Inventory Import',
-    'version': '19.0.1.25',
+    'version': '19.0.1.26',
     'installable': True,
     'application': True,
     'summary': 'Import inventory products from CSV',
@@ -15,6 +15,7 @@
         'views/import_inventory_views.xml',
         'views/product_cost_views.xml',
         'views/product_supplier_views.xml',
+        'views/purchase_order_views.xml',
         'data/presets.xml',
     ],
     'assets': {
