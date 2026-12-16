@@ -33,11 +33,23 @@ class KeKitBomWizardLine(models.TransientModel):
     create_bom = fields.Boolean(string='Crea')
 
 
+class KeKitBomWizardComponent(models.TransientModel):
+    _name = 'ke.kit.bom.wizard.component'
+    _description = 'Componente mancante da creare'
+    _order = 'code'
+
+    wizard_id = fields.Many2one('ke.kit.bom.wizard', required=True, ondelete='cascade')
+    code = fields.Char(string='Codice', required=True)
+    name = fields.Char(string='Nome', required=True)
+    kit_id = fields.Many2one('product.product', string='Dal kit', required=True)
+
+
 class KeKitBomWizard(models.TransientModel):
     _name = 'ke.kit.bom.wizard'
     _description = 'Crea distinte kit dai codici'
 
     line_ids = fields.One2many('ke.kit.bom.wizard.line', 'wizard_id', string='Kit')
+    component_ids = fields.One2many('ke.kit.bom.wizard.component', 'wizard_id', string='Componenti da creare')
     summary = fields.Char(compute='_compute_summary')
 
     @api.depends('line_ids.state')
@@ -84,11 +96,68 @@ class KeKitBomWizard(models.TransientModel):
             'create_bom': state == 'ok',
         }
 
+    def _reopen(self):
+        return {
+            'type': 'ir.actions.act_window',
+            'name': _('Crea distinte kit dai codici'),
+            'res_model': self._name,
+            'res_id': self.id,
+            'view_mode': 'form',
+            'target': 'new',
+        }
+
+    def action_prepare_components(self):
+        """Elenco dei componenti mancanti dei kit spuntati, con un nome
+        proposto da correggere prima di crearli."""
+        self.ensure_one()
+        lines = self.line_ids.filtered(lambda l: l.create_bom and l.state == 'missing')
+        if not lines:
+            raise UserError(_('Spunta almeno un kit con componenti mancanti.'))
+        vals, problems, seen = [], [], set(self.component_ids.mapped('code'))
+        for line in lines:
+            for code in line.missing.split(', '):
+                if code in seen:
+                    continue
+                seen.add(code)
+                problem = kit_bom.component_code_problem(code)
+                if problem:
+                    problems.append('%s (%s): %s' % (code, line.product_code, problem))
+                    continue
+                vals.append((0, 0, {
+                    'code': code,
+                    'name': kit_bom.propose_component_name(line.product_id, code),
+                    'kit_id': line.product_id.id,
+                }))
+        if problems:
+            raise UserError(_('Togli la spunta a questi kit:\n%s', '\n'.join(problems)))
+        self.component_ids = vals
+        return self._reopen()
+
+    def action_create_components(self):
+        """Crea i componenti dell'elenco e aggiorna l'anteprima: i kit con
+        tutti i componenti passano a "Pronto"."""
+        self.ensure_one()
+        if not self.component_ids:
+            raise UserError(_('Nessun componente da creare.'))
+        Product = self.env['product.product'].with_context(active_test=False)
+        for comp in self.component_ids:
+            existing = Product.search([('default_code', '=ilike', comp.code)], limit=1)
+            if existing:
+                raise UserError(_(
+                    'Esiste già un prodotto con codice %(code)s%(arch)s: toglilo dall\'elenco.',
+                    code=comp.code, arch=_(' (archiviato)') if not existing.active else '',
+                ))
+            kit_bom.create_component(self.env, comp.code, comp.name.strip(), comp.kit_id)
+        self.component_ids = [(5, 0, 0)]
+        for line in self.line_ids.filtered(lambda l: l.state == 'missing'):
+            line.write(self._line_vals(line.product_id))
+        return self._reopen()
+
     def action_create(self):
         self.ensure_one()
-        lines = self.line_ids.filtered(lambda l: l.create_bom)
+        lines = self.line_ids.filtered(lambda l: l.create_bom and l.state == 'ok')
         if not lines:
-            raise UserError(_('Nessun kit selezionato.'))
+            raise UserError(_('Nessun kit pronto selezionato.'))
         boms = self.env['mrp.bom']
         for line in lines:
             # Ricontrolla: nel frattempo può essere cambiato qualcosa.

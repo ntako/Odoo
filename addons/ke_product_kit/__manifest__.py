@@ -1,6 +1,6 @@
 {
     'name': 'KE Kit (distinte dai codici)',
-    'version': '19.0.1.0.1',
+    'version': '19.0.1.1.0',
     'category': 'Manufacturing/Manufacturing',
     'summary': 'Distinte base di assemblaggio per i kit, lette dal codice (es. SUDP-538126-538122-538125)',
     'description': """
@@ -20,6 +20,12 @@ SUDP-538125. Questo modulo crea per loro una distinta base NORMALE
 Azione "Crea distinte kit dai codici" (menu Produzione e lista prodotti):
 anteprima di ogni kit con i componenti trovati e quelli che mancano; crea la
 distinta solo se ci sono tutti e il kit non ne ha già una.
+
+Componenti mancanti (2026-12-16): spuntato il kit, "Prepara componenti
+mancanti" propone codice e nome (nome del kit senza le parole da kit + codice),
+si correggono i nomi e "Crea componenti" li crea copiando dal kit categoria,
+marca, imposte e unità di misura. EAN, prezzo e costo restano da completare.
+Codici troppo corti (MGP-T10704-2 → MGP-2) vengono rifiutati: non sono kit.
 """,
     'author': 'KE',
     'depends': ['mrp', 'ke_product_catalog'],

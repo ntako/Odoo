@@ -1,3 +1,4 @@
+from odoo.exceptions import UserError
 from odoo.tests import Form, TransactionCase, tagged
 
 from ..services import kit_bom
@@ -102,3 +103,43 @@ class TestKitBom(TransactionCase):
         picking.button_validate()
         self.assertEqual(self._qty(self.comp_c), 3)
         self.assertEqual(self._qty(self.kit), 5)
+
+    def test_create_missing_components(self):
+        categ = self.env['product.category'].create({'name': 'ZZK Totanare'})
+        kit = self.env['product.product'].create({
+            'name': 'ZZK – KIT 2/3/4 Pezzi Totanare Egi Vedova #2.5', 'default_code': 'ZZK-7771301-7771304',
+            'is_storable': True, 'categ_id': categ.id,
+        })
+        false_kit = self.env['product.product'].create({'name': 'ZZK Amo', 'default_code': 'ZZK-900001-2'})
+        # Kit senza nessun componente: compare comunque fra i candidati;
+        # codice + confezione no.
+        candidates = kit_bom.kit_candidates(self.env)
+        self.assertIn(kit, candidates)
+        self.assertNotIn(self.env['product.product'].search([('default_code', '=', 'ZZK-SPRO-146521-1000')]), candidates)
+
+        wiz = self._wizard(kit | false_kit)
+        line = wiz.line_ids.filtered(lambda l: l.product_id == kit)
+        self.assertEqual(line.state, 'missing')
+        self.assertFalse(line.create_bom)
+        line.create_bom = True
+        wiz.action_prepare_components()
+        self.assertEqual(wiz.component_ids.mapped('code'), ['ZZK-7771301', 'ZZK-7771304'])
+        self.assertEqual(wiz.component_ids[0].name, 'ZZK – Totanare Egi Vedova #2.5 – ZZK-7771301')
+        wiz.component_ids[0].name = 'ZZK Totanara Vedova #2.5 nera'
+        wiz.action_create_components()
+        comp = self.env['product.product'].search([('default_code', '=', 'ZZK-7771301')])
+        self.assertEqual(comp.name, 'ZZK Totanara Vedova #2.5 nera')
+        self.assertEqual(comp.categ_id, categ)
+        self.assertTrue(comp.is_storable)
+        self.assertFalse(comp.barcode)
+        self.assertFalse(wiz.component_ids)
+        self.assertEqual(line.state, 'ok')
+        wiz.action_create()
+        self.assertEqual(kit.bom_ids.bom_line_ids.product_id.mapped('default_code'),
+                         ['ZZK-7771301', 'ZZK-7771304'])
+
+        # Codice + confezione: rifiutato.
+        wiz2 = self._wizard(false_kit)
+        wiz2.line_ids.create_bom = True
+        with self.assertRaises(UserError):
+            wiz2.action_prepare_components()

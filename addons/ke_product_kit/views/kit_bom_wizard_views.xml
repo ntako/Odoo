@@ -10,6 +10,9 @@
                     SUDP-538126 + SUDP-538122 + SUDP-538125, un pezzo ciascuno.
                     La distinta è di assemblaggio: il kit tiene la sua giacenza,
                     si confeziona con un ordine di produzione e si separa con lo Smontaggio.
+                    Per un kit con componenti mancanti: spuntalo, "Prepara componenti mancanti",
+                    correggi i nomi e "Crea componenti" (categoria, marca e imposte copiate dal kit;
+                    EAN, prezzo e costo da completare sul prodotto).
                 </div>
                 <field name="summary" class="fw-bold"/>
                 <field name="line_ids">
@@ -17,15 +20,30 @@
                           decoration-success="state == 'ok'"
                           decoration-warning="state == 'missing'"
                           decoration-muted="state in ('has_bom', 'not_kit')">
-                        <field name="create_bom" readonly="state != 'ok'"/>
+                        <field name="create_bom" readonly="state not in ('ok', 'missing')"/>
                         <field name="product_id" force_save="1"/>
                         <field name="found"/>
                         <field name="missing"/>
                         <field name="state" force_save="1"/>
                     </list>
                 </field>
+                <div invisible="not component_ids">
+                    <h4 class="mt-3">Componenti da creare</h4>
+                    <div class="text-muted">Correggi il nome (colore, misura); togli le righe da non creare.</div>
+                    <field name="component_ids">
+                        <list editable="bottom" create="0">
+                            <field name="code" readonly="1" force_save="1"/>
+                            <field name="name"/>
+                            <field name="kit_id" readonly="1" force_save="1"/>
+                        </list>
+                    </field>
+                </div>
                 <footer>
                     <button name="action_create" type="object" string="Crea distinte" class="btn-primary"/>
+                    <button name="action_prepare_components" type="object" string="Prepara componenti mancanti"
+                            class="btn-secondary"/>
+                    <button name="action_create_components" type="object" string="Crea componenti"
+                            class="btn-primary" invisible="not component_ids"/>
                     <button string="Annulla" special="cancel" class="btn-secondary"/>
                 </footer>
             </form>
