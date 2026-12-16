@@ -91,8 +91,9 @@ class ProductTemplate(models.Model):
     def _ke_family_after_move(self, variants, sources, emptied):
         """
         Varianti spostate in un'altra famiglia (proposte di famiglia, 2026-11-20): la combinazione PS era del
-        vecchio prodotto PS, il prossimo export la ricrea sotto questa famiglia. Un vecchio prodotto PS separato
-        della variante lo disattiva l'export con redirect 301 (_retire_legacy_variants, lo trova per codice/EAN);
+        vecchio prodotto PS, il prossimo export la ricrea sotto questa famiglia e toglie la vecchia
+        (_stale_combinations). Un vecchio prodotto PS separato della variante lo disattiva l'export con
+        redirect 301 (_retire_legacy_variants, lo trova per codice/EAN);
         i prodotti archiviati perché vuoti li disattiva l'export completo.
         """
         super()._ke_family_after_move(variants, sources, emptied)

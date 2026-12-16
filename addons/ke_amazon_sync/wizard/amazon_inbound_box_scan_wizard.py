@@ -8,6 +8,9 @@ class AmazonInboundBoxScanWizard(models.TransientModel):
 
     box_id = fields.Many2one('ke.amazon.inbound.plan.box', string='Collo', required=True)
     ean_scan = fields.Char('Scansiona EAN')
+    quantity = fields.Integer(
+        'Quantità', default=1, help='Pezzi uguali già in mano: si scansiona una volta sola. Torna a 1 dopo ogni scansione.',
+    )
     last_scan_message = fields.Char('Ultima scansione', readonly=True)
 
     @api.model
@@ -29,10 +32,17 @@ class AmazonInboundBoxScanWizard(models.TransientModel):
         collegato al piano (non tutto il catalogo) — stesso principio di
         amazon_fba_prep_wizard._find_move: un match altrove nel catalogo va
         segnalato come "non incluso in questa spedizione", non trattato come
-        trovato.
+        trovato. Piano dallo scaffale: nessun trasferimento, vale tutto il
+        catalogo purché il prodotto abbia l'FNSKU.
         """
         box = self.box_id
         picking = box.plan_id.picking_id
+        if not picking:
+            product = self.env['product.product'].search([('barcode', '=', barcode)], limit=1)
+            if not product:
+                raise UserError(f'EAN sconosciuto: nessun prodotto con il codice a barre "{barcode}".')
+            product._amazon_check_fba_ready()
+            return product
         candidates = picking.move_ids.filtered(lambda m: m.product_id.barcode == barcode).mapped('product_id')
         if not candidates:
             any_product = self.env['product.product'].search([('barcode', '=', barcode)], limit=1)
@@ -53,22 +63,42 @@ class AmazonInboundBoxScanWizard(models.TransientModel):
         if not barcode:
             raise UserError('Scansiona o digita un codice EAN.')
 
+        if self.quantity <= 0:
+            raise UserError('Indica una quantità maggiore di zero.')
+
+        box._require_plan_not_packed()
         product = self._resolve_product(barcode)
         plan = box.plan_id
-        move = plan.picking_id.move_ids.filtered(lambda m: m.product_id == product)
-        expected = sum(move.mapped('product_uom_qty'))
-        packed = self._packed_qty(plan, product)
-        if packed >= expected:
-            raise UserError(
-                f'{product.display_name}: quantità già completamente imballata ({packed:g}/{expected:g}).'
-            )
+        packed = self._packed_qty(plan, product) + self.quantity
+        of_expected = ''
+        if plan.picking_id:
+            expected = plan._expected_quantities()[product]
+            of_expected = f'/{expected:g}'
+            if packed > expected:
+                raise UserError(
+                    f'{product.display_name}: {packed:g} pezzi nei colli, ma il trasferimento ne ha {expected:g}.'
+                )
 
-        line = box.line_ids.filtered(lambda l: l.product_id == product)
+        line = box.line_ids.filtered(lambda l: l.product_id == product)[:1]
         if line:
-            line[0].quantity += 1
+            line.quantity += self.quantity
         else:
             self.env['ke.amazon.inbound.plan.box.line'].create({
-                'box_id': box.id, 'product_id': product.id, 'quantity': 1,
+                'box_id': box.id, 'product_id': product.id, 'quantity': self.quantity,
             })
-        packed += 1
-        self.last_scan_message = f'{product.display_name}: {packed:g}/{expected:g} nei colli'
+        self.quantity = 1
+        self.last_scan_message = f'{product.display_name}: {packed:g}{of_expected} nei colli'
+        # Riapre la stessa finestra, pronta per il prossimo codice: un
+        # pulsante che non restituisce un'azione la chiude.
+        return {
+            'type': 'ir.actions.act_window', 'res_model': self._name, 'res_id': self.id,
+            'view_mode': 'form', 'views': [(False, 'form')], 'target': 'new',
+            'name': 'Scansiona articoli nel collo',
+        }
+
+    def action_back_to_box(self):
+        self.ensure_one()
+        return {
+            'type': 'ir.actions.act_window', 'res_model': 'ke.amazon.inbound.plan.box', 'res_id': self.box_id.id,
+            'view_mode': 'form', 'views': [(False, 'form')], 'target': 'new', 'name': self.box_id.name,
+        }

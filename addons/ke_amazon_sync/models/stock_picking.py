@@ -1,5 +1,7 @@
 from odoo import api, fields, models
 
+from ..services.fba_shipment_service import FbaShipmentService
+
 
 class StockPicking(models.Model):
     _inherit = 'stock.picking'
@@ -20,6 +22,25 @@ class StockPicking(models.Model):
         )
         for picking in self:
             picking.x_amazon_is_fba_shipment = bool(transit_id) and picking.location_dest_id.id == transit_id
+
+    def _amazon_is_from_shelf(self):
+        """Trasferimento creato da un piano inbound partito dallo scaffale: etichette stampate dai colli."""
+        self.ensure_one()
+        return bool(self.env['ke.amazon.inbound.plan'].sudo().search_count(
+            [('picking_id', '=', self.id), ('from_shelf', '=', True)], limit=1,
+        ))
+
+    def button_validate(self):
+        """
+        Spedizioni FBA: stessa chiusura del wizard di etichettatura. La
+        validazione standard scartava senza avviso le righe non ancora
+        segnate come prelevate (CAV/INT/00012, 2026-12-14: 5 righe annullate).
+        """
+        fba = self.filtered(lambda p: p.x_amazon_is_fba_shipment and p.state not in ('done', 'cancel'))
+        for picking in fba:
+            FbaShipmentService(self.env).close(picking, check_lowered=True)
+        others = self - fba
+        return super(StockPicking, others).button_validate() if others else True
 
     def action_open_amazon_fba_prep_wizard(self):
         self.ensure_one()

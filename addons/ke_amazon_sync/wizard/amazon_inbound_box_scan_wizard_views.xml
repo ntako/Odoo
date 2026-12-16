@@ -8,6 +8,7 @@
                 <group>
                     <field name="box_id" readonly="1"/>
                     <field name="ean_scan" placeholder="Scansiona o digita l'EAN..." autofocus="1"/>
+                    <field name="quantity"/>
                 </group>
                 <div class="alert alert-info" role="alert" invisible="not last_scan_message">
                     <field name="last_scan_message" readonly="1" nolabel="1"/>
@@ -17,6 +18,8 @@
                             string="Scansiona"
                             type="object"
                             class="btn btn-primary"/>
+                    <button name="action_back_to_box" string="Torna al collo" type="object"
+                            class="btn btn-secondary"/>
                     <button string="Chiudi" class="btn btn-secondary" special="cancel"/>
                 </footer>
             </form>

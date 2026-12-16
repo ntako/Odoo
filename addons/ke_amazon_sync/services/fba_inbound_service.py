@@ -30,7 +30,14 @@ class FbaInboundService:
     # ------------------------------------------------------------------
 
     def _sku_for(self, product):
-        sku = product.x_amazon_sku or product.default_code
+        """
+        SKU principale (variante, poi template dei prodotti semplici), lo
+        stesso dell'FNSKU stampato. Prima guardava solo la variante e, per un
+        prodotto semplice, ripiegava sul codice interno: senza "+" è il
+        vecchio SKU inattivo (MGP-80-100 al posto di MGP-80-100+, piano
+        rifiutato da Amazon il 2026-12-14).
+        """
+        sku = product._amazon_main_sku()
         if not sku:
             raise UserError(f'{product.display_name}: nessun SKU Amazon né codice interno.')
         return sku
@@ -55,14 +62,12 @@ class FbaInboundService:
         }
 
     def _build_items(self, plan):
-        """Un elemento per prodotto del trasferimento collegato (quantità aggregata se il
-        prodotto compare su più righe), non per collo: il manifesto del piano è fisso alla
-        creazione, l'imballaggio nei colli è un passo successivo."""
-        qty_by_product = {}
-        for move in plan.picking_id.move_ids:
-            qty_by_product[move.product_id] = qty_by_product.get(move.product_id, 0) + move.product_uom_qty
+        """Un elemento per prodotto, non per collo: il manifesto del piano è fisso alla
+        creazione, l'imballaggio nei colli è un passo successivo. Quantità da
+        plan._expected_quantities (trasferimento, o colli se si parte dallo scaffale)."""
+        qty_by_product = plan._expected_quantities()
         if not qty_by_product:
-            raise UserError('Il trasferimento collegato non ha righe.')
+            raise UserError('Il piano non ha articoli.')
         return [{
             'msku': self._sku_for(product),
             'quantity': int(qty),
@@ -77,7 +82,7 @@ class FbaInboundService:
         if missing:
             raise UserError(f'Indirizzo di origine incompleto, manca: {", ".join(missing)}.')
         return {
-            'name': plan.source_name or plan.picking_id.picking_type_id.warehouse_id.name,
+            'name': plan.source_name or plan._origin_warehouse().name,
             'addressLine1': plan.source_address_line1,
             'city': plan.source_city,
             'stateOrProvinceCode': plan.source_state_code or '',

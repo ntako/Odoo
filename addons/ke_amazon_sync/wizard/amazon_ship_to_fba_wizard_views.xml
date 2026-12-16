@@ -13,8 +13,14 @@
                     <list editable="bottom">
                         <field name="product_id"/>
                         <field name="quantity"/>
+                        <field name="available_qty"/>
+                        <field name="to_add_qty" decoration-warning="to_add_qty &gt; 0"/>
                     </list>
                 </field>
+                <p class="text-muted">
+                    Se la merce è pronta ma non ancora inventariata, la quantità "Da aggiungere" entra da sola
+                    nella giacenza del magazzino di partenza alla conferma.
+                </p>
                 <footer>
                     <button name="action_confirm"
                             string="Conferma spedizione"
@@ -23,8 +29,7 @@
                     <button name="action_print_all_fnsku_labels"
                             string="Stampa tutte le etichette"
                             type="object"
-                            class="btn btn-secondary"
-                            confirm="Stampare le etichette FNSKU di tutti i prodotti in elenco (una copia per unità)? Non sono ancora legate a nessun trasferimento (verrà creato solo confermando la spedizione) — verifica di avere in mano le unità corrette prima di confermare."/>
+                            class="btn btn-secondary"/>
                     <button string="Annulla" class="btn btn-secondary" special="cancel"/>
                 </footer>
             </form>

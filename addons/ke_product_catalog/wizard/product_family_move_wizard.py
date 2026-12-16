@@ -6,6 +6,12 @@ Stesso spostamento delle proposte di famiglia (ke_family_move, models/product_fa
 non si ricrea, restano attaccati giacenze, ordini, inserzioni Amazon, EAN, codici e costi; il prodotto
 rimasto vuoto si archivia. Qui in più si sceglie l'etichetta della variante nella famiglia (es. "O"):
 per un prodotto semplice sarebbe il codice.
+
+Dal 2026-12-14 si può spostare anche solo una parte delle varianti (es. la combo BM1322 finita tra le teste
+Fiiish): quelle tolte dall'elenco restano nel loro prodotto, che non si archivia.
+
+Scegliendo come destinazione la famiglia stessa (2026-12-14) non si sposta niente: cambiano solo le etichette
+corrette nell'elenco (ke_family_relabel).
 """
 from odoo import api, fields, models
 from odoo.exceptions import UserError
@@ -30,10 +36,11 @@ class ProductFamilyMove(models.TransientModel):
     source_tmpl_ids = fields.Many2many('product.template', string='Prodotti da spostare', readonly=True)
     target_tmpl_id = fields.Many2one(
         'product.template', 'Famiglia di destinazione', required=True,
-        domain="[('id', 'not in', source_tmpl_ids)]")
+        help='La famiglia stessa per cambiare solo le etichette delle sue varianti.')
     line_ids = fields.One2many('ke.product.family.move.line', 'wizard_id', string='Varianti')
     preview = fields.Text('Cosa succede', compute='_compute_preview')
     blocked = fields.Boolean(compute='_compute_preview')
+    relabel_only = fields.Boolean(compute='_compute_preview')
 
     @api.model
     def default_get(self, fields_list):
@@ -54,6 +61,7 @@ class ProductFamilyMove(models.TransientModel):
             # _origin: a schermo (onchange) i record collegati sono copie "nuove", non uguali ai veri.
             target = wiz.target_tmpl_id._origin
             variants = wiz.line_ids.product_id._origin
+            wiz.relabel_only = wiz._is_relabel()
             if not target:
                 wiz.preview, wiz.blocked = 'Scegli la famiglia di destinazione.', True
                 continue
@@ -63,6 +71,16 @@ class ProductFamilyMove(models.TransientModel):
             out.append(f'Famiglia "{target.name}": {len(existing)} varianti ora'
                        + (f' ({", ".join(existing[:12])}{"…" if len(existing) > 12 else ""})' if existing else '')
                        + '.')
+            if wiz.relabel_only:
+                out.append('Nessuno spostamento: cambiano solo le etichette.')
+                out += [f'  {line.default_code or line.product_id.display_name}: '
+                        f'"{Tmpl._ke_variant_label(line.product_id._origin)}" → "{line.label or "?"}"'
+                        for line in wiz._changed_lines()]
+                if problems:
+                    out += ['', 'NON SI PUÒ CAMBIARE:'] + [f'  - {p}' for p in problems]
+                wiz.preview = '\n'.join(out)
+                wiz.blocked = bool(problems)
+                continue
             for line in wiz.line_ids:
                 out.append(f'  + {line.default_code or line.product_id.display_name}: '
                            f'"{line.label or "?"}" (da "{line.source_tmpl_id.name}")')
@@ -72,10 +90,24 @@ class ProductFamilyMove(models.TransientModel):
                 if 'ps_product_id' in gone._fields and gone.filtered('ps_product_id'):
                     out.append('  Già su PrestaShop: il prossimo export li disattiva e crea la variante '
                                'nella famiglia.')
+            staying = wiz.source_tmpl_ids._origin.product_variant_ids - variants
+            if staying:
+                out.append('Restano dove sono: ' + ', '.join(
+                    f'{v.default_code or v.display_name} (in "{v.product_tmpl_id.name}")' for v in staying))
             if problems:
                 out += ['', 'NON SI PUÒ SPOSTARE:'] + [f'  - {p}' for p in problems]
             wiz.preview = '\n'.join(out)
             wiz.blocked = bool(problems)
+
+    def _is_relabel(self):
+        """Destinazione = l'unico prodotto di partenza: si cambiano solo le etichette."""
+        self.ensure_one()
+        target = self.target_tmpl_id._origin
+        return bool(target) and self.source_tmpl_ids._origin == target
+
+    def _changed_lines(self):
+        return self.line_ids.filtered(lambda l: (l.label or '').strip() != self.env[
+            'product.template']._ke_variant_label(l.product_id._origin))
 
     def _problems(self):
         self.ensure_one()
@@ -84,7 +116,12 @@ class ProductFamilyMove(models.TransientModel):
         out = []
         if not variants:
             out.append('nessuna variante da spostare')
-        if target in self.source_tmpl_ids._origin:
+        if self._is_relabel():
+            if not Tmpl._ke_variant_lines(target):
+                out.append('il prodotto non ha varianti con un\'etichetta')
+            elif not self._changed_lines():
+                out.append('nessuna etichetta cambiata')
+        elif target in self.source_tmpl_ids._origin:
             out.append('la famiglia di destinazione è tra i prodotti da spostare')
         out += Tmpl._ke_family_blockers(target, variants)
         # Etichette: uniche tra loro e rispetto a quelle già nella famiglia.
@@ -103,11 +140,16 @@ class ProductFamilyMove(models.TransientModel):
         self.ensure_one()
         problems = self._problems()
         if problems:
-            raise UserError('Non si può spostare: ' + '; '.join(problems))
+            raise UserError(('Non si può cambiare: ' if self._is_relabel() else 'Non si può spostare: ')
+                            + '; '.join(problems))
         from ..models.product_family_move import QUIET
         Tmpl = self.env['product.template'].with_context(**QUIET)
         labels = {line.product_id.id: line.label.strip() for line in self.line_ids}
         with self.env.cr.savepoint():
-            target = Tmpl.ke_family_move(self.line_ids.product_id, self.target_tmpl_id, chosen_labels=labels)
+            if self._is_relabel():
+                target = Tmpl.browse(self.target_tmpl_id.id)
+                target.ke_family_relabel(labels)
+            else:
+                target = Tmpl.ke_family_move(self.line_ids.product_id, self.target_tmpl_id, chosen_labels=labels)
         return {'type': 'ir.actions.act_window', 'res_model': 'product.template', 'res_id': target.id,
                 'view_mode': 'form', 'target': 'current'}

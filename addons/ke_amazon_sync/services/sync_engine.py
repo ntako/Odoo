@@ -4931,16 +4931,28 @@ class SyncEngine:
         dedicato (inventario non pooled, es. UK/US); altrimenti (default, caso
         EU pooled) verso il magazzino FBA condiviso configurato in azienda —
         stesso comportamento di sempre quando non specificato.
+        Merce pronta ma non ancora inventariata (2026-12-14): quanto manca in
+        giacenza nel magazzino di partenza si aggiunge qui, con una rettifica
+        e una nota sul trasferimento (vedi FbaShipmentService).
         Ritorna il picking creato (stato 'assigned', non ancora 'done').
         """
         fba_location = self._get_fba_warehouse_location(marketplace)
         if not fba_location:
             raise UserError('Magazzino FBA non configurato (Impostazioni → Amazon → Magazzini).')
         transit_location = self._get_or_create_transit_location(fba_location)
-        return self._create_and_validate_internal_transfer(
+        from .fba_shipment_service import FbaShipmentService
+        shipment = FbaShipmentService(self.env)
+        lines = list(lines)
+        needed = {}
+        for product, qty in lines:
+            needed[product] = needed.get(product, 0) + qty
+        added = shipment.add_missing_stock(needed, source_warehouse.lot_stock_id)
+        picking = self._create_and_validate_internal_transfer(
             source_warehouse, source_warehouse.lot_stock_id, transit_location,
             lines, 'Rifornimento Amazon FBA', auto_validate=False,
         )
+        shipment.note_added_stock(picking, added)
+        return picking
 
     def receive_from_fba(self, dest_warehouse, lines, marketplace=None):
         """

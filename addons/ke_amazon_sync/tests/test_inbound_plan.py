@@ -456,6 +456,17 @@ class TestInboundPlan(TransactionCase):
             "marchio proprio (B0 = ASIN): nessuna etichetta, Amazon accetta solo NONE",
         )
 
+    def test_plan_uses_amazon_sku_of_simple_product(self):
+        # Prodotto semplice: lo SKU Amazon è sul template, il codice interno
+        # (senza "+") è il vecchio SKU inattivo, che non vuole etichetta.
+        client = FakeInboundClient()
+        self.product.write({'x_amazon_sku': False, 'default_code': 'ZZT-INB-1'})
+        self.product.product_tmpl_id.write({'x_amazon_sku': 'ZZT-INB-1+', 'x_amazon_fnsku': 'X0ZZINB0001'})
+        with self._with_client(client):
+            self.plan.action_create_plan()
+        self.assertEqual(client.last_items[0]['msku'], 'ZZT-INB-1+')
+        self.assertEqual(client.last_items[0]['labelOwner'], 'SELLER')
+
     def test_reset_to_draft_only_if_never_created_on_amazon(self):
         client = FakeInboundClient(fail_at='create_inbound_plan')
         with self._with_client(client):

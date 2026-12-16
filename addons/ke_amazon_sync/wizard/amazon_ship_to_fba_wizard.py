@@ -1,5 +1,7 @@
-from odoo import fields, models
+from odoo import api, fields, models
 from odoo.exceptions import UserError
+
+from ..services.fba_shipment_service import FbaShipmentService
 
 
 class AmazonShipToFbaWizard(models.TransientModel):
@@ -25,6 +27,7 @@ class AmazonShipToFbaWizard(models.TransientModel):
         self.ensure_one()
         if not self.line_ids:
             raise UserError('Aggiungi almeno un prodotto da spedire.')
+        self._check_lines()
 
         from odoo.addons.ke_amazon_sync.services.sync_engine import SyncEngine
         engine = SyncEngine(self.env, None)
@@ -38,6 +41,21 @@ class AmazonShipToFbaWizard(models.TransientModel):
             'view_mode': 'form',
             'target': 'current',
         }
+
+    def _check_lines(self):
+        """
+        Prodotto ripetuto bloccato, non sommato: sul trasferimento 00012 una
+        riga doppia (5 + 5) era finita nel collo come 10 pezzi.
+        """
+        seen = self.env['product.product']
+        for line in self.line_ids:
+            if line.quantity <= 0:
+                raise UserError(f'{line.product_id.display_name}: indica una quantità maggiore di zero.')
+            if line.product_id in seen:
+                raise UserError(
+                    f'{line.product_id.display_name} è in elenco due volte: tieni una riga sola con la quantità totale.'
+                )
+            seen |= line.product_id
 
     def action_print_all_fnsku_labels(self):
         """
@@ -97,3 +115,21 @@ class AmazonShipToFbaWizardLine(models.TransientModel):
         domain="[('product_tmpl_id.x_amazon_fulfillment', '=', 'fba')]",
     )
     quantity = fields.Float('Quantità', required=True, default=1.0)
+    available_qty = fields.Float(
+        'Disponibile', compute='_compute_stock',
+        help='Giacenza libera nel magazzino di partenza, tolto ciò che è già riservato ad altri ordini.',
+    )
+    to_add_qty = fields.Float(
+        'Da aggiungere', compute='_compute_stock',
+        help='Pezzi che mancano in giacenza: alla conferma si aggiungono con una rettifica di inventario.',
+    )
+
+    @api.depends('product_id', 'quantity', 'wizard_id.source_warehouse_id')
+    def _compute_stock(self):
+        service = FbaShipmentService(self.env)
+        for line in self:
+            location = line.wizard_id.source_warehouse_id.lot_stock_id
+            product = line.product_id._origin or line.product_id
+            free = service.free_qty(product, location) if product and location else 0.0
+            line.available_qty = free
+            line.to_add_qty = max(line.quantity - free, 0.0) if product and location else 0.0

@@ -26,6 +26,16 @@ class StockMove(models.Model):
              "2026-10-29. Stessa fonte già usata dalla logica di blocco (vedi "
              "ke.amazon.fba.prep.wizard._labeled_count, che ora delega qui).",
     )
+    x_amazon_ship_qty = fields.Float(
+        'Quantità da spedire ad Amazon', compute='_compute_x_amazon_ship_qty',
+        help="La più alta tra prevista e quantità: chi aggiunge pezzi scrive in una "
+             "qualunque delle due colonne. Per spedirne meno si abbassa la prevista.",
+    )
+    x_amazon_needs_label = fields.Boolean(
+        'Serve etichetta FNSKU', compute='_compute_x_amazon_label_status',
+        help="No per i prodotti con FNSKU uguale all'ASIN (B0…): basta il codice del produttore.",
+    )
+    x_amazon_label_status = fields.Char('Etichette', compute='_compute_x_amazon_label_status')
 
     @api.depends('x_amazon_label_log_ids', 'x_amazon_label_log_ids.is_reprint')
     def _compute_x_amazon_labeled_qty(self):
@@ -33,6 +43,54 @@ class StockMove(models.Model):
             move.x_amazon_labeled_qty = len(
                 move.x_amazon_label_log_ids.filtered(lambda log: not log.is_reprint)
             )
+
+    @api.depends('product_uom_qty', 'quantity')
+    def _compute_x_amazon_ship_qty(self):
+        for move in self:
+            move.x_amazon_ship_qty = max(move.product_uom_qty, move.quantity)
+
+    @api.depends('product_id', 'x_amazon_labeled_qty', 'x_amazon_ship_qty')
+    def _compute_x_amazon_label_status(self):
+        for move in self:
+            product = move.product_id
+            fnsku = product._get_amazon_fnsku() if product else ''
+            move.x_amazon_needs_label = bool(fnsku) and product._amazon_fnsku_needs_label()
+            if not fnsku:
+                move.x_amazon_label_status = 'FNSKU mancante'
+            elif not move.x_amazon_needs_label:
+                move.x_amazon_label_status = 'Non serve'
+            elif move.x_amazon_labeled_qty >= move.x_amazon_ship_qty:
+                move.x_amazon_label_status = 'Complete'
+            else:
+                missing = move.x_amazon_ship_qty - move.x_amazon_labeled_qty
+                move.x_amazon_label_status = f'Da stampare: {missing:g}'
+
+    @api.depends('picking_id.location_dest_id')
+    def _compute_is_initial_demand_editable(self):
+        """
+        Prevista modificabile sulle spedizioni FBA non ancora chiuse, senza
+        passare da "Sblocca" (2026-12-14): righe e quantità si decidono
+        mentre si prepara la merce.
+        """
+        super()._compute_is_initial_demand_editable()
+        for move in self:
+            if move.picking_id.x_amazon_is_fba_shipment and move.state not in ('done', 'cancel'):
+                move.is_initial_demand_editable = True
+
+    def write(self, vals):
+        """
+        Prevista abbassata su una spedizione FBA: Odoo toglie tutta la
+        riserva e lascia la quantità a 0 — qui si riserva di nuovo subito.
+        """
+        res = super().write(vals)
+        if 'product_uom_qty' in vals:
+            moves = self.filtered(
+                lambda m: m.picking_id.x_amazon_is_fba_shipment
+                and m.state in ('confirmed', 'partially_available') and m.product_uom_qty > m.quantity
+            )
+            if moves:
+                moves._action_assign()
+        return res
 
     def _print_fnsku_labels(self, quantity=1, force_reprint=False):
         """
@@ -71,6 +129,10 @@ class StockMove(models.Model):
         if not fnsku:
             raise UserError(f'{product.display_name}: FNSKU non ancora importato. Esegui prima "Import FNSKU".')
 
+        # Quantità alzata a mano sopra la prevista: la prevista la segue, prima
+        # che sotto 'quantity' torni al conteggio delle etichette.
+        if self.quantity > self.product_uom_qty:
+            self.product_uom_qty = self.quantity
         labeled = self.x_amazon_labeled_qty
         remaining = self.product_uom_qty - labeled
         if not force_reprint and quantity > remaining:
@@ -117,12 +179,8 @@ class StockMove(models.Model):
         """
         Stampa diretta sulla riga, dal bottone nella lista del wizard di
         preparazione FBA — alternativa alla scansione EAN per chi non ha
-        subito a portata lo scanner. Il bottone in vista ha una conferma
-        esplicita che mostra il prodotto, per mantenere comunque un
-        controllo visivo cosciente prima di stampare (la scansione resta
-        la via raccomandata: lega la stampa al codice a barre fisico
-        dell'unità in mano, non solo al click su una riga — vedi
-        progetto-odoo-amazon-fba-etichettatura.md §3).
+        subito a portata lo scanner. Nessuna conferma prima della stampa:
+        tolta su richiesta dell'utente il 2026-12-14.
         Stampa in un colpo solo TUTTA la quantità ancora da completare per
         questa riga (Prevista - Etichettata), un unico documento con una
         pagina per etichetta — non una copia alla volta. Richiesto
@@ -141,7 +199,7 @@ class StockMove(models.Model):
         if force_reprint:
             quantity = self.env.context.get('fnsku_quantity') or 1
         else:
-            remaining = self.product_uom_qty - self.x_amazon_labeled_qty
+            remaining = self.x_amazon_ship_qty - self.x_amazon_labeled_qty
             if remaining <= 0:
                 raise UserError(
                     f'{self.product_id.display_name}: quantità già completata '

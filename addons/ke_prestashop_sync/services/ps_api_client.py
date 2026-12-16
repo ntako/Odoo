@@ -960,6 +960,28 @@ class PsApiClient:
         """Dettaglio combinazione come dict JSON."""
         return self._get_one('combinations', 'combination', combo_id)
 
+    def find_combinations_by_reference(self, references):
+        """
+        Combinazioni PS con questi riferimenti, di qualsiasi prodotto: [(id, id prodotto, riferimento)].
+        In blocco (2026-12-14). "|" e "," separano i valori nel filtro di PS: quei riferimenti si saltano.
+        """
+        refs = sorted({r for r in map(self._clean_reference, references) if r and not re.search(r'[|,\[\]]', r)})
+        out = []
+        for start in range(0, len(refs), 50):
+            chunk = refs[start:start + 50]
+            data = self._get_json('combinations', {'display': '[id,id_product,reference]',
+                                                   'filter[reference]': '[' + '|'.join(chunk) + ']'})
+            out += [(int(r['id']), int(r.get('id_product') or 0), str(r['reference']))
+                    for r in self._rows(data, 'combinations') if str(r.get('reference')) in chunk]
+        return out
+
+    def delete_combination(self, combo_id):
+        """Cancella una combinazione PS (già sparita: va bene lo stesso)."""
+        resp = requests.delete(f'{self._url}/api/combinations/{int(combo_id)}',
+                               params=self._ps_key_param() or None, timeout=30)
+        if resp.status_code != 404:
+            self._check(resp, f'DELETE combinations/{combo_id}')
+
     def update_combination_price(self, combo_id, price_impact):
         """Aggiorna l'impatto prezzo di una combinazione su PS."""
         self._update_resource_fields('combinations', combo_id, {

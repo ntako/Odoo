@@ -113,7 +113,7 @@ class AmazonFbaLabelLog(models.Model):
         per gli stessi prodotti/quantità delle righe di log appena create,
         al posto del report Odoo — impostazione "Etichette FNSKU (PDF):
         Scaricata da Amazon" (richiesto dall'utente il 2026-10-30). Stesso
-        SKU inviato nei piani inbound (x_amazon_sku, altrimenti default_code)
+        SKU inviato nei piani inbound (product._amazon_main_sku)
         e stesso formato del report Odoo (formato carta, oggi 40x30). Su
         errore di Amazon solleva: le righe di log appena create vengono
         annullate con la transazione, niente storico di stampe mai avvenute.
@@ -121,7 +121,7 @@ class AmazonFbaLabelLog(models.Model):
         quantities = {}
         for log in logs:
             product = log.product_id
-            sku = product.x_amazon_sku or product.default_code
+            sku = product._amazon_main_sku()
             if not sku:
                 raise UserError(f'{product.display_name}: nessuno SKU Amazon, impossibile chiedere l\'etichetta ad Amazon.')
             quantities[sku] = quantities.get(sku, 0) + 1

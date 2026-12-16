@@ -6,6 +6,7 @@ from odoo.tools.pdf import merge_pdf
 
 from ..services.sp_api_client import SpApiClient
 from ..services.fba_inbound_service import FbaInboundService
+from ..services.fba_shipment_service import FbaShipmentService
 
 
 # Stati del piano in cui i colli si possono ancora creare/modificare: fino
@@ -33,7 +34,7 @@ class AmazonInboundPlan(models.Model):
 
     name = fields.Char(required=True, copy=False, default='Nuovo')
     picking_id = fields.Many2one(
-        'stock.picking', string='Trasferimento FBA', required=True, ondelete='restrict',
+        'stock.picking', string='Trasferimento FBA', ondelete='restrict',
         # Solo 'state' nel domain: x_amazon_is_fba_shipment è un campo
         # calcolato non memorizzato (compute, niente store/search) — usarlo
         # in un domain fa fallire la validazione della vista al caricamento
@@ -44,7 +45,17 @@ class AmazonInboundPlan(models.Model):
         domain="[('state', '=', 'done')]",
         help="Trasferimento 'In transito verso Amazon' già validato e già etichettato "
              "FNSKU (wizard di preparazione FBA) — il piano riusa i suoi SKU/quantità, "
-             "non ne definisce di nuovi.",
+             "non ne definisce di nuovi. Vuoto = si parte dallo scaffale: articoli e "
+             "quantità sono quelli dei colli, e il trasferimento lo crea e lo chiude Odoo.",
+    )
+    from_shelf = fields.Boolean(
+        'Partito dallo scaffale', readonly=True, copy=False,
+        help="Il trasferimento è stato creato da questo piano, dal contenuto dei colli.",
+    )
+    source_warehouse_id = fields.Many2one(
+        'stock.warehouse', string='Magazzino di partenza',
+        default=lambda self: self.env.company.amazon_default_warehouse_id,
+        help='Solo per i piani partiti dallo scaffale: da dove esce la merce.',
     )
     marketplace_id = fields.Many2one(
         'ke.amazon.marketplace', string='Marketplace', required=True,
@@ -149,7 +160,7 @@ class AmazonInboundPlan(models.Model):
 
     @api.constrains('picking_id')
     def _check_picking_is_fba_shipment(self):
-        for plan in self:
+        for plan in self.filtered('picking_id'):
             if not plan.picking_id.x_amazon_is_fba_shipment:
                 raise UserError(
                     f'{plan.picking_id.name} non è una spedizione FBA '
@@ -158,7 +169,7 @@ class AmazonInboundPlan(models.Model):
 
     @api.constrains('picking_id', 'state')
     def _check_picking_unique(self):
-        for plan in self:
+        for plan in self.filtered('picking_id'):
             other = self.search([
                 ('picking_id', '=', plan.picking_id.id),
                 ('id', '!=', plan.id),
@@ -182,14 +193,13 @@ class AmazonInboundPlan(models.Model):
         return marketplace if marketplace and marketplace.active else False
 
     @api.model
-    def _source_address_vals(self, picking):
+    def _source_address_vals(self, warehouse):
         """
         Indirizzo di origine dal partner del magazzino sorgente (o
         dell'azienda). Niente 'mobile': il campo non esiste più su res.partner
         in Odoo 19, leggerlo dava AttributeError appena 'phone' era vuoto
         (trovato il 2026-10-30).
         """
-        warehouse = picking.picking_type_id.warehouse_id
         partner = warehouse.partner_id or self.env.company.partner_id
         if not partner:
             return {}
@@ -207,15 +217,24 @@ class AmazonInboundPlan(models.Model):
     @api.model
     def default_get(self, fields_list):
         res = super().default_get(fields_list)
-        picking_id = self.env.context.get('default_picking_id') or self.env.context.get('active_id')
+        context = self.env.context
+        picking_id = context.get('default_picking_id')
+        if not picking_id and context.get('active_model', 'stock.picking') == 'stock.picking':
+            picking_id = context.get('active_id')
+        warehouse = self.env['stock.warehouse'].browse(res.get('source_warehouse_id') or [])
         if picking_id and 'picking_id' in fields_list:
             picking = self.env['stock.picking'].browse(picking_id)
             res['picking_id'] = picking.id
-            if 'source_name' in fields_list:
-                res.update(self._source_address_vals(picking))
+            warehouse = picking.picking_type_id.warehouse_id
+        if warehouse and 'source_name' in fields_list:
+            res.update(self._source_address_vals(warehouse))
         return res
 
-    @api.onchange('picking_id')
+    def _origin_warehouse(self):
+        self.ensure_one()
+        return self.picking_id.picking_type_id.warehouse_id or self.source_warehouse_id
+
+    @api.onchange('picking_id', 'source_warehouse_id')
     def _onchange_picking_id_source_address(self):
         """
         Anche quando il trasferimento si sceglie a mano (piano creato dal
@@ -224,8 +243,9 @@ class AmazonInboundPlan(models.Model):
         l'indirizzo vuoto (segnalato dal vivo il 2026-10-30). Solo in bozza:
         dopo la creazione su Amazon l'indirizzo inviato non va riscritto.
         """
-        if self.picking_id and self.state == 'draft':
-            self.update(self._source_address_vals(self.picking_id))
+        warehouse = self._origin_warehouse()
+        if warehouse and self.state == 'draft':
+            self.update(self._source_address_vals(warehouse))
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -236,7 +256,75 @@ class AmazonInboundPlan(models.Model):
                 # _check_picking_unique), niente da inventare in più.
                 picking = self.env['stock.picking'].browse(vals['picking_id'])
                 vals['name'] = f'INB/{picking.name}'
-        return super().create(vals_list)
+        plans = super().create(vals_list)
+        for plan in plans.filtered(lambda p: p.name == 'Nuovo'):
+            # Dallo scaffale: nessun trasferimento da cui prendere il nome.
+            plan.name = f'INB/{plan.source_warehouse_id.code or "SCAFFALE"}/S{plan.id:05d}'
+        return plans
+
+    # ------------------------------------------------------------------
+    # Quantità del piano e trasferimento creato dallo scaffale
+    # ------------------------------------------------------------------
+
+    def _expected_quantities(self):
+        """
+        {prodotto: quantità} del piano. Con un trasferimento: le sue righe,
+        sommate per prodotto, comprese quelle annullate (confermato
+        dall'utente il 2026-12-14: la merce c'era, erano solo rimaste non
+        validate). Dallo scaffale: quello che c'è nei colli.
+        """
+        self.ensure_one()
+        if self.picking_id:
+            rows = [(move.product_id, move.product_uom_qty) for move in self.picking_id.move_ids]
+        else:
+            rows = [(line.product_id, line.quantity) for line in self.box_ids.line_ids]
+        expected = {}
+        for product, qty in rows:
+            expected[product] = expected.get(product, 0) + qty
+        return expected
+
+    def _check_shelf_ready(self):
+        """Controlli del piano dallo scaffale prima di crearlo su Amazon."""
+        self.ensure_one()
+        if not self.source_warehouse_id:
+            raise UserError('Indica il magazzino di partenza, oppure scegli un trasferimento FBA.')
+        for product, qty in self._expected_quantities().items():
+            product._amazon_check_fba_ready()
+            if qty <= 0:
+                raise UserError(f'{product.display_name}: indica una quantità maggiore di zero nel collo.')
+
+    def _ensure_shelf_transfer(self):
+        """
+        Piano dallo scaffale accettato da Amazon: si crea il trasferimento con
+        il contenuto dei colli, riservato ma non chiuso (2026-12-14). La
+        chiusura arriva con la conferma del trasporto; prima il piano si può
+        ancora annullare, e un trasferimento chiuso no. Non prima della
+        creazione su Amazon: se rifiuta, si correggono i colli e basta.
+        """
+        self.ensure_one()
+        if self.picking_id:
+            return
+        from ..services.sync_engine import SyncEngine
+        picking = SyncEngine(self.env, None).ship_to_fba(
+            self.source_warehouse_id, list(self._expected_quantities().items()), marketplace=self.marketplace_id,
+        )
+        self.write({'picking_id': picking.id, 'from_shelf': True})
+        self.env.cr.commit()
+
+    def _close_shelf_transfer(self):
+        self.ensure_one()
+        if not self.from_shelf or self.picking_id.state == 'done':
+            return
+        if self.picking_id.state == 'cancel':
+            raise UserError('è stato annullato a mano, la merce risulta ancora in magazzino.')
+        with self.env.cr.savepoint():
+            FbaShipmentService(self.env).close(self.picking_id)
+        self.env.cr.commit()
+
+    def _cancel_shelf_transfer(self):
+        self.ensure_one()
+        if self.from_shelf and self.picking_id.state not in ('done', 'cancel'):
+            self.picking_id.action_cancel()
 
     def _build_client(self):
         self.ensure_one()
@@ -312,13 +400,8 @@ class AmazonInboundPlan(models.Model):
         # confrontata da sola con il totale nei colli ("imballate 4 unità su
         # 1 previste", trovato dal vivo il 2026-10-30). Stesso criterio del
         # manifesto del piano (_build_items) e del vincolo sulle righe collo.
-        expected_by_product = {}
-        for move in self.picking_id.move_ids:
-            expected_by_product[move.product_id] = (
-                expected_by_product.get(move.product_id, 0) + move.product_uom_qty
-            )
         all_lines = self.box_ids.line_ids
-        for product, expected in expected_by_product.items():
+        for product, expected in self._expected_quantities().items():
             packed = sum(all_lines.filtered(lambda l: l.product_id == product).mapped('quantity'))
             if packed != expected:
                 raise UserError(
@@ -351,6 +434,7 @@ class AmazonInboundPlan(models.Model):
         }, 'placement_options_ready')
 
     def _step_packing(self):
+        self._ensure_shelf_transfer()
         if not self.packing_option_id:
             self.action_generate_packing_options()
         self.action_confirm_packing_option()
@@ -401,12 +485,13 @@ class AmazonInboundPlan(models.Model):
     def action_create_plan(self):
         self.ensure_one()
         self._require_state('draft')
-        if not self.box_ids:
-            # Gli articoli/quantità del piano vengono dal picking, non dai
-            # colli (quelli si scansionano dopo) — ma non ha senso creare un
-            # piano per un trasferimento senza righe.
-            if not self.picking_id.move_ids:
-                raise UserError('Il trasferimento selezionato non ha righe.')
+        if not self._expected_quantities():
+            raise UserError(
+                'Il trasferimento selezionato non ha righe.' if self.picking_id
+                else 'Nessun articolo nei colli: aggiungi i colli, oppure scegli un trasferimento FBA.'
+            )
+        if not self.picking_id:
+            self._check_shelf_ready()
         try:
             self._service().create_plan(self)
         except Exception as exc:
@@ -512,13 +597,23 @@ class AmazonInboundPlan(models.Model):
             self._service().confirm_transportation_options(self)
         except Exception as exc:
             self._handle_step_error(exc)
+        problems = []
+        try:
+            self._close_shelf_transfer()
+        except Exception as exc:
+            problems.append(
+                f'il trasferimento {self.picking_id.name} non è stato chiuso: {exc}\n'
+                f'Aprilo e premi "Valida".'
+            )
         try:
             self.action_get_labels()
         except UserError as exc:
-            raise UserError(
-                f'Trasporto confermato, ma le etichette dei colli non sono state scaricate: {exc}\n'
+            problems.append(
+                f'le etichette dei colli non sono state scaricate: {exc}\n'
                 f'Premi "Scarica etichette collo" per riprovare.'
             )
+        if problems:
+            raise UserError('Trasporto confermato, ma ' + '\n\nInoltre '.join(problems))
 
     def action_get_labels(self):
         """Anche da 'Etichette pronte': per riscaricarle, es. in un altro formato."""
@@ -619,6 +714,7 @@ class AmazonInboundPlan(models.Model):
             self._service().cancel_plan(self)
         except Exception as exc:
             self._handle_step_error(exc)
+        self._cancel_shelf_transfer()
 
 
 class AmazonInboundPlanBox(models.Model):
@@ -638,6 +734,33 @@ class AmazonInboundPlanBox(models.Model):
     height_cm = fields.Float('Altezza (cm)')
     weight_kg = fields.Float('Peso (kg)')
     line_ids = fields.One2many('ke.amazon.inbound.plan.box.line', 'box_id', string='Articoli')
+    picking_id = fields.Many2one(related='plan_id.picking_id')
+    from_shelf = fields.Boolean(related='plan_id.from_shelf')
+
+    def action_print_fnsku_labels(self):
+        """
+        Etichette FNSKU di tutto il collo in un solo documento, per i piani
+        partiti dallo scaffale: lì non c'è un trasferimento da etichettare
+        prima. I prodotti che non la richiedono si saltano.
+        """
+        self.ensure_one()
+        if not self.line_ids:
+            raise UserError(f'{self.name}: nessun articolo da etichettare.')
+        specs = []
+        for line in self.line_ids:
+            line.product_id._amazon_check_fba_ready()
+            if line.quantity > 0 and line.product_id._amazon_fnsku_needs_label():
+                specs.append((line.product_id, line.product_id._get_amazon_fnsku(), line.quantity, False))
+        message = f'{self.name}: nessun articolo richiede l\'etichetta FNSKU.'
+        if specs:
+            result = self.env['ke.amazon.fba.label.log']._create_and_dispatch_many(specs)
+            if not result['queued']:
+                return result['report_action']
+            message = f'{self.name}: etichette in coda di stampa su "{result["station"]}".'
+        return {
+            'type': 'ir.actions.client', 'tag': 'display_notification',
+            'params': {'message': message, 'type': 'info'},
+        }
 
     def action_scan_items(self):
         self.ensure_one()
@@ -680,11 +803,10 @@ class AmazonInboundPlanBox(models.Model):
             raise UserError(f'{self.name} è già chiuso: riaprilo prima di aggiungere articoli.')
         self._require_plan_not_packed()
         plan = self.plan_id
-        expected = {}
-        for move in plan.picking_id.move_ids:
-            expected[move.product_id] = expected.get(move.product_id, 0) + move.product_uom_qty
+        if not plan.picking_id:
+            raise UserError('Il piano parte dallo scaffale: non c\'è un trasferimento da cui prendere gli articoli.')
         added = False
-        for product, qty in expected.items():
+        for product, qty in plan._expected_quantities().items():
             packed = sum(plan.box_ids.line_ids.filtered(lambda l: l.product_id == product).mapped('quantity'))
             remaining = int(round(qty - packed))
             if remaining <= 0:
@@ -710,6 +832,10 @@ class AmazonInboundPlanBox(models.Model):
             raise UserError(
                 'Il contenuto dei colli è già stato inviato ad Amazon: non modificare più i colli da qui.'
             )
+        # Dallo scaffale i colli SONO il contenuto del piano: già creato su
+        # Amazon, e senza ancora un trasferimento con cui confrontarli.
+        if self.plan_id.state != 'draft' and not self.plan_id.picking_id:
+            raise UserError('Il piano è già stato creato su Amazon: premi "Riprendi preparazione collocazione".')
 
 
 class AmazonInboundPlanBoxLine(models.Model):
@@ -724,11 +850,9 @@ class AmazonInboundPlanBoxLine(models.Model):
     def _check_quantity_within_picking(self):
         for line in self:
             box = line.box_id
-            if not box or not box.plan_id:
+            if not box or not box.plan_id.picking_id:
                 continue
-            picking = box.plan_id.picking_id
-            move = picking.move_ids.filtered(lambda m: m.product_id == line.product_id)
-            expected = sum(move.mapped('product_uom_qty'))
+            expected = box.plan_id._expected_quantities().get(line.product_id, 0)
             packed = sum(
                 box.plan_id.box_ids.line_ids.filtered(
                     lambda l: l.product_id == line.product_id

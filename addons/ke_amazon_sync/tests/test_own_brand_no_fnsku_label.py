@@ -72,7 +72,7 @@ class TestOwnBrandInPrepWizard(TransactionCase):
         self.wizard.ean_scan = 'ZZTOBWIZ0001'
         action = self.wizard.action_scan()
         self.assertTrue(action, "nessun report da aprire, solo un refresh")
-        self.assertNotIsInstance(action, dict, "non deve restituire un'azione report")
+        self.assertEqual(action['res_model'], 'ke.amazon.fba.prep.wizard', 'riapre la finestra, nessun report')
         self.assertIn('marchio proprio', self.wizard.last_scan_message)
         self.assertEqual(self.move.x_amazon_labeled_qty, 1, "la riga conta comunque come completata")
         self.assertTrue(self.move.picked)

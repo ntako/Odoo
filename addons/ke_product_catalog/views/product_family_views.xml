@@ -179,13 +179,15 @@
             <form string="Sposta nella famiglia">
                 <p class="text-muted">Le varianti dei prodotti selezionati entrano nella famiglia scelta: non si
                     ricreano, giacenze, ordini, inserzioni Amazon, EAN e costi restano attaccati. Il prodotto
-                    rimasto vuoto viene archiviato.</p>
+                    rimasto vuoto viene archiviato. Per spostarne solo alcune, togli le altre dall'elenco con il
+                    cestino: restano dove sono. Per cambiare solo le etichette, scegli come destinazione la
+                    famiglia stessa.</p>
                 <group>
                     <field name="source_tmpl_ids" widget="many2many_tags" invisible="1" force_save="1"/>
                     <field name="target_tmpl_id" options="{'no_create': True}"/>
                 </group>
                 <field name="line_ids" nolabel="1">
-                    <list editable="bottom" create="0" delete="0">
+                    <list editable="bottom" create="0">
                         <field name="product_id" column_invisible="1" force_save="1"/>
                         <field name="default_code"/>
                         <field name="source_tmpl_id"/>
@@ -193,10 +195,13 @@
                     </list>
                 </field>
                 <field name="blocked" invisible="1"/>
+                <field name="relabel_only" invisible="1"/>
                 <field name="preview" nolabel="1" class="font-monospace"/>
                 <footer>
                     <button name="action_move" type="object" string="Sposta" class="btn-primary"
-                            invisible="blocked"/>
+                            invisible="blocked or relabel_only"/>
+                    <button name="action_move" type="object" string="Cambia etichette" class="btn-primary"
+                            invisible="blocked or not relabel_only"/>
                     <button special="cancel" string="Annulla"/>
                 </footer>
             </form>

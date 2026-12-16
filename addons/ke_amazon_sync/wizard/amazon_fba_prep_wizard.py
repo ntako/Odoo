@@ -1,6 +1,8 @@
 from odoo import api, fields, models
 from odoo.exceptions import UserError
 
+from ..services.fba_shipment_service import FbaShipmentService
+
 
 class AmazonFbaPrepWizard(models.TransientModel):
     _name = 'ke.amazon.fba.prep.wizard'
@@ -66,7 +68,7 @@ class AmazonFbaPrepWizard(models.TransientModel):
             raise UserError(
                 f'{any_product.display_name} non fa parte di questa spedizione ({picking.name}).'
             )
-        open_moves = candidate_moves.filtered(lambda m: self._labeled_count(m) < m.product_uom_qty)
+        open_moves = candidate_moves.filtered(lambda m: self._labeled_count(m) < m.x_amazon_ship_qty)
         return open_moves[:1] if open_moves else candidate_moves[:1]
 
     def action_scan(self):
@@ -90,23 +92,25 @@ class AmazonFbaPrepWizard(models.TransientModel):
         )
         if result['skipped_print']:
             self.last_scan_message += ' — marchio proprio, nessuna etichetta necessaria'
-            return True
+            return self._reopen()
         if result['queued']:
             self.last_scan_message += f' — in coda di stampa su "{result["station"]}"'
-            return True
+            return self._reopen()
         return result['report_action']
 
+    def _reopen(self):
+        """Riapre la stessa finestra: un pulsante che non restituisce un'azione la chiude."""
+        return {
+            'type': 'ir.actions.act_window', 'res_model': self._name, 'res_id': self.id,
+            'view_mode': 'form', 'views': [(False, 'form')], 'target': 'new', 'name': 'Etichettatura FBA',
+        }
+
     def action_validate_picking(self):
-        """Chiude la spedizione (_action_done) una volta etichettate tutte le
-        righe — vedi ship_to_fba: il picking resta apposta 'assigned' finché
-        non si arriva qui, non viene più validato subito in un solo passaggio."""
+        """
+        Chiude la spedizione (vedi ship_to_fba: resta apposta 'assigned' fino
+        a qui). I prodotti senza etichetta non vanno più "stampati" uno per
+        uno per sbloccarla, e la giacenza che manca si aggiunge da sola.
+        """
         self.ensure_one()
-        picking = self.picking_id
-        incomplete = picking.move_ids.filtered(
-            lambda m: self._labeled_count(m) < m.product_uom_qty
-        )
-        if incomplete:
-            names = ', '.join(incomplete.mapped('product_id.display_name'))
-            raise UserError(f'Etichettatura incompleta per: {names}')
-        picking.with_context(skip_immediate=True, skip_backorder=True)._action_done()
+        FbaShipmentService(self.env).close(self.picking_id)
         return {'type': 'ir.actions.act_window_close'}

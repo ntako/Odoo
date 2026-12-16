@@ -116,7 +116,7 @@ Importa gli ordini Amazon in `sale.order` di Odoo.
 
 Due flussi distinti, entrambi basati sullo stesso report (`ir.actions.report` `action_report_amazon_fba_label`, un'etichetta per `ke.amazon.fba.label.log`):
 
-- **Legata a una spedizione** (`ke.amazon.fba.prep.wizard`, bottone "Etichetta FBA (FNSKU)" sul trasferimento): scansione EAN riga per riga, conta quanto è stato etichettato contro la quantità prevista del movimento, chiude la spedizione solo a etichettatura completa.
+- **Legata a una spedizione** (`ke.amazon.fba.prep.wizard`, bottone "Etichetta FBA (FNSKU)" sul trasferimento): scansione EAN riga per riga, conta quanto è stato etichettato contro la quantità prevista del movimento, chiude la spedizione solo a etichettatura completa. I prodotti con FNSKU uguale all'ASIN (`B0…`) non chiedono nessun clic. "Conferma spedizione" e il pulsante standard "Valida" usano la stessa chiusura (`services/fba_shipment_service.py`): nessuna riga viene scartata e la giacenza che manca si aggiunge con una rettifica.
 - **Nuova inserzione** (`ke.amazon.listing.new.wizard`, pulsante "Nuova inserzione" su prodotto/variante e menu **Amazon Sync → Nuova inserzione**): offerta su un ASIN esistente, per variante, marketplace e SKU a scelta. "Verifica con Amazon" (`VALIDATION_PREVIEW`, nessuna modifica) poi "Pubblica", solo dopo una verifica superata sugli stessi dati; crea l'annuncio in Odoo "In elaborazione". Blocca uno SKU già usato su quel marketplace, in Odoo o su Amazon.
 - **Autonoma per variante** (`ke.amazon.fba.standalone.label.wizard`, **Magazzino → Amazon Sync → Stampa etichetta FNSKU**): nessuna spedizione/trasferimento coinvolto, nessuna giacenza toccata. Identifica il prodotto da EAN scansionato o da selezione diretta, mostra SKU/FNSKU per controllo visivo, poi stampa N copie a scelta. Pensata per ristampe, scorte di sicurezza o etichettatura preventiva fuori da un ciclo di spedizione FBA.
 
@@ -130,7 +130,7 @@ Un interruttore in **Impostazioni → Amazon Seller Central → Etichette FNSKU*
 
 ### 10. Spedizioni inbound FBA (`ke.amazon.inbound.plan`)
 
-Rifornimento verso Amazon tramite la Fulfillment Inbound API v2024-03-20 — **Magazzino → Amazon Sync → Piani inbound FBA**, o dal bottone "Piano inbound FBA" su un trasferimento "In transito verso Amazon" già validato e già etichettato FNSKU (quel trasferimento resta l'unica fonte di SKU/quantità del piano, il piano non ne definisce di nuovi). Workflow a stati che segue 1:1 la sequenza ufficiale Amazon:
+Rifornimento verso Amazon tramite la Fulfillment Inbound API v2024-03-20 — **Magazzino → Amazon Sync → Piani inbound FBA**, o dal bottone "Piano inbound FBA" su un trasferimento "In transito verso Amazon" già validato e già etichettato FNSKU (quel trasferimento resta l'unica fonte di SKU/quantità del piano, il piano non ne definisce di nuovi), **oppure direttamente dallo scaffale** (campo Trasferimento vuoto): articoli e quantità sono quelli dei colli, si scansiona tutto il catalogo con FNSKU, le etichette si stampano dal collo, Odoo crea il trasferimento quando Amazon accetta il piano e lo chiude alla conferma del trasporto (lo annulla se si annulla il piano). Workflow a stati che segue 1:1 la sequenza ufficiale Amazon:
 
 ```
 draft → plan_created → packing_confirmed → placement_options_ready

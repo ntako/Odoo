@@ -1,4 +1,5 @@
 from odoo import api, fields, models
+from odoo.exceptions import UserError
 
 from .product_template import compute_amazon_sale_price
 
@@ -129,6 +130,15 @@ class ProductProduct(models.Model):
         )
         condition = (listings[:1].condition or self.product_tmpl_id.x_amazon_condition or 'new_new')
         return dict(self.env['ke.amazon.listing']._fields['condition'].selection).get(condition, 'Nuovo')
+
+    def _amazon_check_fba_ready(self):
+        """Blocca un prodotto che non si può mandare in FBA: senza FNSKU non si sa se va etichettato."""
+        self.ensure_one()
+        if not self._get_amazon_fnsku():
+            raise UserError(
+                f'{self.display_name}: FNSKU non ancora importato. Se il prodotto è su Amazon FBA esegui '
+                f'"Import FNSKU", altrimenti toglilo dalla spedizione.'
+            )
 
     def _amazon_fnsku_needs_label(self):
         """

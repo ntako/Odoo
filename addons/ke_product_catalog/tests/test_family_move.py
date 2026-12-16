@@ -131,3 +131,89 @@ class TestFamilyMove(TransactionCase):
         self.assertFalse(alone.active)
         fam._create_variant_ids()
         self.assertEqual(len(fam.with_context(active_test=False).product_variant_ids), 3, 'nessuna variante fantasma')
+
+    def test_move_wizard_only_some_variants(self):
+        """Solo alcune varianti (2026-12-14): quelle tolte dall'elenco restano nel loro prodotto."""
+        attr = self.env['product.attribute'].create({
+            'name': 'ZZF Tipo', 'value_ids': [(0, 0, {'name': n}) for n in ('Testa 12g', 'Combo 25g', 'Testa 37g')]})
+        other = self.env['product.attribute'].create({
+            'name': 'ZZF Colore combo', 'value_ids': [(0, 0, {'name': n}) for n in ('Blu', 'Bianco')]})
+        heads, combos = [self.Tmpl.create({
+            'name': name, 'list_price': 10.0, 'is_storable': True,
+            'attribute_line_ids': [(0, 0, {'attribute_id': a.id, 'value_ids': [(6, 0, a.value_ids.ids)]})],
+        }) for name, a in (('ZZF Teste', attr), ('ZZF Combo', other))]
+        head_a, combo, head_b = heads.product_variant_ids
+        for variant, code in ((head_a, 'ZZF-T12'), (combo, 'ZZF-C25'), (head_b, 'ZZF-T37')):
+            variant.default_code = code
+        self.env['stock.quant']._update_available_quantity(combo, self.stock, 2)
+
+        form = Form(self.env['ke.product.family.move'].with_context(
+            active_model='product.template', active_ids=heads.ids))
+        form.target_tmpl_id = combos
+        self.assertEqual(len(form.line_ids), 3)
+        form.line_ids.remove(2)
+        form.line_ids.remove(0)
+        with form.line_ids.edit(0) as line:
+            line.label = 'Verde'
+        self.assertFalse(form.blocked)
+        self.assertNotIn('vengono archiviati', form.preview)
+        self.assertIn('Restano dove sono: ZZF-T12', form.preview)
+        wiz = form.save()
+        self.assertEqual(wiz.line_ids.product_id, combo)
+        wiz.action_move()
+
+        self.assertEqual(combo.product_tmpl_id, combos)
+        self.assertEqual(combo.qty_available, 2)
+        self.assertEqual(combo.product_template_attribute_value_ids.name, 'Verde')
+        self.assertTrue(heads.active)
+        self.assertEqual(heads.product_variant_ids, head_a | head_b)
+        (heads | combos)._create_variant_ids()
+        self.assertEqual(heads.with_context(active_test=False).product_variant_ids, head_a | head_b,
+                         'nessuna variante fantasma')
+        self.assertEqual(len(combos.with_context(active_test=False).product_variant_ids), 3)
+
+    def test_relabel_inside_family(self):
+        """Destinazione = la famiglia stessa (2026-12-14, BM187/BM497): cambiano solo le etichette."""
+        attr = self.env['product.attribute'].create({
+            'name': 'ZZF Etichetta', 'value_ids': [(0, 0, {'name': n}) for n in ('Kaki', 'Blanc', 'Rouge')]})
+        fam, other = [self.Tmpl.create({
+            'name': name, 'list_price': 10.0, 'is_storable': True,
+            'attribute_line_ids': [(0, 0, {'attribute_id': attr.id, 'value_ids': [(6, 0, attr.value_ids.ids)]})],
+        }) for name in ('ZZF Minnow', 'ZZF Altro')]
+        kaki, blanc, rouge = fam.product_variant_ids
+        for variant, code in ((kaki, 'ZZF-K'), (blanc, 'ZZF-B'), (rouge, 'ZZF-R')):
+            variant.default_code = code
+        blanc.product_template_attribute_value_ids.price_extra = 2.0
+        self.env['stock.quant']._update_available_quantity(blanc, self.stock, 3)
+
+        form = Form(self.env['ke.product.family.move'].with_context(
+            active_model='product.template', active_ids=fam.ids))
+        self.assertFalse(form.relabel_only)
+        form.target_tmpl_id = fam
+        self.assertTrue(form.relabel_only)
+        self.assertTrue(form.blocked, 'nessuna etichetta cambiata')
+        with form.line_ids.edit(1) as line:
+            line.label = 'rouge'
+        self.assertIn('già usata', form.preview)
+        with form.line_ids.edit(1) as line:
+            line.label = 'Combo 10g Blanc'
+        self.assertFalse(form.blocked)
+        self.assertIn('ZZF-B: "Blanc" → "Combo 10g Blanc"', form.preview)
+        self.assertNotIn('ZZF-K:', form.preview)
+        self.assertNotIn('archiviati', form.preview)
+        form.save().action_move()
+
+        self.assertEqual(blanc.product_template_attribute_value_ids.name, 'Combo 10g Blanc')
+        self.assertEqual((blanc.product_tmpl_id, blanc.qty_available, blanc.lst_price), (fam, 3, 12.0))
+        self.assertEqual(kaki.product_template_attribute_value_ids.name, 'Kaki')
+        self.assertTrue(fam.active)
+        self.assertEqual(sorted(other.product_variant_ids.product_template_attribute_value_ids.mapped('name')),
+                         ['Blanc', 'Kaki', 'Rouge'], 'il valore comune non si rinomina')
+        self.assertNotIn('Blanc', fam.attribute_line_ids.value_ids.mapped('name'))
+        # Due varianti che si scambiano l'etichetta.
+        fam.ke_family_relabel({kaki.id: 'Rouge', rouge.id: 'Kaki'})
+        self.assertEqual((kaki.product_template_attribute_value_ids.name,
+                          rouge.product_template_attribute_value_ids.name), ('Rouge', 'Kaki'))
+        fam._create_variant_ids()
+        self.assertEqual(fam.with_context(active_test=False).product_variant_ids, kaki | blanc | rouge,
+                         'nessuna variante fantasma')

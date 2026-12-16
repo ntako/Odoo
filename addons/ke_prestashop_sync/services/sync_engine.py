@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 
 from odoo import fields
 
-from .ps_api_client import PsResourceNotFound
+from .ps_api_client import PsApiClient, PsResourceNotFound
 
 _log = logging.getLogger(__name__)
 
@@ -204,6 +204,41 @@ class SyncEngine:
             lines.append(f'[SOSTITUITO] {variant.display_name}: prodotto PS {legacy} disattivato, redirect 301 → {ps_id}')
             retired += 1
         return retired
+
+    def _stale_combinations(self, variants):
+        """
+        {riferimento: [(id combinazione, id prodotto PS)]}: combinazioni rimaste su PS dopo lo spostamento di una
+        variante in un'altra famiglia (2026-12-14: BM1322, BM189). Nessuna sync le aggiorna più: resterebbero in
+        vendita con la giacenza ferma. Solo quelle di un prodotto PS collegato a un prodotto Odoo attivo (quelli
+        archiviati l'export li disattiva) e che nessuna variante Odoo, anche archiviata, usa.
+        """
+        refs = [r for r in (self._ps_reference(v.default_code) for v in variants) if r]
+        found = self.client.find_combinations_by_reference(refs) if refs else []
+        if not found:
+            return {}
+        known = set(self.env['product.template'].search(
+            [('ps_product_id', 'in', [f[1] for f in found if f[1]])]).mapped('ps_product_id'))
+        linked = set(self.env['product.product'].with_context(active_test=False).search(
+            [('ps_combination_id', 'in', [f[0] for f in found])]).mapped('ps_combination_id'))
+        stale = {}
+        for combo_id, product_id, reference in found:
+            if product_id in known and combo_id not in linked:
+                stale.setdefault(reference, []).append((combo_id, product_id))
+        return stale
+
+    def _remove_stale_combinations(self, variant, stale, lines):
+        """Cancella da PS le vecchie combinazioni della variante, appena creata quella nuova."""
+        for combo_id, product_id in stale.pop(PsApiClient._clean_reference(
+                self._ps_reference(variant.default_code)), []):
+            try:
+                self.client.delete_combination(combo_id)
+            except Exception as exc:
+                _log.warning('combinazione PS %s non tolta: %s', combo_id, exc)
+                lines.append(f'[ERR] {variant.display_name}: vecchia combinazione PS {combo_id} del prodotto '
+                             f'{product_id} non tolta, va cancellata a mano sul negozio: {exc}')
+                continue
+            lines.append(f'[TOLTA] {variant.display_name}: vecchia combinazione PS {combo_id} del prodotto '
+                         f'{product_id} (variante spostata)')
 
     def _force_category(self, tmpl=None):
         """Sostituire la categoria sul negozio: con l'opzione delle Impostazioni o se è forzata sul prodotto (scelta esplicita)."""
@@ -1322,6 +1357,8 @@ class SyncEngine:
 
         parent_price = vals['price']
         ok_combos = err_combos = 0
+        # Prima di creare: se la ricerca fallisce si ferma il prodotto e il prossimo export riprova.
+        stale = self._stale_combinations(tmpl.product_variant_ids.filtered(lambda v: not v.ps_combination_id))
         for variant in self._variants_in_value_order(tmpl):
             impact = round(self._ps_price(variant) - parent_price, 6)
             try:
@@ -1350,6 +1387,7 @@ class SyncEngine:
                 if combo_id:
                     variant.write({'ps_combination_id': combo_id})
                     ok_combos += 1
+                    self._remove_stale_combinations(variant, stale, lines)
                 else:
                     lines.append(f'[ERR] {variant.display_name}: combinazione non creata')
                     err_combos += 1

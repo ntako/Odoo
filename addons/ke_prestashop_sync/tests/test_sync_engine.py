@@ -75,6 +75,23 @@ class TestPsApiClient(TransactionCase):
         self.assertEqual((len(prices), prices[1]), (249, 1.5))
         self.assertNotIn(7, prices, 'id che PS non restituisce: mancano')
 
+    def test_find_combinations_by_reference(self):
+        """Ricerca in blocco; niente riferimenti che cambierebbero il filtro, niente righe non richieste."""
+        client = PsApiClient.__new__(PsApiClient)
+        calls = []
+
+        def fake_get(_self, resource, params=None):
+            calls.append(params['filter[reference]'])
+            return {resource: [{'id': '9', 'id_product': '4', 'reference': 'A1'},
+                               {'id': '10', 'id_product': '5', 'reference': 'a1'}]}
+
+        with patch.object(PsApiClient, '_get_json', fake_get):
+            self.assertEqual(client.find_combinations_by_reference(['A1', 'B|2', 'C,3', '', None]), [(9, 4, 'A1')])
+            self.assertEqual(client.find_combinations_by_reference(['B|2', '']), [])
+        self.assertEqual(calls, ['[A1]'])
+        with patch.object(PsApiClient, '_get_json', lambda *a, **k: []):
+            self.assertEqual(client.find_combinations_by_reference(['A1']), [])
+
     def test_clean_reference(self):
         self.assertEqual(PsApiClient._clean_reference('ART#12=3;{x}'), 'ART123x')
         self.assertEqual(len(PsApiClient._clean_reference('R' * 100)), 64)
@@ -111,6 +128,9 @@ class FakePsClient:
         self.created_combinations = []
         self.combination_updates = []
         self.stock_by_product = {}
+        self.ps_combinations = []       # (id, id prodotto, riferimento) già sul negozio
+        self.combination_searches = []
+        self.deleted_combinations = []
         self.missing_ids = set()
         self._next_id = 500
 
@@ -222,6 +242,13 @@ class FakePsClient:
         self._next_id += 1
         self.created_combinations.append(kwargs)
         return self._next_id
+
+    def find_combinations_by_reference(self, references):
+        self.combination_searches.append(list(references))
+        return [c for c in self.ps_combinations if c[2] in references]
+
+    def delete_combination(self, combo_id):
+        self.deleted_combinations.append(combo_id)
 
     def update_combination(self, combo_id, **kwargs):
         self.combination_updates.append((combo_id, kwargs))
@@ -1220,6 +1247,51 @@ class TestPsFamilyModes(TransactionCase):
         self.assertFalse(self.blue.ps_legacy_product_id)
         self._export()
         self.assertEqual(len(self.client.retired), 1, 'già sostituito: non si ripete')
+
+    def test_moved_variant_old_combination_removed(self):
+        """Variante spostata (2026-12-14): tolta la combinazione rimasta sul vecchio prodotto, e solo quella."""
+        self.params.set_param('ke_prestashop_sync.family_mode', 'combinations')
+        Tmpl = self.env['product.template']
+        Tmpl.create({'name': 'ZZT Vecchia famiglia', 'ps_product_id': 990001})
+        Tmpl.create({'name': 'ZZT Archiviata', 'ps_product_id': 990002, 'active': False})
+        other = Tmpl.create({'name': 'ZZT Altro', 'ps_product_id': 990003})
+        other.product_variant_id.ps_combination_id = 990103
+        other.product_variant_id.active = False
+        self.client.ps_combinations = [
+            (990101, 990001, 'ZZT-R'),      # rimasta dopo lo spostamento: da togliere
+            (990102, 990002, 'ZZT-R'),      # prodotto archiviato: lo disattiva l'export
+            (990103, 990003, 'ZZT-R'),      # usata da una variante Odoo (archiviata)
+            (990104, 990004, 'ZZT-R'),      # prodotto che Odoo non conosce
+        ]
+        self.blue.ps_combination_id = 990200
+        self._export()
+        self.assertEqual(self.client.combination_searches, [['ZZT-R']], 'solo le varianti senza combinazione')
+        self.assertEqual(self.client.deleted_combinations, [990101])
+        self.assertTrue(self.red.ps_combination_id)
+        self._export()
+        self.assertEqual(len(self.client.combination_searches), 1, 'già create: nessuna ricerca in più')
+
+    def test_old_combination_stays_if_new_one_fails(self):
+        self.params.set_param('ke_prestashop_sync.family_mode', 'combinations')
+        self.env['product.template'].create({'name': 'ZZT Vecchia famiglia', 'ps_product_id': 990001})
+        self.client.ps_combinations = [(990101, 990001, 'ZZT-R')]
+        with patch.object(self.client, 'create_combination', lambda **kw: 0):
+            self._export()
+        self.assertEqual(self.client.deleted_combinations, [])
+
+        def refused(combo_id):
+            raise ValueError('HTTP 405')
+        with patch.object(self.client, 'delete_combination', refused):
+            self.assertNotEqual(self._export(), 'err', 'cancellazione rifiutata: la famiglia si pubblica lo stesso')
+        self.assertTrue(self.red.ps_combination_id)
+
+    def test_relabel_keeps_combination(self):
+        """Etichetta cambiata restando nella famiglia: stessa combinazione, l'export ne aggiorna il nome."""
+        self.red.ps_combination_id = 990101
+        self.tmpl.ke_family_relabel({self.red.id: 'Rosso fuoco'})
+        self.assertEqual(self.red.ps_combination_id, 990101)
+        self.assertTrue(self.red.ps_options_dirty)
+        self.assertFalse(self.blue.ps_options_dirty)
 
     def test_combinations_keep_old_products_if_asked(self):
         self.params.set_param('ke_prestashop_sync.family_mode', 'combinations')

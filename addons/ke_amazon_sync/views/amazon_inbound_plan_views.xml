@@ -12,12 +12,18 @@
                     <button name="action_scan_items" string="Scansiona articoli" type="object"
                             class="btn-primary" invisible="state != 'open'"/>
                     <button name="action_fill_remaining" string="Metti tutto il rimanente" type="object"
-                            class="btn-secondary" invisible="state != 'open'"
+                            class="btn-secondary" invisible="state != 'open' or not picking_id"
                             help="Aggiunge a questo collo tutti gli articoli del trasferimento non ancora in nessun collo: con un solo collo, l'intero trasferimento senza riscansionare."/>
+                    <button name="action_print_fnsku_labels" string="Stampa etichette FNSKU" type="object"
+                            class="btn-secondary" icon="fa-print"
+                            invisible="not line_ids or (picking_id and not from_shelf)"
+                            help="Una etichetta per pezzo, per tutti gli articoli di questo collo che la richiedono."/>
                     <button name="action_close_box" string="Chiudi collo" type="object"
                             class="btn-primary" invisible="state != 'open'"/>
                     <button name="action_reopen_box" string="Riapri collo" type="object"
                             class="btn-secondary" invisible="state != 'closed'"/>
+                    <field name="picking_id" invisible="1"/>
+                    <field name="from_shelf" invisible="1"/>
                     <field name="state" widget="statusbar"/>
                 </header>
                 <sheet>
@@ -125,10 +131,20 @@
                         Collocazione confermata il <field name="confirmed_date" readonly="1" nolabel="1"/>
                         da <field name="confirmed_by" readonly="1" nolabel="1"/> — irreversibile.
                     </div>
+                    <div class="alert alert-info" role="alert" invisible="picking_id or state != 'draft'">
+                        Senza trasferimento il piano parte dallo scaffale: metti gli articoli nei colli e stampa da lì
+                        le etichette FNSKU. Odoo crea il trasferimento quando Amazon accetta il piano e lo chiude
+                        alla conferma del trasporto, aggiungendo la giacenza che manca.
+                    </div>
                     <group>
                         <group>
                             <field name="name"/>
-                            <field name="picking_id" readonly="state != 'draft'"/>
+                            <field name="picking_id" readonly="state != 'draft'"
+                                   placeholder="Vuoto = parti dallo scaffale"/>
+                            <field name="from_shelf" invisible="1"/>
+                            <field name="source_warehouse_id" readonly="state != 'draft'"
+                                   invisible="picking_id and not from_shelf"
+                                   required="not picking_id"/>
                             <field name="marketplace_id" readonly="state != 'draft'"/>
                             <field name="amazon_inbound_plan_id"/>
                         </group>

@@ -17,12 +17,14 @@
                 <field name="move_ids" nolabel="1">
                     <list>
                         <field name="product_id"/>
-                        <field name="product_uom_qty" string="Prevista"/>
+                        <field name="x_amazon_ship_qty" string="Da spedire"/>
                         <field name="x_amazon_labeled_qty" string="Etichettata"/>
+                        <field name="x_amazon_label_status"/>
+                        <field name="x_amazon_needs_label" column_invisible="1"/>
                         <button name="action_print_fnsku_label" string="Stampa" type="object"
+                                invisible="not x_amazon_needs_label"
                                 icon="fa-print"
-                                context="{'fnsku_force_reprint': parent.force_reprint, 'fnsku_quantity': parent.scan_quantity}"
-                                confirm="Stampare le etichette FNSKU di QUESTA riga? Senza 'Forza ristampa' stampa in un unico documento tutte quelle ancora mancanti (Prevista - Etichettata); con 'Forza ristampa' spuntata ristampa 'Quantità' copie, anche se la riga è già completata. Verifica di avere in mano le unità corrette prima di confermare."/>
+                                context="{'fnsku_force_reprint': parent.force_reprint, 'fnsku_quantity': parent.scan_quantity}"/>
                     </list>
                 </field>
                 <footer>
@@ -33,8 +35,7 @@
                     <button name="action_validate_picking"
                             string="Conferma spedizione"
                             type="object"
-                            class="btn btn-secondary"
-                            confirm="Tutte le unità sono state etichettate? La spedizione verrà chiusa (stato 'Fatto')."/>
+                            class="btn btn-secondary"/>
                     <button string="Chiudi" class="btn btn-secondary" special="cancel"/>
                 </footer>
             </form>

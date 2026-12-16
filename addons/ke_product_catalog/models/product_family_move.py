@@ -205,6 +205,55 @@ class ProductTemplate(models.Model):
         self.env.flush_all()
         return target
 
+    def ke_family_relabel(self, labels):
+        """
+        Cambia l'etichetta di alcune varianti che restano in questa famiglia (2026-12-14: BM187 "Kaki" →
+        "Combo - Off Shore - 10g - Kaki"). labels: {id variante: etichetta}. Ritorna le varianti cambiate.
+        Alla variante si assegna un ALTRO valore dell'attributo (quello con quel nome, o uno nuovo): il valore
+        di prima non si rinomina, perché altri prodotti possono usarlo (es. "Blanc"). La combinazione
+        PrestaShop resta collegata, l'export ne aggiorna il nome (_ke_variants_renamed).
+        Da chiamare dentro un savepoint, come ke_family_move.
+        """
+        self.ensure_one()
+        tmpl = self.with_context(**NO_AUTO_VARIANTS)
+        line = self._ke_variant_lines(tmpl)
+        if len(line) != 1:
+            raise UserError(f'"{self.name}": le etichette si cambiano solo con un attributo che crea varianti.')
+        variants = tmpl.product_variant_ids.filtered(
+            lambda v: (labels.get(v.id) or '').strip() not in ('', self._ke_variant_label(v)))
+        if not variants:
+            return variants
+        Value = self.env['product.attribute.value']
+        known = self._ke_attribute_values(line.attribute_id)
+        values, extras = {}, {}
+        for variant in variants:
+            label = labels[variant.id].strip()
+            if label not in known:
+                known[label] = Value.create({'attribute_id': line.attribute_id.id, 'name': label}).id
+            values[variant] = Value.browse(known[label])
+            extras[variant] = sum(variant.product_template_attribute_value_ids.mapped('price_extra'))
+        line.write({'value_ids': [(4, v.id) for v in values.values()]})
+        ptav = {p.product_attribute_value_id: p for p in line.product_template_value_ids}
+        # Una alla volta, prima quelle col valore già libero; se due varianti si scambiano l'etichetta se ne
+        # svuota una per fare posto (la combinazione dei valori è unica nel prodotto).
+        todo = {variant: ptav[values[variant]] for variant in variants}
+        while todo:
+            variant = next((v for v, new in todo.items() if not any(
+                new in o.product_template_attribute_value_ids for o in todo if o != v)), None)
+            if not variant:
+                next(iter(todo)).product_template_attribute_value_ids = [(5, 0, 0)]
+                self.env.flush_all()
+                continue
+            new = todo.pop(variant)
+            variant.product_template_attribute_value_ids = [(6, 0, new.ids)]
+            if new.price_extra != extras[variant]:
+                new.price_extra = extras[variant]
+            self.env.flush_all()
+        tmpl._ke_prune_attribute_values()
+        self._ke_variants_renamed(variants)
+        self.env.flush_all()
+        return variants
+
     @api.model
     def _ke_attribute_values(self, attr):
         """{nome: id} dei valori di un attributo, letti una volta (cercarli per nome uno alla volta rallentava
