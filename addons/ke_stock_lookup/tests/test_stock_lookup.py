@@ -1,0 +1,103 @@
+"""Cerca merce (2026-12-16): ricerca per codice, quantità, spostamenti e prezzo."""
+from odoo.exceptions import UserError
+from odoo.tests import Form, TransactionCase, tagged
+
+
+@tagged('post_install', '-at_install')
+class TestStockLookup(TransactionCase):
+
+    def setUp(self):
+        super().setUp()
+        self.Product = self.env['product.product']
+        self.wh = self.env['stock.warehouse'].search([('company_id', '=', self.env.company.id)], limit=1)
+        self.env['ir.config_parameter'].sudo().set_param('ke_amazon_sync.default_warehouse_id', self.wh.id)
+        Loc = self.env['stock.location']
+        self.shelf_a = Loc.create({'name': 'ZZL-A', 'location_id': self.wh.lot_stock_id.id, 'barcode': 'ZZLOC-A'})
+        self.shelf_b = Loc.create({'name': 'ZZL-B', 'location_id': self.wh.lot_stock_id.id})
+        self.product = self.Product.create({'name': 'ZZL Zzqartificiale', 'default_code': 'ZZL-1', 'is_storable': True,
+                                            'barcode': '724049300001', 'list_price': 10.0})
+        self.env['stock.quant']._update_available_quantity(self.product, self.shelf_a, 5)
+
+    def _form(self, product=None):
+        form = Form(self.env['ke.stock.lookup'])
+        if product:
+            form.product_id = product
+        return form
+
+    def test_find_by_codes(self):
+        Lookup = self.Product.with_context(ke_stock_lookup=True)
+        for code in ('0724049300001', '724049300001', 'zzl-1'):
+            self.assertEqual([r[0] for r in Lookup.name_search(code)], [self.product.id], code)
+        self.product.default_code = 'ZZL-2+'
+        self.assertEqual(Lookup.name_search('ZZL-2')[0][0], self.product.id, 'codice con il "+" Amazon')
+        self.env['product.supplierinfo'].create({'partner_id': self.env.company.partner_id.id,
+                                                 'product_tmpl_id': self.product.product_tmpl_id.id,
+                                                 'product_code': 'FORN-77'})
+        self.assertEqual(Lookup.name_search('FORN-77')[0][0], self.product.id)
+        self.assertEqual(Lookup.name_search('Zzqartificiale')[0][0], self.product.id, 'per nome: ricerca normale')
+
+    def test_shows_locations_and_corrects(self):
+        form = self._form(self.product)
+        self.assertEqual(form.total_qty, 5)
+        self.assertEqual(form.price, 10.0)
+        self.assertEqual(len(form.line_ids), 1)
+        with form.line_ids.edit(0) as line:
+            self.assertEqual((line.location_id, line.quantity), (self.shelf_a, 5))
+            line.new_quantity = 4
+            line.move_qty = 3
+            line.move_to_id = self.shelf_b
+        with form.line_ids.new() as line:
+            line.location_id = self.env['stock.location'].create(
+                {'name': 'ZZL-C', 'location_id': self.wh.lot_stock_id.id})
+            line.new_quantity = 2
+        form.price = 12.5
+        result = form.save().action_save()
+
+        qty = lambda loc: sum(self.env['stock.quant'].search(
+            [('product_id', '=', self.product.id), ('location_id', '=', loc.id)]).mapped('quantity'))
+        self.assertEqual((qty(self.shelf_a), qty(self.shelf_b)), (1, 3))
+        self.assertEqual(self.product.qty_available, 6)
+        self.assertEqual(self.product.lst_price, 12.5)
+        self.assertIn('Salvato', result['context']['default_message'])
+        again = Form(self.env['ke.stock.lookup'].with_context(result['context']))
+        self.assertEqual(sorted(again.line_ids._records, key=lambda r: r['quantity'])[0]['quantity'], 1)
+
+    def test_variant_price_stays_on_variant(self):
+        attr = self.env['product.attribute'].create({
+            'name': 'ZZL Colore', 'value_ids': [(0, 0, {'name': n}) for n in ('Rosso', 'Blu')]})
+        tmpl = self.env['product.template'].create({
+            'name': 'ZZL Famiglia', 'list_price': 8.0, 'is_storable': True,
+            'attribute_line_ids': [(0, 0, {'attribute_id': attr.id, 'value_ids': [(6, 0, attr.value_ids.ids)]})]})
+        red, blue = tmpl.product_variant_ids
+        form = self._form(red)
+        form.price = 9.0
+        form.save().action_save()
+        self.assertEqual((red.lst_price, blue.lst_price, tmpl.list_price), (9.0, 8.0, 8.0))
+
+    def test_reserved_and_rights(self):
+        quant = self.env['stock.quant'].search([('product_id', '=', self.product.id),
+                                                ('location_id', '=', self.shelf_a.id)])
+        quant.reserved_quantity = 3
+        form = self._form(self.product)
+        with form.line_ids.edit(0) as line:
+            line.move_qty = 3
+            line.move_to_id = self.shelf_b
+        with self.assertRaisesRegex(UserError, 'liberi'):
+            form.save().action_save()
+        form = self._form(self.product)
+        with form.line_ids.edit(0) as line:
+            line.new_quantity = 2
+        with self.assertRaisesRegex(UserError, 'riservati'):
+            form.save().action_save()
+        quant.reserved_quantity = 0
+
+        user = self.env['res.users'].create({
+            'name': 'ZZL Magazziniere', 'login': 'zzl_mag',
+            'group_ids': [(6, 0, [self.env.ref('stock.group_stock_user').id])]})
+        form = Form(self.env['ke.stock.lookup'].with_user(user))
+        form.product_id = self.product
+        with form.line_ids.edit(0) as line:
+            line.new_quantity = 1
+        with self.assertRaisesRegex(UserError, 'responsabili'):
+            form.save().action_save()
+        self.assertEqual(self.product.qty_available, 5)
