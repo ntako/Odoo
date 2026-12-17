@@ -101,3 +101,10 @@ class TestStockLookup(TransactionCase):
         with self.assertRaisesRegex(UserError, 'responsabili'):
             form.save().action_save()
         self.assertEqual(self.product.qty_available, 5)
+
+    def test_open_product(self):
+        wizard = self.env['ke.stock.lookup'].create({'product_id': self.product.id})
+        action = wizard.action_open_product()
+        self.assertEqual((action['res_model'], action['res_id']), ('product.template', self.product.product_tmpl_id.id))
+        with self.assertRaises(UserError):
+            self.env['ke.stock.lookup'].create({}).action_open_product()

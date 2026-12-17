@@ -11,6 +11,9 @@
                             invisible="not product_id"/>
                     <button name="action_new_search" type="object" string="Nuova ricerca"
                             invisible="not product_id"/>
+                    <!-- Collegamento alla scheda del prodotto (2026-12-17) -->
+                    <button name="action_open_product" type="object" string="Apri prodotto" icon="fa-external-link"
+                            invisible="not product_id"/>
                 </header>
                 <sheet>
                     <div class="alert alert-info" role="status" invisible="not message">

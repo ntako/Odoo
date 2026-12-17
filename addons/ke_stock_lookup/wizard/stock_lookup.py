@@ -105,6 +105,19 @@ class StockLookup(models.TransientModel):
                 done.append(f'prezzo {old:.2f} → {self.price:.2f}')
         return self._reopen(product, ('Salvato: ' + '; '.join(done)) if done else 'Nessuna modifica.')
 
+    def action_open_product(self):
+        """Scheda completa del prodotto trovato (2026-12-17, richiesta dell'utente): quella del prodotto (template),
+        con tutte le schede (Amazon, listini, varianti). Quantità e prezzo cambiati qui e non ancora salvati con
+        "Salva" non si applicano."""
+        self.ensure_one()
+        if not self.product_id:
+            raise UserError('Prima cerca un prodotto.')
+        return {
+            'type': 'ir.actions.act_window', 'res_model': 'product.template', 'view_mode': 'form',
+            'res_id': self.product_id.product_tmpl_id.id, 'target': 'current',
+            'name': self.product_id.product_tmpl_id.display_name,
+        }
+
     def action_new_search(self):
         return self._reopen(self.env['product.product'], False)
 
