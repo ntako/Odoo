@@ -35,7 +35,7 @@ def _header_index(rows):
 def file_text(content, delimiter=';'):
     """
     Testo CSV del file (2026-11-20): un file Excel (.xlsx) si converte qui, dal primo foglio, partendo dalla
-    riga di intestazione (_header_index). Un CSV si decodifica (UTF-8, se no Latin-1 come il file Trabucco).
+    riga di intestazione (_header_index). Un CSV si decodifica (UTF-8, se no Windows-1252, se no Latin-1).
     """
     if content[:4] == b'PK\x03\x04':
         import openpyxl
@@ -50,10 +50,15 @@ def file_text(content, delimiter=';'):
             if any(cells):
                 writer.writerow(cells)
         return out.getvalue()
-    try:
-        return content.decode('utf-8-sig')
-    except UnicodeDecodeError:
-        return content.decode('latin-1')
+    # CSV salvati da Excel su Windows (2026-12-16, TubertiniNuovo.csv): Windows-1252, che usa i byte 0x80-0x9F
+    # per €, …, ’, “ ” e –; letti come Latin-1 diventavano caratteri invisibili. Latin-1 solo se non è
+    # Windows-1252 (cinque byte che Windows-1252 non definisce).
+    for encoding in ('utf-8-sig', 'cp1252'):
+        try:
+            return content.decode(encoding)
+        except UnicodeDecodeError:
+            pass
+    return content.decode('latin-1')
 
 
 def sheet_images(content):
