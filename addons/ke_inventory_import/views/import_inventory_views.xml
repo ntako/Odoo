@@ -429,61 +429,72 @@
 
     <!-- Actions -->
     <record id="action_import_csv_new_job" model="ir.actions.act_window">
-        <field name="name">Nuovo Import CSV</field>
+        <field name="name">Nuovo import</field>
         <field name="res_model">inventory.import.job</field>
         <field name="view_mode">form</field>
         <field name="target">current</field>
     </record>
 
     <record id="action_inventory_import_jobs" model="ir.actions.act_window">
-        <field name="name">Import Jobs</field>
+        <field name="name">Import eseguiti</field>
         <field name="res_model">inventory.import.job</field>
         <field name="view_mode">list,form</field>
         <field name="target">current</field>
     </record>
 
     <record id="action_inventory_mapping_presets" model="ir.actions.act_window">
-        <field name="name">Mapping Preset</field>
+        <field name="name">Preset</field>
         <field name="res_model">inventory.mapping.preset</field>
         <field name="view_mode">list,form</field>
         <field name="target">current</field>
     </record>
 
     <record id="action_inventory_csv_files" model="ir.actions.act_window">
-        <field name="name">Libreria CSV</field>
+        <field name="name">Libreria file</field>
         <field name="res_model">inventory.csv.file</field>
         <field name="view_mode">list,form</field>
         <field name="target">current</field>
     </record>
 
-    <!-- Menu items -->
+    <!-- Menu: app "Super Import" (2026-12-17, richiesta dell'utente). Prima era Magazzino → Import, ma il modulo
+         ormai fa listini fornitori con sconti, arricchimento e creazione dei cataloghi: un'app propria, tolta da
+         Magazzino per non avere due strade. Stessi gruppi del magazzino (diritti in ir.model.access.csv). -->
     <menuitem id="menu_ke_import_root"
-              name="Import"
-              parent="stock.menu_stock_warehouse_mgmt"
-              sequence="99"/>
+              name="Super Import"
+              web_icon="ke_inventory_import,static/description/icon.png"
+              groups="stock.group_stock_user"
+              sequence="45"/>
 
     <menuitem id="menu_import_inventory"
-              name="Nuovo Import CSV"
+              name="Nuovo import"
               parent="menu_ke_import_root"
               action="action_import_csv_new_job"
               sequence="10"/>
 
     <menuitem id="menu_inventory_import_jobs"
-              name="Import Jobs"
+              name="Import eseguiti"
               parent="menu_ke_import_root"
               action="action_inventory_import_jobs"
               sequence="20"/>
 
     <menuitem id="menu_inventory_mapping_presets"
-              name="Mapping Preset"
+              name="Preset"
               parent="menu_ke_import_root"
               action="action_inventory_mapping_presets"
               sequence="30"/>
 
     <menuitem id="menu_inventory_csv_files"
-              name="Libreria CSV"
+              name="Libreria file"
               parent="menu_ke_import_root"
               action="action_inventory_csv_files"
-              sequence="5"/>
+              sequence="40"/>
+
+    <!-- Scorciatoia alle righe fornitore (prezzo e sconto per prodotto), per le correzioni a mano dopo l'import -->
+    <menuitem id="menu_ke_import_supplierinfo"
+              name="Listini prezzi fornitori"
+              parent="menu_ke_import_root"
+              action="product.product_supplierinfo_type_action"
+              groups="purchase.group_purchase_user"
+              sequence="50"/>
 
 </odoo>
