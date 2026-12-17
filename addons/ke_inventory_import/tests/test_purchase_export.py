@@ -83,3 +83,27 @@ class TestPurchaseExportDownload(HttpCase):
         self.assertTrue(res.content.startswith(b'PK'))
         res = self.url_open('/ke_inventory_import/purchase_export?ids=%s&fmt=csv' % order.id)
         self.assertIn(';2000000000011;', res.content.decode('utf-8-sig'))
+
+
+@tagged('post_install', '-at_install')
+class TestCsvFileDownload(HttpCase):
+
+    def test_download(self):
+        content = 'Codice;Descrizione\n4569502;Luna Verde Egi “3,5”\n'.encode('cp1252')
+        record = self.env['inventory.csv.file'].create({
+            'name': 'ZZD listino', 'file_name': 'Tubertini nuovo 0,01.csv',
+            'file_data': __import__('base64').b64encode(content),
+        })
+        action = record.action_download()
+        self.assertEqual(action['type'], 'ir.actions.act_url')
+        self.assertIn('/web/content/inventory.csv.file/%d/file_data/' % record.id, action['url'])
+        self.env['res.users'].create({
+            'name': 'ZZD Magazzino', 'login': 'zzd_magazzino', 'password': 'zzd_magazzino_pw',
+            'group_ids': [(4, self.env.ref('stock.group_stock_user').id)],
+        })
+        self.authenticate('zzd_magazzino', 'zzd_magazzino_pw')
+        response = self.url_open(action['url'])
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.content, content, 'il file torna identico, byte per byte')
+        self.assertIn('attachment', response.headers.get('Content-Disposition', ''))
+        self.assertIn('Tubertini', response.headers.get('Content-Disposition', ''))

@@ -1,8 +1,9 @@
 import base64
 import csv
 import io
+from urllib.parse import quote
 
-from odoo import fields, models
+from odoo import _, fields, models
 from odoo.exceptions import UserError
 
 from .field_mapping import VOLUME_UNIT_SELECTION
@@ -117,6 +118,19 @@ class InventoryCsvFile(models.Model):
         reader = csv.reader(io.StringIO(text), delimiter=self.delimiter)
         headers = next(reader, [])
         return headers
+
+    def action_download(self):
+        """Scarica il file così com'è stato caricato (2026-12-17), col nome originale. Download standard di Odoo
+        (/web/content): valgono i permessi dell'utente sul record."""
+        self.ensure_one()
+        if not self.file_data:
+            raise UserError(_('Il file "%s" non ha contenuto da scaricare.', self.name))
+        file_name = (self.file_name or self.name or 'file').replace('/', '_')
+        return {
+            'type': 'ir.actions.act_url',
+            'url': '/web/content/%s/%d/file_data/%s?download=true' % (self._name, self.id, quote(file_name)),
+            'target': 'download',
+        }
 
     def action_create_job(self):
         """Open a new import job form pre-loaded with this file."""

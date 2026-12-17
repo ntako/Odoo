@@ -385,6 +385,13 @@
                         type="object"
                         icon="fa-magic"
                         class="btn btn-sm btn-secondary"/>
+                <!-- Scarica il file caricato (2026-12-17, richiesta dell'utente) -->
+                <button name="action_download"
+                        string="Scarica"
+                        type="object"
+                        icon="fa-download"
+                        class="btn btn-sm btn-secondary"
+                        invisible="not file_data"/>
             </list>
         </field>
     </record>
@@ -419,6 +426,12 @@
                                 string="Crea Preset da intestazioni"
                                 type="object"
                                 icon="fa-magic"
+                                class="btn btn-secondary ms-2"
+                                invisible="not file_data"/>
+                        <button name="action_download"
+                                string="Scarica file"
+                                type="object"
+                                icon="fa-download"
                                 class="btn btn-secondary ms-2"
                                 invisible="not file_data"/>
                     </div>
