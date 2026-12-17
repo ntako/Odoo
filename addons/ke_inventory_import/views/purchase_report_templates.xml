@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- EAN nelle stampe a fornitore (2026-12-17, richiesta dell'utente): colonna "EAN" dopo la descrizione nella
+         richiesta di preventivo e nell'ordine d'acquisto, per controllare gli articoli al ricevimento e col
+         fornitore. Vuota per i prodotti senza codice a barre; sezioni e note non cambiano (colspan 99). -->
+    <template id="report_purchasequotation_document_ke_ean" inherit_id="purchase.report_purchasequotation_document">
+        <xpath expr="//th[@name='th_description']" position="after">
+            <th name="th_ke_barcode" class="text-nowrap"><strong>EAN</strong></th>
+        </xpath>
+        <xpath expr="//td[@id='product']" position="after">
+            <td class="text-nowrap"><span t-out="order_line.product_id.barcode or ''"/></td>
+        </xpath>
+    </template>
+
+    <template id="report_purchaseorder_document_ke_ean" inherit_id="purchase.report_purchaseorder_document">
+        <xpath expr="//th[@name='th_description']" position="after">
+            <th name="th_ke_barcode" class="text-nowrap"><strong>EAN</strong></th>
+        </xpath>
+        <xpath expr="//td[@id='product']" position="after">
+            <td class="text-nowrap"><span t-out="line.product_id.barcode or ''"/></td>
+        </xpath>
+    </template>
+</odoo>

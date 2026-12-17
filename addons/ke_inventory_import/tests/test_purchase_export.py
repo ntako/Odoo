@@ -107,3 +107,19 @@ class TestCsvFileDownload(HttpCase):
         self.assertEqual(response.content, content, 'il file torna identico, byte per byte')
         self.assertIn('attachment', response.headers.get('Content-Disposition', ''))
         self.assertIn('Tubertini', response.headers.get('Content-Disposition', ''))
+
+
+@tagged('post_install', '-at_install')
+class TestPurchaseReportEan(TransactionCase):
+
+    def test_ean_in_reports(self):
+        vendor = self.env['res.partner'].create({'name': 'ZZP Fornitore'})
+        product = self.env['product.product'].create({'name': 'ZZP Egi', 'barcode': '8056769003143'})
+        order = self.env['purchase.order'].create({
+            'partner_id': vendor.id,
+            'order_line': [(0, 0, {'product_id': product.id, 'product_qty': 5, 'price_unit': 6.2})],
+        })
+        for report in ('purchase.report_purchase_quotation', 'purchase.action_report_purchase_order'):
+            html = self.env['ir.actions.report']._render_qweb_html(report, order.ids)[0].decode()
+            self.assertIn('EAN', html, report)
+            self.assertIn('8056769003143', html, report)
