@@ -7,3 +7,4 @@ access_ke_ps_category_user,ke.prestashop.category user,model_ke_prestashop_categ
 access_ke_ps_category_manager,ke.prestashop.category manager,model_ke_prestashop_category,stock.group_stock_manager,1,1,1,1
 access_ke_ps_category_assign_manager,ke.ps.category.assign manager,model_ke_ps_category_assign,stock.group_stock_manager,1,1,1,1
 access_ke_ps_order_import_manager,ke.ps.order.import manager,model_ke_ps_order_import,stock.group_stock_manager,1,1,1,1
+access_ke_ps_sync_now_manager,ke.ps.sync.now manager,model_ke_ps_sync_now,stock.group_stock_manager,1,1,1,1

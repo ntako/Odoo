@@ -8,6 +8,12 @@
               sequence="90"
               groups="stock.group_stock_manager"/>
 
+    <menuitem id="menu_ps_sync_now"
+              name="Sincronizza ora"
+              parent="menu_prestashop_root"
+              action="action_ps_sync_now"
+              sequence="5"/>
+
     <menuitem id="menu_ps_export_products"
               name="Export prodotti verso PS"
               parent="menu_prestashop_root"

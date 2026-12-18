@@ -1,0 +1,97 @@
+"""
+"Sincronizza ora" (2026-12-18): un utente di logistica (non amministratore) avvia le sync di
+tutti i giorni; solo le quantità FBM, mai i prezzi. Nessuna chiamata Amazon: client finto e
+thread mai avviati.
+"""
+from unittest.mock import patch
+
+from odoo import SUPERUSER_ID
+from odoo.exceptions import AccessError, UserError
+from odoo.tests.common import TransactionCase, tagged
+
+from odoo.addons.ke_amazon_sync.services.sync_engine import SyncEngine
+from .common import no_commit
+
+_API = 'odoo.addons.ke_amazon_sync.services.sp_api_client'
+_WIZ = 'odoo.addons.ke_amazon_sync.wizard.amazon_sync_now_wizard.SpApiClient'
+
+
+class _Client:
+    marketplace_id = None
+
+    def __init__(self, env=None, marketplace_id=None):
+        self.calls = []
+
+    def validate_credentials(self):
+        return True
+
+    def patch_price(self, sku, product_type, price):
+        self.calls.append(('prezzo', sku))
+
+    def patch_quantity(self, sku, product_type, qty):
+        self.calls.append(('qty', sku))
+
+
+@tagged('post_install', '-at_install')
+class TestSyncNow(TransactionCase):
+
+    def _user(self, *groups):
+        return self.env['res.users'].with_context(no_reset_password=True).create({
+            'name': 'ZZ Logistica', 'login': 'zz' + groups[-1],
+            'group_ids': [(6, 0, [self.env.ref(g).id for g in ('base.group_user',) + groups])]})
+
+    def setUp(self):
+        super().setUp()
+        params = self.env['ir.config_parameter'].sudo()
+        for key in ('orders_import_state', 'fba_sync_state', 'import_state', 'reconcile_state', 'fnsku_import_state'):
+            params.set_param(f'ke_amazon_sync.{key}', 'idle')
+        self.env['ke.amazon.sync.log'].search([('state', '=', 'running')]).state = 'done'
+        self.env['ke.amazon.marketplace'].create({
+            'name': 'ZZT Now', 'code': 'ZZNO', 'marketplace_id': 'ZZT_NOW', 'active': True})
+        self.user = self._user('stock.group_stock_manager')
+
+    def _press(self, method, user=None, writes=True):
+        Log, Settings = type(self.env['ke.amazon.sync.log']), type(self.env['res.config.settings'])
+        started = []
+        fake = lambda this, name, log_id: started.append((name, this.env.uid, this.env.context.get('ke_only_qty')))
+        with no_commit(self.env), patch(_WIZ, _Client), patch(f'{_API}.amazon_writes_enabled', lambda env: writes), \
+                patch.object(Log, '_start_thread', fake), patch.object(Settings, '_start_thread', fake), \
+                patch.object(Log, '_start_fba_sync_thread', lambda this, log_id: fake(this, 'fba', log_id)):
+            action = self.env['ke.amazon.sync.now'].with_user(user or self.user).create({})
+            action = getattr(action, method)()
+        return started, self.env['ke.amazon.sync.log'].browse(action['res_id'])
+
+    def test_logistics_user_starts_syncs_as_system(self):
+        for method, thread, sync_type in (('action_orders', '_thread_import_orders', 'import_orders'),
+                                          ('action_fba', 'fba', 'sync_fba'),
+                                          ('action_fbm_qty', '_thread_sync_price_qty', 'price_qty')):
+            started, log = self._press(method)
+            self.assertEqual([s[:2] for s in started], [(thread, SUPERUSER_ID)], method)
+            self.assertEqual(log.sync_type, sync_type)
+            self.assertIn('ZZ Logistica', log.name)
+            self.env['ir.config_parameter'].sudo().set_param('ke_amazon_sync.fba_sync_state', 'idle')
+
+    def test_quantities_never_prices(self):
+        self.assertTrue(self._press('action_fbm_qty')[0][0][2])
+        self.env['product.template'].search([
+            '|', ('x_amazon_sync_qty', '=', True), ('x_amazon_sync_price', '=', True),
+        ]).write({'x_amazon_sync_qty': False, 'x_amazon_sync_price': False})
+        for sku, qty, ful in (('ZZ-N1', True, 'fbm'), ('ZZ-N2', False, 'fbm'), ('ZZ-N3', True, 'fba')):
+            self.env['product.template'].create({
+                'name': sku, 'x_amazon_sku': sku, 'x_amazon_asin': 'B0' + sku, 'x_amazon_fulfillment': ful,
+                'x_amazon_product_type': 'PRODUCT', 'x_amazon_sync_qty': qty, 'x_amazon_sync_price': True})
+        client = _Client()
+        log = self.env['ke.amazon.sync.log'].create({'name': 'z', 'sync_type': 'price_qty', 'state': 'running'})
+        with no_commit(self.env), patch.object(SyncEngine, '_is_primary_marketplace', lambda s: True):
+            SyncEngine(self.env, client).sync_prices_and_quantities(log, send_price=False)
+        self.assertEqual(client.calls, [('qty', 'ZZ-N1')])
+        self.assertFalse(log.products_error)
+
+    def test_safe_mode_and_permissions(self):
+        with self.assertRaises(UserError):
+            self._press('action_fbm_qty', writes=False)
+        with self.assertRaises(AccessError):
+            self._press('action_orders', user=self._user('stock.group_stock_user'))
+        menus = self.env['ir.ui.menu'].with_user(self.user)._visible_menu_ids()
+        self.assertIn(self.env.ref('ke_amazon_sync.menu_amazon_sync_now').id, menus)
+        self.assertNotIn(self.env.ref('ke_amazon_sync.menu_amazon_sync_settings').id, menus)

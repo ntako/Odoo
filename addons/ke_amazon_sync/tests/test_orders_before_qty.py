@@ -117,7 +117,7 @@ class TestOrdersBeforeQty(TransactionCase):
             def __init__(self, db):
                 self.cursor = same_cursor
 
-        def fake_sync(engine, log_rec, send_qty=True):
+        def fake_sync(engine, log_rec, send_qty=True, send_price=True):
             self.steps.append(f'quantita={send_qty}')
             return 1, 0
         with no_commit(self.env), self._import_thread(import_state), \

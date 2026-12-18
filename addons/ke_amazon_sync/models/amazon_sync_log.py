@@ -1299,6 +1299,39 @@ class AmazonSyncLog(models.Model):
         # un report di Amazon, troppo per un'azione pianificata (vedi orders_before_qty.py).
         self.env['res.config.settings']._start_thread('_thread_sync_price_qty', log_rec.id)
 
+    def action_start_price_qty(self, name_prefix, only_qty=False):
+        """
+        Avvio a mano della sync prezzi/quantità (Impostazioni e "Sincronizza ora"), in
+        background. only_qty: solo le quantità FBM, i prezzi su Amazon non si toccano.
+        """
+        from odoo.exceptions import UserError
+        from odoo.addons.ke_amazon_sync.services.sp_api_client import amazon_writes_enabled
+        if not amazon_writes_enabled(self.env):
+            raise UserError('Modalità sicura attiva: questa sync scrive su Amazon. Un amministratore la '
+                            'disattiva in Impostazioni → Amazon.')
+        if not self.env['ke.amazon.marketplace'].search([('active', '=', True)]):
+            raise UserError(
+                'Nessun marketplace attivo. Usa "Rileva marketplace attivi" '
+                '(Impostazioni → Amazon) o attivane uno a mano.')
+        if self._price_qty_running():
+            raise UserError('Una sync prezzi e quantità è già in corso. Controlla il log sincronizzazioni.')
+        log_rec = self.create({
+            'name': f'{name_prefix} — {fields.Datetime.now().strftime("%d/%m/%Y %H:%M")}',
+            'sync_type': 'price_qty',
+            'state': 'running',
+            'start_date': fields.Datetime.now(),
+        })
+        self.env.cr.commit()
+        self.env['res.config.settings'].with_context(ke_only_qty=only_qty)._start_thread(
+            '_thread_sync_price_qty', log_rec.id)
+        return {
+            'type': 'ir.actions.act_window',
+            'res_model': self._name,
+            'res_id': log_rec.id,
+            'view_mode': 'form',
+            'target': 'current',
+        }
+
     def _price_qty_running(self):
         """Una sync prezzi/quantità alla volta (un log bloccato lo chiude il watchdog)."""
         return bool(self.search_count([('sync_type', '=', 'price_qty'), ('state', '=', 'running')], limit=1))

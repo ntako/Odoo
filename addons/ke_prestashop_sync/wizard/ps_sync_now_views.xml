@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_ps_sync_now_form" model="ir.ui.view">
+        <field name="name">ke.ps.sync.now.form</field>
+        <field name="model">ke.ps.sync.now</field>
+        <field name="arch" type="xml">
+            <form string="Sincronizza ora con PrestaShop">
+                <p class="text-muted">Partono in coda: si apre il registro, dove segui l'avanzamento.</p>
+                <div class="mb-3">
+                    <button name="action_orders" type="object" string="Importa ordini dal sito"
+                            class="btn-primary w-100"/>
+                    <div class="text-muted">Ordini nuovi o cambiati dall'ultimo import.</div>
+                </div>
+                <div class="mb-3">
+                    <button name="action_stock" type="object" string="Invia quantità al sito"
+                            class="btn-primary w-100"
+                            confirm="Scrive sul sito le quantità disponibili del magazzino. Continuare?"/>
+                    <div class="text-muted">Prima importa gli ordini, poi invia le quantità.</div>
+                </div>
+                <footer>
+                    <button string="Chiudi" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_ps_sync_now" model="ir.actions.act_window">
+        <field name="name">Sincronizza ora con PrestaShop</field>
+        <field name="res_model">ke.ps.sync.now</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+</odoo>

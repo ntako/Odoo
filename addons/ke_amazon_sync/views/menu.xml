@@ -101,6 +101,7 @@
          il Magazzino Generale) non sono più nel menu ma in Configurazione
          Amazon → "Sincronizzazioni manuali", con conferma, per non premerle
          per sbaglio. -->
+    <menuitem id="menu_amazon_sync_now" name="Sincronizza ora" parent="menu_amazon_sync_root" action="action_amazon_sync_now" sequence="5" groups="stock.group_stock_manager"/>
     <menuitem id="menu_amazon_section_operations" name="Operazioni" parent="menu_amazon_sync_root" sequence="10"/>
     <menuitem id="menu_amazon_product_inventory_list" name="Vista Inventario" parent="menu_amazon_section_operations" action="action_product_inventory_list" sequence="10"/>
     <menuitem id="menu_amazon_sale_orders" name="Ordini Amazon" parent="menu_amazon_section_operations" action="action_amazon_sale_orders" sequence="20"/>

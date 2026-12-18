@@ -1,6 +1,6 @@
 {
     'name': 'KE Amazon Sync',
-    'version': '19.0.1.20.0',
+    'version': '19.0.1.21.0',
     'category': 'Inventory/Configuration',
     'summary': 'Sincronizzazione prodotti con Amazon Seller Central',
     # Esplicita per evitare che Odoo usi README.md come descrizione: senza
@@ -52,6 +52,7 @@
         'views/amazon_price_analysis_views.xml',
         'wizard/amazon_order_import_wizard_views.xml',
         'wizard/amazon_listing_variant_fix_wizard_views.xml',
+        'wizard/amazon_sync_now_wizard_views.xml',
         'views/menu.xml',
         'views/res_config_settings_manual_views.xml',
         'views/product_brand_views.xml',

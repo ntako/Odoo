@@ -50,3 +50,4 @@ access_ke_amazon_category_map_import,ke.amazon.category.map.import,model_ke_amaz
 access_ke_amazon_order_import_wizard,ke.amazon.order.import.wizard,model_ke_amazon_order_import_wizard,stock.group_stock_manager,1,1,1,1
 access_ke_amazon_listing_variant_fix,ke.amazon.listing.variant.fix,model_ke_amazon_listing_variant_fix,stock.group_stock_manager,1,1,1,1
 access_ke_amazon_listing_variant_fix_line,ke.amazon.listing.variant.fix.line,model_ke_amazon_listing_variant_fix_line,stock.group_stock_manager,1,1,1,1
+access_ke_amazon_sync_now,ke.amazon.sync.now,model_ke_amazon_sync_now,stock.group_stock_manager,1,1,1,1

@@ -3877,7 +3877,7 @@ class SyncEngine:
     # Funzione 3: Sync prezzi e quantità (schedulata)
     # -----------------------------------------------------------------------
 
-    def sync_prices_and_quantities(self, log_rec, send_qty=True):
+    def sync_prices_and_quantities(self, log_rec, send_qty=True, send_price=True):
         """
         Per ogni prodotto con ASIN e sync_price/sync_qty attivo, aggiorna prezzo
         e/o quantità su Amazon SUL MARKETPLACE di questa sync (self.client).
@@ -3892,27 +3892,25 @@ class SyncEngine:
         in res_config_settings.py / amazon_sync_log.py) — i contatori si sommano
         tra le chiamate (stesso pattern di _do_reconcile).
         send_qty=False: solo prezzi, ordini non importati (vedi orders_before_qty.py).
+        send_price=False: solo le quantità dei prodotti FBM ("Sincronizza ora").
         """
         if not self._is_primary_marketplace():
-            return self._sync_prices_and_quantities_secondary(log_rec, send_qty)
+            return self._sync_prices_and_quantities_secondary(log_rec, send_qty, send_price)
+
+        what = ['|', ('x_amazon_sync_price', '=', True), ('x_amazon_sync_qty', '=', True)] if send_price else [
+            ('x_amazon_sync_qty', '=', True), ('x_amazon_fulfillment', '=', 'fbm')]
 
         # Prodotti semplici: SKU e ASIN direttamente sul template
         simple_domain = [
             ('x_amazon_asin', '!=', False),
             ('x_amazon_sku', '!=', False),
-            '|',
-            ('x_amazon_sync_price', '=', True),
-            ('x_amazon_sync_qty', '=', True),
-        ]
+        ] + what
         simple_products = self.env['product.template'].search(simple_domain)
 
         # Famiglie con varianti: template con parent_asin, varianti con SKU
         variant_domain = [
             ('x_amazon_parent_asin', '!=', False),
-            '|',
-            ('x_amazon_sync_price', '=', True),
-            ('x_amazon_sync_qty', '=', True),
-        ]
+        ] + what
         variant_templates = self.env['product.template'].search(variant_domain)
 
         total = len(simple_products) + sum(
@@ -3939,7 +3937,7 @@ class SyncEngine:
                 except Exception:
                     pass
 
-            if product.x_amazon_sync_price:
+            if send_price and product.x_amazon_sync_price:
                 try:
                     amazon_price = self.env['ke.amazon.listing'].sudo()._price_for(
                         product, self._current_marketplace(), sku)
@@ -4016,7 +4014,7 @@ class SyncEngine:
                 ops_done = []
                 variant_error = ''
 
-                if tmpl.x_amazon_sync_price:
+                if send_price and tmpl.x_amazon_sync_price:
                     try:
                         amazon_price = self.env['ke.amazon.listing'].sudo()._price_for(
                             variant, self._current_marketplace(), sku)
@@ -4087,7 +4085,7 @@ class SyncEngine:
         self.env.cr.commit()
         return ok, errors
 
-    def _sync_prices_and_quantities_secondary(self, log_rec, send_qty=True):
+    def _sync_prices_and_quantities_secondary(self, log_rec, send_qty=True, send_price=True):
         """
         Variante di sync_prices_and_quantities per un marketplace NON primario:
         i prodotti/varianti da sincronizzare e i relativi flag sync_price/sync_qty
@@ -4102,8 +4100,8 @@ class SyncEngine:
         listings = self.env['ke.amazon.listing'].sudo().search([
             ('marketplace_id', '=', marketplace.id),
             ('sku', '!=', False),
-            '|', ('sync_price', '=', True), ('sync_qty', '=', True),
-        ])
+        ] + (['|', ('sync_price', '=', True), ('sync_qty', '=', True)] if send_price else
+             [('sync_qty', '=', True), ('fulfillment', '=', 'fbm')]))
         ok = errors = 0
         lines = []
 
@@ -4118,7 +4116,7 @@ class SyncEngine:
             ops_done = []
             error_msg = ''
 
-            if listing.sync_price:
+            if send_price and listing.sync_price:
                 try:
                     amazon_price = listing._price_to_send()
                     self.client.patch_price(sku, product_type, amazon_price)

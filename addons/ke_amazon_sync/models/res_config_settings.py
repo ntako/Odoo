@@ -332,26 +332,8 @@ class ResConfigSettings(models.TransientModel):
 
     def action_run_sync_prices_quantities(self):
         """Avvia manualmente la funzione 3 in background e apre il log."""
-        from ..services.sp_api_client import amazon_writes_enabled
-        if not amazon_writes_enabled(self.env):
-            raise UserError('Modalità sicura attiva: la sync prezzi e quantità scrive su Amazon. '
-                            'Disattiva prima la modalità sicura in questa pagina.')
         self._validate_credentials()
-        if not self.env['ke.amazon.marketplace'].search([('active', '=', True)]):
-            raise UserError(
-                'Nessun marketplace attivo. Usa "Rileva marketplace attivi" '
-                '(Impostazioni → Amazon) o attivane uno a mano.'
-            )
-        if self.env['ke.amazon.sync.log']._price_qty_running():
-            raise UserError('Una sync prezzi e quantità è già in corso. Controlla il log sincronizzazioni.')
-        log_rec = self.env['ke.amazon.sync.log'].create({
-            'name': f'Sync prezzi/quantità (manuale) — {datetime.now().strftime("%d/%m/%Y %H:%M")}',
-            'sync_type': 'price_qty',
-            'state': 'running',
-            'start_date': datetime.now(),
-        })
-        self.env.cr.commit()
-        self._start_thread('_thread_sync_price_qty', log_rec.id)
+        self.env['ke.amazon.sync.log'].action_start_price_qty('Sync prezzi/quantità (manuale)')
         return self._open_log_action()
 
     def action_run_reconcile_store(self):
@@ -959,7 +941,8 @@ class ResConfigSettings(models.TransientModel):
                 for marketplace in marketplaces:
                     client = SpApiClient(env, marketplace_id=marketplace.marketplace_id)
                     engine = SyncEngine(env, client)
-                    ok, errors = engine.sync_prices_and_quantities(log_rec, send_qty=send_qty)
+                    ok, errors = engine.sync_prices_and_quantities(
+                        log_rec, send_qty=send_qty, send_price=not env.context.get('ke_only_qty'))
                     total_ok += ok
                     total_errors += errors
                 if not send_qty:

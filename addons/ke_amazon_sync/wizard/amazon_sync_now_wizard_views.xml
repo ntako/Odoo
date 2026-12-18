@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_amazon_sync_now_form" model="ir.ui.view">
+        <field name="name">ke.amazon.sync.now.form</field>
+        <field name="model">ke.amazon.sync.now</field>
+        <field name="arch" type="xml">
+            <form string="Sincronizza ora con Amazon">
+                <p class="text-muted">Partono in background: si apre il registro, dove segui l'avanzamento.</p>
+                <div class="mb-3">
+                    <button name="action_orders" type="object" string="Importa ordini Amazon"
+                            class="btn-primary w-100"/>
+                    <div class="text-muted">Ordini nuovi o cambiati dall'ultimo import.</div>
+                </div>
+                <div class="mb-3">
+                    <button name="action_fba" type="object" string="Aggiorna giacenze FBA"
+                            class="btn-primary w-100"/>
+                    <div class="text-muted">Legge da Amazon la merce nei suoi magazzini. Non cambia nulla su Amazon.</div>
+                </div>
+                <div class="mb-3">
+                    <button name="action_fbm_qty" type="object" string="Invia quantità FBM ad Amazon"
+                            class="btn-primary w-100"
+                            confirm="Scrive su Amazon le quantità vendibili dei prodotti FBM con la sync quantità attiva. Continuare?"/>
+                    <div class="text-muted">Prima importa gli ordini, poi invia le quantità. I prezzi non si toccano.</div>
+                </div>
+                <footer>
+                    <button string="Chiudi" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_amazon_sync_now" model="ir.actions.act_window">
+        <field name="name">Sincronizza ora con Amazon</field>
+        <field name="res_model">ke.amazon.sync.now</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+</odoo>
