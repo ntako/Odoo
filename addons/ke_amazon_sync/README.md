@@ -46,7 +46,7 @@ Schedulata ogni N ore (configurabile). Controlla se i prodotti aggiunti manualme
 Schedulata ogni N minuti (configurabile, disabilitata di default). Aggiorna su Amazon i prodotti per cui la sync è abilitata.
 
 - **Prezzo**: aggiorna via Listings PATCH API per tutti i prodotti con *Sync prezzo* attivo
-- **Quantità FBM**: usa la giacenza del **magazzino FBM** configurato (se non configurato, usa il totale globale)
+- **Quantità FBM**: giacenza del **magazzino FBM** (se non configurato, il totale), meno i pezzi riservati agli ordini da spedire, meno il **margine di sicurezza** (Impostazioni → Amazon, predefinito 1 pezzo). Calcolo unico in `services/fbm_quantity.py`
 - I prodotti **FBA** saltano automaticamente la sync quantità (gestita da Amazon)
 - Log dettagliato di ogni operazione
 - Attivabile manualmente da **Impostazioni → Amazon Seller Central → Esegui ora**
@@ -201,7 +201,7 @@ Vai in **Impostazioni → Amazon Seller Central** e compila:
 |---|---|
 | Magazzino FBA | Magazzino Odoo per lo stock Amazon FBA **pooled Pan-EU** (IT/DE/ES/FR). Le giacenze vengono aggiornate dalla "Sync Giacenze FBA". Gli ordini AFN vengono assegnati a questo magazzino, a meno che il marketplace dell'ordine non abbia un magazzino FBA dedicato (vedi sotto). |
 | Magazzino FBA dedicato (per marketplace) | Campo su **Magazzino → Amazon Sync → Marketplace**, non in Impostazioni: opzionale, da impostare solo per un marketplace con inventario FBA realmente separato dal pool EU (es. UK/US). Se impostato, quel marketplace usa questo magazzino invece del Magazzino FBA condiviso, sia per la sync giacenze sia per gli ordini AFN sia per i wizard di rifornimento/rientro (selezionabile lì). |
-| Magazzino FBM (Locale) | Magazzino Odoo locale per gli ordini FBM. Le quantità di questo magazzino vengono spinte su Amazon durante la sync prezzi/qty. Gli ordini MFN vengono assegnati a questo magazzino. |
+| Magazzino FBM (Locale) | Magazzino Odoo locale per gli ordini FBM. Le quantità di questo magazzino, al netto di riservati e margine, vengono spinte su Amazon durante la sync prezzi/qty. Può essere lo stesso Magazzino Generale (scorta unica con il sito): in quel caso il Full Import non vi scrive le quantità FBM dichiarate su Amazon. Gli ordini MFN vengono assegnati a questo magazzino. |
 
 ### Sincronizzazioni automatiche
 

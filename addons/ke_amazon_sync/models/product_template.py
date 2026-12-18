@@ -3,6 +3,8 @@ from datetime import datetime
 from odoo import api, fields, models
 from odoo.exceptions import UserError
 
+from ..services.fbm_quantity import fbm_qty, fbm_qty_by_variant
+
 
 def _amazon_pricelist_items_by_priority(pricelist, product):
     """
@@ -246,28 +248,30 @@ class ProductTemplate(models.Model):
                 product.x_amazon_warehouse_id = False
 
     x_amazon_odoo_fbm_qty = fields.Float(
-        'Giacenza Odoo (magazzino FBM)',
+        'Vendibile su Amazon FBM',
         compute='_compute_x_amazon_odoo_fbm_qty', store=True,
-        help='Giacenza attuale in Odoo nel magazzino FBM configurato, calcolata alla '
-             "stessa maniera di quanto verrebbe inviato ad Amazon. Si ricalcola a "
+        help='Quantità che Odoo invia ad Amazon: giacenza del magazzino FBM meno i pezzi '
+             "riservati e il margine di sicurezza (Impostazioni → Amazon). Si ricalcola a "
              "ogni sync prodotti — confrontala con 'Quantità Amazon (dichiarata)' "
              'per individuare disallineamenti tra i due sistemi.',
     )
     x_amazon_qty_diff = fields.Float(
         'Differenza giacenza (Amazon - Odoo)',
         compute='_compute_x_amazon_odoo_fbm_qty', store=True,
-        help='x_amazon_qty meno la giacenza reale Odoo nel magazzino FBM. Zero = allineati. '
+        help='x_amazon_qty meno la quantità vendibile su Amazon FBM. Zero = allineati. '
              'Utile per ordinare/filtrare il catalogo e trovare le divergenze più grandi.',
     )
 
     @api.depends('x_amazon_qty', 'x_amazon_fulfillment', 'x_amazon_stock_fbm')
     def _compute_x_amazon_odoo_fbm_qty(self):
+        qty_by_variant = fbm_qty_by_variant(
+            self.env, self.filtered(lambda p: p.x_amazon_fulfillment == 'fbm').product_variant_ids)
         for product in self:
             if product.x_amazon_fulfillment != 'fbm':
                 product.x_amazon_odoo_fbm_qty = 0.0
                 product.x_amazon_qty_diff = 0.0
                 continue
-            odoo_qty = product.x_amazon_stock_fbm
+            odoo_qty = sum(qty_by_variant.get(vid, 0) for vid in product.product_variant_ids.ids)
             product.x_amazon_odoo_fbm_qty = odoo_qty
             product.x_amazon_qty_diff = (product.x_amazon_qty or 0) - odoo_qty
 
@@ -565,6 +569,12 @@ class ProductTemplate(models.Model):
     def _amazon_client_marketplace(self, client):
         return self.env['ke.amazon.marketplace']._for_api_id(client.marketplace_id)
 
+    def _amazon_main_variant(self, sku):
+        """Variante a cui appartiene lo SKU principale; per un prodotto semplice, la sua unica variante."""
+        self.ensure_one()
+        variants = self.product_variant_ids
+        return variants.filtered(lambda v: v.x_amazon_sku == sku)[:1] or variants[:1]
+
     def action_amazon_sync_price_qty(self):
         """Sincronizza prezzo e/o quantità di questo prodotto su Amazon."""
         self.ensure_one()
@@ -587,7 +597,7 @@ class ProductTemplate(models.Model):
 
         if self.x_amazon_sync_qty and self.x_amazon_fulfillment == 'fbm':
             try:
-                qty = int(self.with_context(warehouse=False).qty_available)
+                qty = fbm_qty(self.env, self._amazon_main_variant(sku))
                 client.patch_quantity(sku, product_type, qty)
             except Exception as exc:
                 errors.append(f'quantità: {exc}')
@@ -664,7 +674,7 @@ class ProductTemplate(models.Model):
 
         if self.x_amazon_asin:
             # --- Scenario A: ASIN noto → offerta su listing esistente ---
-            qty = 0 if is_fba else int(self.with_context(warehouse=False).qty_available)
+            qty = 0 if is_fba else fbm_qty(self.env, self._amazon_main_variant(sku))
             fulfillment_code = 'AMAZON_NA' if is_fba else 'DEFAULT'
             attributes = {
                 'condition_type': [{'value': condition, 'marketplace_id': marketplace_id}],
@@ -686,7 +696,7 @@ class ProductTemplate(models.Model):
                     'Inserisci il Brand Amazon (campo "Brand Amazon"), o il "Nome su Amazon" della marca, '
                     'prima di pubblicare un nuovo listing.'
                 )
-            qty = int(self.with_context(warehouse=False).qty_available)
+            qty = fbm_qty(self.env, self._amazon_main_variant(sku))
             base_url = self.env['ir.config_parameter'].sudo().get_param('web.base.url', '')
             image_url = f'{base_url}/web/image/product.template/{self.id}/image_1920' if base_url else ''
 

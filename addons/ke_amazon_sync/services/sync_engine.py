@@ -29,6 +29,8 @@ from markupsafe import Markup
 from odoo import fields
 from odoo.exceptions import UserError
 
+from .fbm_quantity import fbm_qty
+
 _log = logging.getLogger(__name__)
 
 
@@ -3871,25 +3873,6 @@ class SyncEngine:
         self.env.cr.commit()
         return found, not_found, errors
 
-    def _qty_in_warehouse(self, variant, warehouse):
-        """
-        Giacenza di una variante in un magazzino specifico, via query diretta a
-        stock.quant (child_of ubicazione di vista del magazzino, usage='internal')
-        — NON usare product.with_context(warehouse=...).qty_available: su questa
-        versione di Odoo non scorpora correttamente per product.template (bug
-        verificato più volte in questa sessione, stesso fix già applicato a
-        x_amazon_stock_*/x_amazon_odoo_fbm_qty e nel modulo ke_product_dimensions).
-        Senza un magazzino specificato ritorna il totale non filtrato.
-        """
-        if not warehouse:
-            return variant.qty_available
-        quants = self.env['stock.quant'].search([
-            ('product_id', '=', variant.id),
-            ('location_id', 'child_of', warehouse.view_location_id.id),
-            ('location_id.usage', '=', 'internal'),
-        ])
-        return sum(quants.mapped('quantity'))
-
     # -----------------------------------------------------------------------
     # Funzione 3: Sync prezzi e quantità (schedulata)
     # -----------------------------------------------------------------------
@@ -3938,9 +3921,6 @@ class SyncEngine:
         ok = errors = 0
         lines = []
 
-        # Quantità FBM: usa il magazzino FBM configurato su res.company, altrimenti totale globale
-        fbm_warehouse = self.env.company.amazon_fbm_warehouse_id
-
         # --- Prodotti semplici ---
         for product in simple_products:
             sku = product.x_amazon_sku
@@ -3971,7 +3951,7 @@ class SyncEngine:
             if product.x_amazon_sync_qty:
                 if product.x_amazon_fulfillment == 'fbm':
                     try:
-                        qty = int(self._qty_in_warehouse(product.product_variant_id, fbm_warehouse))
+                        qty = fbm_qty(self.env, product.product_variant_id)
                         self.client.patch_quantity(sku, product_type, qty)
                         ops_done.append(f'qty={qty}')
                     except Exception as exc:
@@ -4046,7 +4026,7 @@ class SyncEngine:
                 if tmpl.x_amazon_sync_qty:
                     if tmpl.x_amazon_fulfillment == 'fbm':
                         try:
-                            qty = int(self._qty_in_warehouse(variant, fbm_warehouse))
+                            qty = fbm_qty(self.env, variant)
                             self.client.patch_quantity(sku, product_type, qty)
                             ops_done.append(f'qty={qty}')
                         except Exception as exc:
@@ -4114,7 +4094,6 @@ class SyncEngine:
         if not marketplace:
             return 0, 0
 
-        fbm_warehouse = self.env.company.amazon_fbm_warehouse_id
         listings = self.env['ke.amazon.listing'].sudo().search([
             ('marketplace_id', '=', marketplace.id),
             ('sku', '!=', False),
@@ -4146,7 +4125,7 @@ class SyncEngine:
             if listing.sync_qty:
                 if listing.fulfillment == 'fbm':
                     try:
-                        qty = int(self._qty_in_warehouse(product, fbm_warehouse))
+                        qty = fbm_qty(self.env, product)
                         self.client.patch_quantity(sku, product_type, qty)
                         ops_done.append(f'qty={qty}')
                     except Exception as exc:
@@ -4707,6 +4686,12 @@ class SyncEngine:
         warehouse = marketplace.get_fba_warehouse() if marketplace else self.env.company.amazon_fba_warehouse_id
         return warehouse.lot_stock_id if warehouse else None
 
+    def _fbm_is_general_warehouse(self):
+        """Scorta unica: il magazzino FBM è quello fisico (Generale)."""
+        company = self.env.company
+        return bool(company.amazon_fbm_warehouse_id) and \
+            company.amazon_fbm_warehouse_id == company.amazon_default_warehouse_id
+
     def _init_product_warehouse_quant(self, variant, fulfillment, qty=0):
         """
         Alla creazione di un prodotto (o di una variante), crea un quant nel
@@ -4719,7 +4704,12 @@ class SyncEngine:
         (stessa logica di list_price) — per FBA verrà comunque corretto al
         valore reale dal prossimo giro di sync_fba_quantities.
         Non fa nulla se il magazzino corrispondente non è ancora configurato.
+        FBM con scorta unica (magazzino FBM = Generale, deciso il 2026-12-18): non
+        scrive nulla, la giacenza fisica la comanda Odoo e non la quantità
+        dichiarata su Amazon.
         """
+        if fulfillment != 'fba' and self._fbm_is_general_warehouse():
+            return
         field = 'amazon_fba_warehouse_id' if fulfillment == 'fba' else 'amazon_fbm_warehouse_id'
         location = self._get_warehouse_location(field)
         if not location or not variant:
@@ -4768,6 +4758,13 @@ class SyncEngine:
         fbm_location = self._get_warehouse_location('amazon_fbm_warehouse_id')
         if not fbm_location:
             msg = 'Magazzino FBM non configurato (Impostazioni → Amazon → Magazzini).'
+            log_rec.write({'state': 'error', 'error_summary': msg, 'end_date': datetime.now()})
+            self.env.cr.commit()
+            return 0, 0, 0
+
+        if self._fbm_is_general_warehouse():
+            msg = ('Il magazzino FBM è il Magazzino Generale (scorta unica): la giacenza fisica non si '
+                   'imposta dalle quantità dichiarate su Amazon.')
             log_rec.write({'state': 'error', 'error_summary': msg, 'end_date': datetime.now()})
             self.env.cr.commit()
             return 0, 0, 0

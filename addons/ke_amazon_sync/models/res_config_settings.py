@@ -5,6 +5,8 @@ from datetime import datetime
 from odoo import api, fields, models
 from odoo.exceptions import UserError
 
+from ..services.fbm_quantity import SAFETY_PARAM, safety_qty
+
 _log = logging.getLogger(__name__)
 
 _DEF_MARKETPLACE_ID = 'APJ6JRA9NG5V4'  # ID pubblico del marketplace IT, non un segreto
@@ -166,6 +168,22 @@ class ResConfigSettings(models.TransientModel):
         config_parameter='ke_amazon_sync.fba_interval_hours',
         default=6,
     )
+
+    # Compute/inverse e non config_parameter: Odoo non salva lo 0 di un intero e tornerebbe il predefinito.
+    amazon_fbm_safety_qty = fields.Integer(
+        string='Margine di sicurezza FBM',
+        compute='_compute_amazon_fbm_safety_qty', inverse='_inverse_amazon_fbm_safety_qty',
+        help='Pezzi da non mettere in vendita su Amazon FBM: ad Amazon va la giacenza del magazzino FBM meno '
+             'i pezzi riservati agli ordini da spedire, meno questo margine. 0 = nessun margine.')
+
+    @api.depends()
+    def _compute_amazon_fbm_safety_qty(self):
+        for rec in self:
+            rec.amazon_fbm_safety_qty = safety_qty(self.env)
+
+    def _inverse_amazon_fbm_safety_qty(self):
+        for rec in self:
+            self.env['ir.config_parameter'].sudo().set_param(SAFETY_PARAM, str(max(rec.amazon_fbm_safety_qty, 0)))
 
     # --- Ordini ---
     amazon_orders_days_back = fields.Integer(

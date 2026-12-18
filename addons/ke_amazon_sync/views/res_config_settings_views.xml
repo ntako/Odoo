@@ -192,6 +192,14 @@
                         </setting>
                     </block>
 
+                    <block title="Quantità FBM" name="amazon_fbm_qty">
+                        <setting string="Margine di sicurezza FBM"
+                                 help="Ad Amazon va la giacenza del magazzino FBM, meno i pezzi riservati agli ordini da spedire, meno questo margine. Con 1, l'ultimo pezzo non va in vendita su Amazon. 0 = nessun margine.">
+                            <field name="amazon_fbm_safety_qty"/>
+                            <span class="ms-2 text-muted">pezzi</span>
+                        </setting>
+                    </block>
+
                     <block title="Import Ordini" name="amazon_orders">
                         <setting string="Primo import: ultimi N giorni"
                                  help="Il primo import (e l'azione pianificata finché non ne è riuscito uno) prende gli ordini creati negli ultimi N giorni; poi solo quelli creati o cambiati dall'ultimo import. Per lo storico: Importa ordini → periodo.">

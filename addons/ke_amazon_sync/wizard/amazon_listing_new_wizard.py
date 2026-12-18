@@ -1,6 +1,8 @@
 from odoo import api, fields, models
 from odoo.exceptions import UserError
 
+from ..services.fbm_quantity import fbm_qty
+
 _CONDITIONS = [
     ('new_new', 'Nuovo'),
     ('used_like_new', 'Usato — Come nuovo'),
@@ -103,15 +105,7 @@ class AmazonListingNewWizard(models.TransientModel):
             return 0.0
 
     def _default_quantity(self):
-        warehouse = self.env.company.amazon_fbm_warehouse_id
-        if not warehouse:
-            return int(self.product_id.qty_available)
-        quants = self.env['stock.quant'].search([
-            ('product_id', '=', self.product_id.id),
-            ('location_id', 'child_of', warehouse.view_location_id.id),
-            ('location_id.usage', '=', 'internal'),
-        ])
-        return int(sum(quants.mapped('quantity')) - sum(quants.mapped('reserved_quantity')))
+        return fbm_qty(self.env, self.product_id)
 
     def _signature(self):
         return '|'.join(str(v) for v in (

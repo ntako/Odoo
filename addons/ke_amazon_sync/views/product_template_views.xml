@@ -153,7 +153,7 @@
                 <field name="x_amazon_sync_qty" string="Sync quantità" optional="hide" widget="boolean_toggle"/>
                 <field name="x_amazon_sync_price" string="Sync prezzo" optional="hide" widget="boolean_toggle"/>
                 <field name="x_amazon_qty" string="Quantità Amazon (dichiarata)" optional="hide"/>
-                <field name="x_amazon_odoo_fbm_qty" string="Giacenza Odoo (FBM)" optional="hide"/>
+                <field name="x_amazon_odoo_fbm_qty" string="Vendibile FBM (Odoo)" optional="hide"/>
                 <field name="x_amazon_qty_diff" string="Differenza Amazon/Odoo" optional="hide"
                        decoration-danger="x_amazon_qty_diff != 0"/>
             </xpath>
