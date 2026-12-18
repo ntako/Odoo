@@ -342,6 +342,8 @@ class ResConfigSettings(models.TransientModel):
                 'Nessun marketplace attivo. Usa "Rileva marketplace attivi" '
                 '(Impostazioni → Amazon) o attivane uno a mano.'
             )
+        if self.env['ke.amazon.sync.log']._price_qty_running():
+            raise UserError('Una sync prezzi e quantità è già in corso. Controlla il log sincronizzazioni.')
         log_rec = self.env['ke.amazon.sync.log'].create({
             'name': f'Sync prezzi/quantità (manuale) — {datetime.now().strftime("%d/%m/%Y %H:%M")}',
             'sync_type': 'price_qty',
@@ -939,6 +941,7 @@ class ResConfigSettings(models.TransientModel):
         from odoo import api as odoo_api
         from odoo.modules.registry import Registry as odoo_registry
         from ..services.sp_api_client import SpApiClient
+        from ..services.orders_before_qty import import_orders_first
         from ..services.sync_engine import SyncEngine
 
         with odoo_registry(db).cursor() as cr:
@@ -950,16 +953,20 @@ class ResConfigSettings(models.TransientModel):
                 # capisce da solo se è il marketplace primario — vedi
                 # _is_primary_marketplace — e sceglie di conseguenza campi legacy
                 # o ke.amazon.listing). I contatori si sommano tra i marketplace.
+                send_qty = import_orders_first(env, log_rec)
                 marketplaces = env['ke.amazon.marketplace'].search([('active', '=', True)])
                 total_ok = total_errors = 0
                 for marketplace in marketplaces:
                     client = SpApiClient(env, marketplace_id=marketplace.marketplace_id)
                     engine = SyncEngine(env, client)
-                    ok, errors = engine.sync_prices_and_quantities(log_rec)
+                    ok, errors = engine.sync_prices_and_quantities(log_rec, send_qty=send_qty)
                     total_ok += ok
                     total_errors += errors
+                if not send_qty:
+                    log_rec.error_summary = ('Quantità FBM non inviate: import ordini Amazon non riuscito '
+                                             '(vedi log). Si riprova al prossimo giro.')
                 log_rec.write({
-                    'state': 'error' if total_errors and not total_ok else 'done',
+                    'state': 'error' if not send_qty or (total_errors and not total_ok) else 'done',
                     'end_date': datetime.now(),
                 })
                 cr.commit()

@@ -1285,30 +1285,29 @@ class AmazonSyncLog(models.Model):
         if not marketplaces:
             _log.warning('Cron sync_prices_quantities saltato: nessun marketplace attivo.')
             return
+        if self._price_qty_running():
+            _log.info('Cron sync_prices_quantities saltato: ce n\'è già una in corso.')
+            return
         log_rec = self.create({
             'name': f'Sync prezzi/quantità — {fields.Datetime.now().strftime("%d/%m/%Y %H:%M")}',
             'sync_type': 'price_qty',
             'state': 'running',
             'start_date': fields.Datetime.now(),
         })
-        try:
-            # Fase 3 multi-marketplace: un giro per ogni marketplace attivo, stesso
-            # schema del thread manuale (vedi _thread_sync_price_qty).
-            total_ok = total_errors = 0
-            for marketplace in marketplaces:
-                client = SpApiClient(self.env, marketplace_id=marketplace.marketplace_id)
-                engine = SyncEngine(self.env, client)
-                ok, errors = engine.sync_prices_and_quantities(log_rec)
-                total_ok += ok
-                total_errors += errors
-            log_rec.write({
-                'state': 'error' if total_errors and not total_ok else 'done',
-                'end_date': fields.Datetime.now(),
-            })
-            _log.info('Sync prezzi/quantità: %d ok, %d errori', total_ok, total_errors)
-        except Exception as e:
-            _log.error('Cron sync_prices_quantities fallito: %s', e, exc_info=True)
-            log_rec.write({'state': 'error', 'error_summary': str(e), 'end_date': fields.Datetime.now()})
+        self.env.cr.commit()
+        # In background come il pulsante: prima delle quantità importa gli ordini e aspetta
+        # un report di Amazon, troppo per un'azione pianificata (vedi orders_before_qty.py).
+        self.env['res.config.settings']._start_thread('_thread_sync_price_qty', log_rec.id)
+
+    def _price_qty_running(self):
+        """Una sync prezzi/quantità alla volta (un log bloccato lo chiude il watchdog)."""
+        return bool(self.search_count([('sync_type', '=', 'price_qty'), ('state', '=', 'running')], limit=1))
+
+    def _import_other_channel_orders(self, log_rec):
+        """
+        Punto di aggancio: ordini degli altri canali che vendono la stessa merce, prima
+        di inviare le quantità FBM. Qui nessuno; PrestaShop in ke_amazon_prestashop.
+        """
 
     # ------------------------------------------------------------------
     # Import Ordini Amazon
@@ -1376,6 +1375,20 @@ class AmazonSyncLog(models.Model):
         _orders_window. Un solo import alla volta; gli ordini già in Odoo si aggiornano (mai doppioni,
         indice univoco su x_amazon_order_id).
         """
+        log_rec = self._prepare_import_orders(name_prefix, date_from, date_to, incremental)
+        self._start_thread('_thread_import_orders', log_rec.id)
+
+        return {
+            'type': 'ir.actions.act_window',
+            'res_model': self._name,
+            'res_id': log_rec.id,
+            'view_mode': 'form',
+            'target': 'current',
+        }
+
+    @api.model
+    def _prepare_import_orders(self, name_prefix, date_from=None, date_to=None, incremental=False):
+        """Log e stato di un nuovo import ordini, pronto per _thread_import_orders. Ritorna il log."""
         import json
         from odoo.exceptions import UserError
         params = self.env['ir.config_parameter'].sudo()
@@ -1411,16 +1424,7 @@ class AmazonSyncLog(models.Model):
                           ','.join(str(i) for i in marketplaces.ids))
         params.set_param('ke_amazon_sync.orders_import_current_marketplace_id', '')
         self.env.cr.commit()
-
-        self._start_thread('_thread_import_orders', log_rec.id)
-
-        return {
-            'type': 'ir.actions.act_window',
-            'res_model': self._name,
-            'res_id': log_rec.id,
-            'view_mode': 'form',
-            'target': 'current',
-        }
+        return log_rec
 
     @api.model
     def _thread_import_orders(self, db, uid, ctx, log_id):

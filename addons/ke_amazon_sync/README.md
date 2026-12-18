@@ -47,6 +47,7 @@ Schedulata ogni N minuti (configurabile, disabilitata di default). Aggiorna su A
 
 - **Prezzo**: aggiorna via Listings PATCH API per tutti i prodotti con *Sync prezzo* attivo
 - **Quantità FBM**: giacenza del **magazzino FBM** (se non configurato, il totale), meno i pezzi riservati agli ordini da spedire, meno il **margine di sicurezza** (Impostazioni → Amazon, predefinito 1 pezzo). Calcolo unico in `services/fbm_quantity.py`
+- **Prima delle quantità** importa gli ordini Amazon nuovi o cambiati (e quelli PrestaShop, se sito e FBM usano lo stesso magazzino): così i pezzi appena venduti sono già riservati. Se l'import Amazon fallisce, in quel giro partono solo i prezzi. Gira in background, anche quando la avvia l'azione pianificata
 - I prodotti **FBA** saltano automaticamente la sync quantità (gestita da Amazon)
 - Log dettagliato di ogni operazione
 - Attivabile manualmente da **Impostazioni → Amazon Seller Central → Esegui ora**

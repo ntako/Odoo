@@ -3877,7 +3877,7 @@ class SyncEngine:
     # Funzione 3: Sync prezzi e quantità (schedulata)
     # -----------------------------------------------------------------------
 
-    def sync_prices_and_quantities(self, log_rec):
+    def sync_prices_and_quantities(self, log_rec, send_qty=True):
         """
         Per ogni prodotto con ASIN e sync_price/sync_qty attivo, aggiorna prezzo
         e/o quantità su Amazon SUL MARKETPLACE di questa sync (self.client).
@@ -3891,9 +3891,10 @@ class SyncEngine:
         una volta sola alla fine (vedi _thread_sync_price_qty / _cron_sync_prices_quantities
         in res_config_settings.py / amazon_sync_log.py) — i contatori si sommano
         tra le chiamate (stesso pattern di _do_reconcile).
+        send_qty=False: solo prezzi, ordini non importati (vedi orders_before_qty.py).
         """
         if not self._is_primary_marketplace():
-            return self._sync_prices_and_quantities_secondary(log_rec)
+            return self._sync_prices_and_quantities_secondary(log_rec, send_qty)
 
         # Prodotti semplici: SKU e ASIN direttamente sul template
         simple_domain = [
@@ -3949,7 +3950,9 @@ class SyncEngine:
                     _log.error('Errore patch_price %s: %s', sku, exc)
 
             if product.x_amazon_sync_qty:
-                if product.x_amazon_fulfillment == 'fbm':
+                if not send_qty:
+                    ops_done.append('qty=non inviata (ordini non importati)')
+                elif product.x_amazon_fulfillment == 'fbm':
                     try:
                         qty = fbm_qty(self.env, product.product_variant_id)
                         self.client.patch_quantity(sku, product_type, qty)
@@ -4024,7 +4027,9 @@ class SyncEngine:
                         _log.error('Errore patch_price variante %s: %s', sku, exc)
 
                 if tmpl.x_amazon_sync_qty:
-                    if tmpl.x_amazon_fulfillment == 'fbm':
+                    if not send_qty:
+                        ops_done.append('qty=non inviata (ordini non importati)')
+                    elif tmpl.x_amazon_fulfillment == 'fbm':
                         try:
                             qty = fbm_qty(self.env, variant)
                             self.client.patch_quantity(sku, product_type, qty)
@@ -4082,7 +4087,7 @@ class SyncEngine:
         self.env.cr.commit()
         return ok, errors
 
-    def _sync_prices_and_quantities_secondary(self, log_rec):
+    def _sync_prices_and_quantities_secondary(self, log_rec, send_qty=True):
         """
         Variante di sync_prices_and_quantities per un marketplace NON primario:
         i prodotti/varianti da sincronizzare e i relativi flag sync_price/sync_qty
@@ -4123,7 +4128,9 @@ class SyncEngine:
                     _log.error('Errore patch_price %s (%s): %s', sku, marketplace.code, exc)
 
             if listing.sync_qty:
-                if listing.fulfillment == 'fbm':
+                if not send_qty:
+                    ops_done.append('qty=non inviata (ordini non importati)')
+                elif listing.fulfillment == 'fbm':
                     try:
                         qty = fbm_qty(self.env, product)
                         self.client.patch_quantity(sku, product_type, qty)

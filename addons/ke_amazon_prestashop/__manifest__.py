@@ -1,6 +1,6 @@
 {
     'name': 'KE Amazon ↔ PrestaShop',
-    'version': '19.0.1.1.0',
+    'version': '19.0.1.2.0',
     'category': 'Inventory/Configuration',
     'summary': 'Categoria PrestaShop per categoria Amazon (modulo ponte)',
     'description': """
@@ -8,7 +8,8 @@ Modulo ponte tra ke_amazon_sync e ke_prestashop_sync, installato da solo
 quando ci sono entrambi: colonna "Categoria PrestaShop" nelle corrispondenze
 delle categorie Amazon e nel file di import; il prodotto con una categoria
 Amazon mappata va in quella categoria PS, altrimenti vale la mappatura della
-categoria Odoo.
+categoria Odoo. Con scorta unica (stesso magazzino per Amazon FBM e per il sito)
+gli ordini PrestaShop si importano prima di inviare le quantità ad Amazon.
 """,
     'author': 'KE',
     'depends': ['ke_amazon_sync', 'ke_prestashop_sync'],
