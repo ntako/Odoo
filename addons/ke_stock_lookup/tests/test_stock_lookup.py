@@ -108,3 +108,17 @@ class TestStockLookup(TransactionCase):
         self.assertEqual((action['res_model'], action['res_id']), ('product.template', self.product.product_tmpl_id.id))
         with self.assertRaises(UserError):
             self.env['ke.stock.lookup'].create({}).action_open_product()
+
+    def test_counted_quantity_replaces_and_message_stays(self):
+        self.env['stock.quant']._update_available_quantity(self.product, self.shelf_a, 3)
+        form = self._form(self.product)
+        with form.line_ids.edit(0) as line:
+            self.assertEqual(line.quantity, 8)
+            line.new_quantity = 12
+        result = form.save().action_save()
+        self.assertEqual(self.product.qty_available, 12, 'la quantità contata sostituisce, non si somma')
+        again = Form(self.env['ke.stock.lookup'].with_context(**result['context']))
+        self.assertIn('8 → 12', again.message)
+        self.assertEqual(again.total_qty, 12)
+        again.product_id = self.Product.create({'name': 'ZZL altro', 'is_storable': True})
+        self.assertFalse(again.message, 'altro prodotto: messaggio tolto')

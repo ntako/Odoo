@@ -63,7 +63,10 @@ class StockLookup(models.TransientModel):
     @api.onchange('product_id')
     def _onchange_product_id(self):
         self.update(self._product_vals(self.product_id, self.warehouse_id))
-        self.message = False
+        # Dopo "Salva" la schermata si riapre sullo stesso prodotto e questo onchange parte anche lì:
+        # il messaggio ("Salvato: ...") si toglie solo quando si cerca un altro prodotto (2026-12-18).
+        if self.product_id.id != self.env.context.get('default_product_id'):
+            self.message = False
 
     @api.depends('product_id', 'warehouse_id')
     def _compute_info(self):

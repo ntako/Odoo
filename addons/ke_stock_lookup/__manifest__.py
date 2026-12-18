@@ -1,6 +1,6 @@
 {
     'name': 'KE Cerca merce',
-    'version': '19.0.1.1.0',
+    'version': '19.0.1.2.0',
     'category': 'Inventory/Inventory',
     'summary': 'Dal telefono: codice a barre con la fotocamera, dove sta la merce, giacenza e prezzo',
     'description': """
@@ -24,6 +24,11 @@ La fotocamera funziona solo sul telefono, con il sito in https.
         'security/ir.model.access.csv',
         'views/stock_lookup_views.xml',
     ],
+    'assets': {
+        'web.assets_backend': [
+            'ke_stock_lookup/static/src/js/stock_lookup_lines.js',
+        ],
+    },
     'installable': True,
     'application': True,
     'license': 'LGPL-3',

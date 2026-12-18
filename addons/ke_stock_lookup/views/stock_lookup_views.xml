@@ -36,7 +36,7 @@
                             <field name="other_stock" invisible="not other_stock"/>
                             <field name="price"/>
                         </group>
-                        <field name="line_ids" nolabel="1">
+                        <field name="line_ids" nolabel="1" widget="ke_stock_lookup_lines">
                             <list editable="bottom">
                                 <field name="location_id" options="{'no_create': True, 'no_open': True}"
                                        readonly="quantity or reserved" force_save="1"/>
@@ -48,10 +48,14 @@
                                        options="{'no_create': True, 'no_open': True, 'can_scan_barcode': True}"/>
                             </list>
                             <kanban>
+                                <!-- force_save anche qui: dal telefono vale questa vista, e senza la quantità di
+                                     partenza arriverebbe 0 (una conta di 0 pezzi non si salverebbe). -->
+                                <field name="quantity" force_save="1"/>
+                                <field name="reserved" force_save="1"/>
                                 <templates>
                                     <t t-name="card">
                                         <field name="location_id" class="fw-bold"/>
-                                        <div>Qtà <field name="quantity"/> · contata <field name="new_quantity"/></div>
+                                        <div>Qtà <field name="quantity" force_save="1"/> · contata <field name="new_quantity"/></div>
                                         <div invisible="not move_qty">Sposta <field name="move_qty"/> in
                                             <field name="move_to_id"/></div>
                                     </t>
@@ -70,6 +74,9 @@
                                 </group>
                             </form>
                         </field>
+                        <!-- Stesso "Salva" dell'intestazione, a portata di pollice dal telefono (2026-12-18) -->
+                        <button name="action_save" type="object" string="Salva"
+                                class="btn-primary btn-lg w-100 mt-3 mb-3"/>
                     </div>
                 </sheet>
             </form>
