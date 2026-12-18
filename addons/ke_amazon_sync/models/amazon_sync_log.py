@@ -1270,7 +1270,15 @@ class AmazonSyncLog(models.Model):
                 _log.warning('_disable_cat_map_cron: impossibile disabilitare da dentro il cron, '
                              'sarà idle al prossimo ciclo.')
 
-    def _cron_sync_prices_quantities(self):
+    def _cron_sync_fbm_quantities(self):
+        """Solo le quantità FBM: i prezzi non si toccano, quindi convive con la riconciliazione."""
+        from odoo.addons.ke_amazon_sync.services.orders_before_qty import has_fbm_quantities
+        if not has_fbm_quantities(self.env):
+            _log.info('Cron quantità FBM saltato: nessun prodotto FBM con la sync quantità attiva.')
+            return
+        self._cron_sync_prices_quantities(only_qty=True)
+
+    def _cron_sync_prices_quantities(self, only_qty=False):
         from odoo.addons.ke_amazon_sync.services.sp_api_client import amazon_writes_enabled
         if not amazon_writes_enabled(self.env):
             _log.info('Cron sync_prices_quantities saltato: modalità sicura attiva (nessuna scrittura su Amazon).')
@@ -1289,7 +1297,7 @@ class AmazonSyncLog(models.Model):
             _log.info('Cron sync_prices_quantities saltato: ce n\'è già una in corso.')
             return
         log_rec = self.create({
-            'name': f'Sync prezzi/quantità — {fields.Datetime.now().strftime("%d/%m/%Y %H:%M")}',
+            'name': f'{"Quantità FBM" if only_qty else "Sync prezzi/quantità"} — {fields.Datetime.now().strftime("%d/%m/%Y %H:%M")}',
             'sync_type': 'price_qty',
             'state': 'running',
             'start_date': fields.Datetime.now(),
@@ -1297,7 +1305,8 @@ class AmazonSyncLog(models.Model):
         self.env.cr.commit()
         # In background come il pulsante: prima delle quantità importa gli ordini e aspetta
         # un report di Amazon, troppo per un'azione pianificata (vedi orders_before_qty.py).
-        self.env['res.config.settings']._start_thread('_thread_sync_price_qty', log_rec.id)
+        self.env['res.config.settings'].with_context(ke_only_qty=only_qty)._start_thread(
+            '_thread_sync_price_qty', log_rec.id)
 
     def action_start_price_qty(self, name_prefix, only_qty=False):
         """

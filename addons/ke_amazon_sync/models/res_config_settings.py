@@ -142,6 +142,20 @@ class ResConfigSettings(models.TransientModel):
         default=60,
     )
 
+    # --- Solo quantità FBM: cron + intervallo (2026-12-18) ---
+    amazon_cron_fbm_qty_active = fields.Boolean(
+        string='Abilita invio automatico quantità FBM',
+        compute='_compute_cron_states',
+        inverse='_set_cron_fbm_qty_active',
+        help='Se attivo, invia ad Amazon ogni N minuti le sole quantità FBM. I prezzi non '
+             'vengono toccati: può stare acceso insieme alla riconciliazione automatica.',
+    )
+    amazon_sync_fbm_qty_interval = fields.Integer(
+        string='Quantità FBM ogni (minuti)',
+        config_parameter='ke_amazon_sync.fbm_qty_interval_minutes',
+        default=60,
+    )
+
     # --- Riconciliazione store: cron + intervallo ---
     amazon_cron_reconcile_active = fields.Boolean(
         string='Abilita riconciliazione automatica',
@@ -229,11 +243,13 @@ class ResConfigSettings(models.TransientModel):
     def _compute_cron_states(self):
         cron_check = self._get_cron('cron_check_new_products')
         cron_pq = self._get_cron('cron_sync_prices_quantities')
+        cron_fbm = self._get_cron('cron_sync_fbm_quantities')
         cron_rec = self._get_cron('cron_reconcile_store')
         cron_fba = self._get_cron('cron_sync_fba_quantities')
         for rec in self:
             rec.amazon_cron_check_active = cron_check.active if cron_check else False
             rec.amazon_cron_price_qty_active = cron_pq.active if cron_pq else False
+            rec.amazon_cron_fbm_qty_active = cron_fbm.active if cron_fbm else False
             rec.amazon_cron_reconcile_active = cron_rec.active if cron_rec else False
             rec.amazon_cron_fba_active = cron_fba.active if cron_fba else False
 
@@ -246,6 +262,11 @@ class ResConfigSettings(models.TransientModel):
         cron = self._get_cron('cron_sync_prices_quantities')
         if cron:
             cron.sudo().active = self.amazon_cron_price_qty_active
+
+    def _set_cron_fbm_qty_active(self):
+        cron = self._get_cron('cron_sync_fbm_quantities')
+        if cron:
+            cron.sudo().active = self.amazon_cron_fbm_qty_active
 
     def _set_cron_reconcile_active(self):
         cron = self._get_cron('cron_reconcile_store')
@@ -287,6 +308,7 @@ class ResConfigSettings(models.TransientModel):
     CRON_INTERVALS = (
         ('cron_check_new_products', 'amazon_sync_check_interval', 'hours'),
         ('cron_sync_prices_quantities', 'amazon_sync_price_qty_interval', 'minutes'),
+        ('cron_sync_fbm_quantities', 'amazon_sync_fbm_qty_interval', 'minutes'),
         ('cron_reconcile_store', 'amazon_sync_reconcile_interval', 'hours'),
         ('cron_sync_fba_quantities', 'amazon_sync_fba_interval', 'hours'),
     )
@@ -335,6 +357,12 @@ class ResConfigSettings(models.TransientModel):
         self._validate_credentials()
         self.env['ke.amazon.sync.log'].action_start_price_qty('Sync prezzi/quantità (manuale)')
         return self._open_log_action()
+
+    def action_run_sync_fbm_quantities(self):
+        """Stesso invio delle sole quantità FBM di "Sincronizza ora", dalle impostazioni."""
+        self._validate_credentials()
+        return self.env['ke.amazon.sync.log'].action_start_price_qty(
+            'Quantità FBM (manuale)', only_qty=True)
 
     def action_run_reconcile_store(self):
         """

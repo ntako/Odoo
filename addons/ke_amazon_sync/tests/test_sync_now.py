@@ -95,3 +95,36 @@ class TestSyncNow(TransactionCase):
         menus = self.env['ir.ui.menu'].with_user(self.user)._visible_menu_ids()
         self.assertIn(self.env.ref('ke_amazon_sync.menu_amazon_sync_now').id, menus)
         self.assertNotIn(self.env.ref('ke_amazon_sync.menu_amazon_sync_settings').id, menus)
+
+    def _run_fbm_cron(self, writes=True):
+        Log, Settings = type(self.env['ke.amazon.sync.log']), type(self.env['res.config.settings'])
+        started = []
+        fake = lambda this, name, log_id: started.append((name, this.env.context.get('ke_only_qty'), log_id))
+        module = 'odoo.addons.ke_amazon_sync.models.amazon_sync_log.SpApiClient'
+        with no_commit(self.env), patch(module, _Client), patch.object(Settings, '_start_thread', fake), \
+                patch(f'{_API}.amazon_writes_enabled', lambda env: writes):
+            self.env['ke.amazon.sync.log']._cron_sync_fbm_quantities()
+        return started
+
+    def test_fbm_cron_sends_only_quantities(self):
+        self.env['product.template'].search([('x_amazon_sync_qty', '=', True)]).x_amazon_sync_qty = False
+        self.env['ke.amazon.listing'].search([('sync_qty', '=', True)]).sync_qty = False
+        self.assertFalse(self._run_fbm_cron(), 'niente da inviare: nessun log')
+        self.env['product.template'].create({
+            'name': 'ZZ', 'x_amazon_sku': 'ZZ-C1', 'x_amazon_fulfillment': 'fbm', 'x_amazon_sync_qty': True})
+        self.assertFalse(self._run_fbm_cron(writes=False), 'modalità sicura')
+        started = self._run_fbm_cron()
+        self.assertEqual([s[:2] for s in started], [('_thread_sync_price_qty', True)])
+        self.assertIn('Quantità FBM', self.env['ke.amazon.sync.log'].browse(started[0][2]).name)
+        self.assertFalse(self._run_fbm_cron(), 'una alla volta')
+
+    def test_fbm_checkbox_with_reconcile(self):
+        crons = [self.env.ref(f'ke_amazon_sync.{x}') for x in (
+            'cron_sync_fbm_quantities', 'cron_reconcile_store', 'cron_sync_prices_quantities')]
+        for cron in crons:
+            cron.active = False
+        self.env['res.config.settings'].create({
+            'amazon_cron_fbm_qty_active': True, 'amazon_sync_fbm_qty_interval': 30,
+            'amazon_cron_reconcile_active': True}).execute()
+        self.assertEqual([c.active for c in crons], [True, True, False])
+        self.assertEqual((crons[0].interval_number, crons[0].interval_type), (30, 'minutes'))

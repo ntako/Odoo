@@ -193,6 +193,25 @@
                     </block>
 
                     <block title="Quantità FBM" name="amazon_fbm_qty">
+                        <setting string="Invio automatico quantità FBM"
+                                 help="Invia ad Amazon le sole quantità dei prodotti FBM con sync quantità attiva, dopo aver importato gli ordini nuovi. I prezzi non vengono toccati: può stare acceso insieme alla riconciliazione. Se è accesa la sync prezzi e quantità non serve, le quantità partono già con quella.">
+                            <field name="amazon_cron_fbm_qty_active"/>
+                            <div class="row mt8 align-items-center">
+                                <label for="amazon_sync_fbm_qty_interval" class="col-auto o_light_label"/>
+                                <field name="amazon_sync_fbm_qty_interval"
+                                       class="col-auto"
+                                       readonly="not amazon_cron_fbm_qty_active"/>
+                                <span class="col-auto text-muted">minuti</span>
+                                <div class="col-auto ms-3">
+                                    <button name="action_run_sync_fbm_quantities"
+                                            string="Esegui ora"
+                                            type="object"
+                                            invisible="amazon_safe_mode"
+                                            class="btn btn-secondary btn-sm"
+                                            confirm="Invio ad Amazon le sole quantità FBM, in background. Il risultato sarà visibile nel log. Continuare?"/>
+                                </div>
+                            </div>
+                        </setting>
                         <setting string="Margine di sicurezza FBM"
                                  help="Ad Amazon va la giacenza del magazzino FBM, meno i pezzi riservati agli ordini da spedire, meno questo margine. Con 1, l'ultimo pezzo non va in vendita su Amazon. 0 = nessun margine.">
                             <field name="amazon_fbm_safety_qty"/>
