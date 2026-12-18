@@ -43,3 +43,5 @@ from . import test_fba_close_and_shelf_plan
 from . import test_fbm_quantity
 from . import test_orders_before_qty
 from . import test_sync_now
+from . import test_submission_status
+from . import test_variant_buttons

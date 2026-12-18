@@ -77,6 +77,21 @@ def _amazon_write(fn):
     return wrapper
 
 
+def _check_submission(response):
+    """
+    Una modifica rifiutata arriva da Amazon senza errore HTTP, con stato INVALID
+    nella risposta: qui diventa un errore, altrimenti il log direbbe "OK". Gli
+    avvisi su una modifica accettata non contano. ValueError: non si ritenta.
+    """
+    payload = response.payload or {}
+    if payload.get('status') == 'INVALID':
+        issues = payload.get('issues') or []
+        errors = [i for i in issues if i.get('severity') == 'ERROR'] or issues
+        detail = '; '.join(f"[{i.get('code', '?')}] {i.get('message', '')}" for i in errors)
+        raise ValueError(f'rifiutato da Amazon: {detail or "nessun dettaglio"}')
+    return response
+
+
 def _with_retry(delay_s, retry_max=None, backoff_s=None):
     """
     retry_max/backoff_s permettono di stringere i tempi di attesa per le
@@ -926,11 +941,12 @@ class SpApiClient:
                 }],
             }],
         }
-        return api.patch_listings_item(
+        return _check_submission(api.patch_listings_item(
             self.seller_id, sku,
             marketplaceIds=[self.marketplace_id],
+            issueLocale='it_IT',
             body=body,
-        )
+        ))
 
     # ------------------------------------------------------------------
     # Product Type Definitions
@@ -1035,11 +1051,12 @@ class SpApiClient:
                 'value': [{'fulfillment_channel_code': 'DEFAULT', 'quantity': int(qty)}],
             }],
         }
-        return api.patch_listings_item(
+        return _check_submission(api.patch_listings_item(
             self.seller_id, sku,
             marketplaceIds=[self.marketplace_id],
+            issueLocale='it_IT',
             body=body,
-        )
+        ))
 
     # ------------------------------------------------------------------
     # Fulfillment Inbound v2024-03-20 — piano di spedizione inbound FBA
