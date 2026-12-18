@@ -789,7 +789,8 @@ class ResConfigSettings(models.TransientModel):
     def action_run_detect_marketplaces(self):
         """
         Chiede ad Amazon su quali marketplace il venditore è realmente attivo
-        (Sellers API) e aggiorna ke.amazon.marketplace di conseguenza — da
+        (Sellers API) e lo confronta con ke.amazon.marketplace, senza
+        riaccendere quelli spenti (vedi detect_active_marketplaces) — da
         eseguire almeno una volta prima di affidarsi a qualunque sync
         multi-marketplace (import ordini incluso). In background: la
         chiamata può richiedere fino a ~60s (rate limit ufficiale
@@ -916,7 +917,7 @@ class ResConfigSettings(models.TransientModel):
                 engine = SyncEngine(env, SpApiClient(env))
                 activated, created, not_confirmed = engine.detect_active_marketplaces(log_rec)
                 _log.info(
-                    'Rileva marketplace: %d attivati, %d creati, %d non confermati',
+                    'Rileva marketplace: %d attivati, %d aggiunti spenti, %d non confermati',
                     len(activated), len(created), len(not_confirmed),
                 )
             except Exception as exc:

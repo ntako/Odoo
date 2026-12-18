@@ -6251,16 +6251,17 @@ class SyncEngine:
     def detect_active_marketplaces(self, log_rec):
         """
         Chiede ad Amazon (Sellers API, getMarketplaceParticipations) su quali
-        marketplace il venditore è realmente attivo, e aggiorna ke.amazon.marketplace
-        di conseguenza — invece di fidarsi solo del toggle manuale. Attiva/crea solo
-        i marketplace CONFERMATI da Amazon; non disattiva mai automaticamente quelli
-        già attivi ma non confermati (troppo rischioso farlo da soli, es. durante un
-        onboarding in corso su un nuovo marketplace) — li segnala solo nel log,
-        decisione manuale dell'utente.
+        marketplace il venditore è realmente attivo, e lo confronta con quelli di Odoo.
+        Con almeno un marketplace acceso segnala soltanto: uno spento è una scelta
+        dell'utente (2026-12-18, Regno Unito) e non si riaccende. Solo alla prima
+        configurazione (nessuno acceso) accende quelli confermati da Amazon. Quelli
+        mai visti si aggiungono sempre spenti (Amazon elenca anche i "Non-Amazon ...").
+        Non spegne mai quelli accesi ma non confermati: anche qui solo nel log.
         Ritorna (activated, created, not_confirmed): liste di codici marketplace.
         """
         Marketplace = self.env['ke.amazon.marketplace'].sudo()
         participations = self.client.get_marketplace_participations()
+        first_setup = not Marketplace.search_count([('active', '=', True)], limit=1)
 
         activated = []
         created = []
@@ -6280,9 +6281,14 @@ class SyncEngine:
                     'name': p['name'] or p['code'],
                     'code': p['code'],
                     'marketplace_id': p['marketplace_id'],
+                    'active': False,
                 })
                 created.append(mp.code)
-                lines.append(f'CREATO E ATTIVATO: {mp.name} ({mp.code})')
+                lines.append(f'AGGIUNTO SPENTO: {mp.name} ({mp.code}). Se vuoi usarlo, '
+                             'accendilo da "Gestisci marketplace".')
+            elif not mp.active and not first_setup:
+                lines.append(f'SPENTO IN ODOO: {mp.name} ({mp.code}) è attivo su Amazon, resta spento. '
+                             'Se vuoi usarlo, accendilo da "Gestisci marketplace".')
             elif not mp.active:
                 mp.write({'active': True})
                 activated.append(mp.code)
