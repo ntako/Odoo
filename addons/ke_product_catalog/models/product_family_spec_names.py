@@ -47,6 +47,19 @@ _TOKEN = re.compile(r'\S+')
 _ROD_CATEG = re.compile(r'/ Canne\b', re.I)
 _LINE_CATEG = re.compile(r'/ Fili\b', re.I)
 _FEET = re.compile(r"\d\s*'")
+# Set di pesi diversi ("50g-60g-75g-100g", "10 - 20 - 30 g"): almeno tre numeri, così un intervallo ("7-28 g") resta fuori.
+_WEIGHT_SET = re.compile(r'(?<![\w.,])(\d+(?:[.,]\d+)?\s*(?:gr?\b\.?)?(?:\s*[-–/+]\s*\d+(?:[.,]\d+)?\s*(?:gr?\b\.?)?){2,})', re.I)
+
+
+def weight_set(label):
+    """"50 - 60 - 75 - 100 g" se l'etichetta elenca i pesi di un set (in ordine crescente), altrimenti None."""
+    for m in _WEIGHT_SET.finditer(label or ''):
+        text = m.group(1).strip()
+        numbers = [n.replace('.', ',') for n in re.findall(r'\d+(?:[.,]\d+)?', text)]
+        sizes = [float(n.replace(',', '.')) for n in numbers]
+        if re.search(r'gr?\.?$', text, re.I) and all(a < b for a, b in zip(sizes, sizes[1:])):
+            return ' - '.join(numbers) + ' g'
+    return None
 
 
 def remainders(labels):
@@ -119,6 +132,11 @@ class ProductTemplate(models.Model):
         found = {}
         for variant, label in labels.items():
             specs = specs_from_text(label + line, rod=rod)
+            # Set di piombi: tutti i pesi, non solo il primo ("50g-60g-75g-100g" era diventato "50 g", 2026-12-18).
+            weights = weight_set(label)
+            if weights and not rod:
+                specs.pop('casting_weight', None)
+                specs['weight'] = ('text_all', weights)
             # Grammatura di lancio solo come intervallo su una canna: un peso da solo nel nome di una canna è il
             # peso della canna (Greys, Hardy: "92 g"), su un amo "Gr. 4-10" è la misura.
             cast = specs.get('casting_weight')

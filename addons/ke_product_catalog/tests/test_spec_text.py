@@ -126,6 +126,23 @@ class TestSpecsFromVariantNames(TransactionCase):
         self.assertIsNone(remainder_specs('Pesca / Mulinelli', ['4500', '4500 SPARE SPOOL', '5500']),
                           'mulinelli e bobine mescolati: niente')
 
+    def test_weight_sets_keep_every_weight(self):
+        """Set di 4 piombi (2026-12-18): "50g-60g-75g-100g" non è "50 g"."""
+        from odoo.addons.ke_product_catalog.models.product_family_spec_names import weight_set
+        self.assertEqual(weight_set('50g-60g-75g-100g'), '50 - 60 - 75 - 100 g')
+        self.assertEqual(weight_set('125g - 150g - 175g - 200g'), '125 - 150 - 175 - 200 g')
+        self.assertEqual(weight_set('10-20-30 gr'), '10 - 20 - 30 g')
+        for text in ('7-28 g', '10g - 20g', '2,13 m – Light – 2 - 10 g – 2', '100-50-20 g', '8059-016-722', '50 g', ''):
+            self.assertIsNone(weight_set(text), text)
+        attr = self.env['product.attribute'].create({'name': 'ZZ Stile', 'value_ids': [
+            (0, 0, {'name': '10g - 20g - 30g - 40g'}), (0, 0, {'name': '50g-60g-75g-100g'})]})
+        tmpl = self.env['product.template'].create({'name': 'ZZ Piombi', 'attribute_line_ids': [
+            (0, 0, {'attribute_id': attr.id, 'value_ids': [(6, 0, attr.value_ids.ids)]})]})
+        tmpl.ke_specs_from_variant_names()
+        tmpl.ke_apply_variant_attributes(['weight'])
+        self.assertEqual(tmpl.product_variant_ids.product_template_attribute_value_ids.mapped('name'),
+                         ['10 - 20 - 30 - 40 g', '50 - 60 - 75 - 100 g'])
+
     def test_c4_price_list(self):
         """Fotolistino C4 (2026-12-01): taglia, durezza, montaggio, spessore."""
         from odoo.addons.ke_product_catalog.spec_rules import parse_spec

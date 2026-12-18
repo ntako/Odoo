@@ -1,6 +1,6 @@
 {
     'name': 'KE Cerca merce',
-    'version': '19.0.1.2.0',
+    'version': '19.0.1.3.0',
     'category': 'Inventory/Inventory',
     'summary': 'Dal telefono: codice a barre con la fotocamera, dove sta la merce, giacenza e prezzo',
     'description': """
@@ -15,6 +15,9 @@ inventario), spostare pezzi in un'altra ubicazione e cambiare il prezzo.
 Il codice si cerca tra EAN (anche con o senza lo zero iniziale), codice
 interno, codice fornitore della variante, codici dei listini fornitore e,
 se c'è ke_amazon_sync, SKU, FNSKU e ASIN delle inserzioni Amazon.
+
+"Cerca per" limita la ricerca all'EAN o allo SKU/codice (basta una parte); se
+più prodotti hanno lo stesso codice compaiono tutti, con codice ed EAN.
 
 La fotocamera funziona solo sul telefono, con il sito in https.
 """,

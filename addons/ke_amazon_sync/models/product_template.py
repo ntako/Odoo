@@ -613,15 +613,18 @@ class ProductTemplate(models.Model):
         self.ensure_one()
         if not self.x_amazon_asin:
             raise UserError('Questo prodotto non ha un Amazon ASIN.')
+        self.write({'image_1920': self._amazon_fetch_image(self.x_amazon_asin)})
 
+    def _amazon_fetch_image(self, asin):
+        """Immagine principale (base64) di un ASIN dal Catalog Amazon."""
         from odoo.addons.ke_amazon_sync.services.sync_engine import _best_image_url, _fetch_image_b64
         client = self._get_sp_client()
-        catalog = client.get_catalog_item(self.x_amazon_asin)
+        catalog = client.get_catalog_item(asin)
         url = _best_image_url(catalog)
         img = _fetch_image_b64(url) if url else None
         if not img:
             raise UserError('Nessuna immagine disponibile su Amazon per questo prodotto.')
-        self.write({'image_1920': img})
+        return img
 
     def action_amazon_search_browse_node(self):
         """Apre il wizard di ricerca categoria (browse node) Amazon."""

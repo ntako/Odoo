@@ -159,6 +159,48 @@ class ProductProduct(models.Model):
         fnsku = self._get_amazon_fnsku()
         return bool(fnsku) and not fnsku.upper().startswith('B0')
 
+    # ------------------------------------------------------------------
+    # Pulsanti della scheda "Amazon" (2026-12-18)
+    # ------------------------------------------------------------------
+    # La scheda Amazon è la stessa per prodotto e variante, quindi i pulsanti chiamano questi metodi anche su
+    # product.product, che dal template eredita i campi ma non i metodi ("The method … does not exist").
+
+    def _amazon_single_template(self):
+        """Il prodotto, se questa è la sua unica variante. In una famiglia l'azione varrebbe per un'altra variante."""
+        self.ensure_one()
+        if len(self.product_tmpl_id.product_variant_ids) > 1:
+            raise UserError(f'{self.display_name} fa parte di una famiglia con più varianti: questa azione si usa '
+                            'dalla scheda del prodotto.')
+        return self.product_tmpl_id
+
+    def action_amazon_download_image(self):
+        """Immagine principale dell'ASIN di QUESTA variante; in una famiglia resta sulla variante."""
+        self.ensure_one()
+        tmpl = self.product_tmpl_id
+        asin = self.x_amazon_asin or (len(tmpl.product_variant_ids) <= 1 and tmpl.x_amazon_asin)
+        if not asin:
+            raise UserError('Questa variante non ha un Amazon ASIN.')
+        self.write({'image_1920': tmpl._amazon_fetch_image(asin)})
+
+    def action_amazon_publish(self):
+        return self._amazon_single_template().action_amazon_publish()
+
+    def action_amazon_get_asin(self):
+        return self._amazon_single_template().action_amazon_get_asin()
+
+    def action_amazon_refresh_from_catalog(self):
+        return self._amazon_single_template().action_amazon_refresh_from_catalog()
+
+    def action_amazon_sync_price_qty(self):
+        return self._amazon_single_template().action_amazon_sync_price_qty()
+
+    # Tipo prodotto e categoria Amazon sono del prodotto, uguali per tutte le varianti.
+    def action_amazon_search_product_type(self):
+        return self.product_tmpl_id.action_amazon_search_product_type()
+
+    def action_amazon_search_browse_node(self):
+        return self.product_tmpl_id.action_amazon_search_browse_node()
+
     def get_amazon_sale_price(self, marketplace=None):
         """
         Prezzo IVA inclusa da comunicare ad Amazon per questa variante: lst_price

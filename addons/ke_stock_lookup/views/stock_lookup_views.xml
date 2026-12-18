@@ -23,7 +23,9 @@
                         e inquadra il codice a barre, oppure scrivi il codice (EAN, codice, codice fornitore,
                         SKU/FNSKU Amazon) o il nome.</p>
                     <group>
-                        <field name="product_id" context="{'ke_stock_lookup': True}"
+                        <field name="search_by" widget="radio" options="{'horizontal': true}"/>
+                        <field name="product_id"
+                               context="{'ke_stock_lookup': True, 'ke_stock_lookup_by': search_by}"
                                options="{'can_scan_barcode': True, 'no_open': True, 'no_create': True}"/>
                     </group>
                     <div invisible="not product_id">

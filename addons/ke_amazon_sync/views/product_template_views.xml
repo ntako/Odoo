@@ -17,11 +17,12 @@
                         prezzo, quantità). Si disattiva in Configurazione Amazon.
                     </div>
                     <div class="mb-3">
+                        <!-- Variante di una famiglia (is_product_variant): solo le azioni che valgono per lei (2026-12-18). -->
                         <button name="action_amazon_publish"
                                 string="Pubblica su Amazon"
                                 type="object"
                                 class="btn btn-primary me-2"
-                                invisible="ke_amazon_safe_mode"
+                                invisible="ke_amazon_safe_mode or (is_product_variant and product_variant_count > 1)"
                                 confirm="Pubblica o aggiorna questo prodotto su Amazon. Continuare?"/>
                         <button name="%(action_amazon_listing_new_wizard)d"
                                 string="Nuova inserzione"
@@ -33,19 +34,19 @@
                                 string="Verifica ASIN"
                                 type="object"
                                 class="btn btn-secondary me-2"
-                                invisible="x_amazon_publish_state != 'pending'"
+                                invisible="x_amazon_publish_state != 'pending' or (is_product_variant and product_variant_count > 1)"
                                 confirm="Recupera l'ASIN assegnato da Amazon dopo la pubblicazione. Continuare?"/>
                         <button name="action_amazon_refresh_from_catalog"
                                 string="Aggiorna da Amazon"
                                 type="object"
                                 class="btn btn-secondary me-2"
-                                invisible="not x_amazon_asin"
+                                invisible="not x_amazon_asin or (is_product_variant and product_variant_count > 1)"
                                 confirm="Aggiorna nome, descrizione, EAN e immagine dal catalogo Amazon. Continuare?"/>
                         <button name="action_amazon_sync_price_qty"
                                 string="Sync prezzo/quantità"
                                 type="object"
                                 class="btn btn-secondary me-2"
-                                invisible="ke_amazon_safe_mode or (not x_amazon_sync_price and not x_amazon_sync_qty)"
+                                invisible="ke_amazon_safe_mode or (not x_amazon_sync_price and not x_amazon_sync_qty) or (is_product_variant and product_variant_count > 1)"
                                 confirm="Invia prezzo e/o quantità aggiornati ad Amazon. Continuare?"/>
                         <button name="action_amazon_download_image"
                                 string="Scarica immagine"

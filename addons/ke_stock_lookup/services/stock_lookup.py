@@ -16,26 +16,48 @@ def _ean_variants(code):
     return out
 
 
-def find_products(env, code):
-    """Varianti con questo codice esatto, dalla fonte più sicura: EAN, codice interno, codici fornitore, Amazon."""
+def _by_ean(env, code):
+    return env['product.product'].search([('barcode', 'in', _ean_variants(code))])
+
+
+def _by_sku(env, code):
+    """Codice esatto, dalla fonte più sicura: codice interno, codici fornitore, SKU/FNSKU/ASIN Amazon."""
+    Product = env['product.product']
+    products = Product.search(['|', ('default_code', '=ilike', code), ('default_code', '=ilike', code + '+')])
+    if 'ke_supplier_code' in Product._fields:
+        products |= Product.search([('ke_supplier_code', '=ilike', code)])
+    sellers = env['product.supplierinfo'].search([('product_code', '=ilike', code)])
+    products |= sellers.product_id | sellers.filtered(
+        lambda s: not s.product_id and len(s.product_tmpl_id.product_variant_ids) == 1
+    ).product_tmpl_id.product_variant_ids
+    if 'ke.amazon.listing' in env:
+        products |= env['ke.amazon.listing'].search(
+            ['|', '|', ('sku', '=ilike', code), ('fnsku', '=ilike', code), ('asin', '=ilike', code)]).product_id
+    return products
+
+
+def find_products(env, code, by='all', limit=100):
+    """
+    Varianti con questo codice. by: 'ean' solo EAN, 'sku' solo codici, 'all' entrambi (EAN per primi).
+    Più prodotti con lo stesso codice escono tutti: sceglie chi cerca (2026-12-18; prima vinceva la prima fonte).
+    Con 'ean' e 'sku' basta anche una parte del codice; con 'all' no, lì prosegue la ricerca normale di Odoo.
+    """
     code = (code or '').strip()
     Product = env['product.product']
     if not code:
         return Product
-    products = Product.search([('barcode', 'in', _ean_variants(code))])
-    if not products:
-        products = Product.search(['|', ('default_code', '=ilike', code), ('default_code', '=ilike', code + '+')])
-    if not products and 'ke_supplier_code' in Product._fields:
-        products = Product.search([('ke_supplier_code', '=ilike', code)])
-    if not products:
-        sellers = env['product.supplierinfo'].search([('product_code', '=ilike', code)])
-        products = sellers.product_id | sellers.filtered(
-            lambda s: not s.product_id and len(s.product_tmpl_id.product_variant_ids) == 1
-        ).product_tmpl_id.product_variant_ids
-    if not products and 'ke.amazon.listing' in env:
-        listings = env['ke.amazon.listing'].search(
-            ['|', '|', ('sku', '=ilike', code), ('fnsku', '=ilike', code), ('asin', '=ilike', code)])
-        products = listings.product_id
+    if by == 'ean':
+        products = _by_ean(env, code) or Product.search([('barcode', 'ilike', code)], limit=limit)
+    elif by == 'sku':
+        # Anche con un codice esatto: "MGP-5050100" mostra pure "MGP-5050100B", dopo.
+        products = _by_sku(env, code)
+        products |= Product.search([('default_code', 'ilike', code)], limit=limit, order='default_code')
+        if 'ke_supplier_code' in Product._fields:
+            products |= Product.search([('ke_supplier_code', 'ilike', code)], limit=limit)
+        if 'ke.amazon.listing' in env:
+            products |= env['ke.amazon.listing'].search([('sku', 'ilike', code)], limit=limit).product_id
+    else:
+        products = _by_ean(env, code) | _by_sku(env, code)
     return products.filtered('active')
 
 

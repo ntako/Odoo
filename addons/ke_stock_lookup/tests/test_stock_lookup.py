@@ -109,6 +109,36 @@ class TestStockLookup(TransactionCase):
         with self.assertRaises(UserError):
             self.env['ke.stock.lookup'].create({}).action_open_product()
 
+    def test_open_variant(self):
+        attr = self.env['product.attribute'].create({
+            'name': 'ZZL Peso', 'value_ids': [(0, 0, {'name': n}) for n in ('1', '2')]})
+        tmpl = self.env['product.template'].create({'name': 'ZZL Piombi', 'attribute_line_ids': [
+            (0, 0, {'attribute_id': attr.id, 'value_ids': [(6, 0, attr.value_ids.ids)]})]})
+        variant = tmpl.product_variant_ids[1]
+        action = self.env['ke.stock.lookup'].create({'product_id': variant.id}).action_open_product()
+        self.assertEqual((action['res_model'], action['res_id']), ('product.product', variant.id))
+
+    def test_search_by_and_same_code(self):
+        other = self.Product.create({'name': 'ZZL Altro', 'default_code': '724049300001', 'barcode': 'ZZL-1'})
+        third = self.Product.create({'name': 'ZZL-1 nel nome', 'default_code': 'ZZL-1B'})
+
+        def ids(code, by):
+            Lookup = self.Product.with_context(ke_stock_lookup=True, ke_stock_lookup_by=by)
+            return [r[0] for r in Lookup.name_search(code)]
+        self.assertEqual(ids('724049300001', 'all'), [self.product.id, other.id], 'stesso codice: si sceglie')
+        self.assertEqual(ids('724049300001', 'ean'), [self.product.id])
+        self.assertEqual(ids('724049300001', 'sku'), [other.id])
+        self.assertEqual(ids('0493000', 'ean'), [self.product.id], 'parte dell\'EAN')
+        self.assertEqual(ids('ZZL-1', 'sku'), [self.product.id, third.id], 'esatto prima, poi chi lo contiene')
+        self.assertEqual(ids('Zzqartificiale', 'sku'), [], 'mai per nome')
+        row = self.Product.with_context(ke_stock_lookup=True).web_name_search('zzl-1b', {'display_name': {}})[0]
+        self.assertNotIn('EAN', row['display_name'])
+        row = self.Product.with_context(ke_stock_lookup=True, ke_stock_lookup_by='ean').web_name_search(
+            '724049300001', {'display_name': {}})[0]
+        self.assertIn('EAN 724049300001', row['__formatted_display_name'])
+        wizard = self.env['ke.stock.lookup'].create({'search_by': 'sku'})
+        self.assertEqual(wizard.action_new_search()['context']['default_search_by'], 'sku')
+
     def test_counted_quantity_replaces_and_message_stays(self):
         self.env['stock.quant']._update_available_quantity(self.product, self.shelf_a, 3)
         form = self._form(self.product)

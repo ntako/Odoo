@@ -29,6 +29,8 @@ class StockLookup(models.TransientModel):
     _name = 'ke.stock.lookup'
     _description = 'Cerca merce'
 
+    search_by = fields.Selection([('all', 'Tutto'), ('ean', 'EAN'), ('sku', 'SKU / codice')], 'Cerca per',
+                                 default='all', required=True)
     product_id = fields.Many2one('product.product', 'Prodotto')
     image = fields.Image(related='product_id.image_512', string='Immagine')
     default_code = fields.Char(related='product_id.default_code', string='Codice')
@@ -109,16 +111,18 @@ class StockLookup(models.TransientModel):
         return self._reopen(product, ('Salvato: ' + '; '.join(done)) if done else 'Nessuna modifica.')
 
     def action_open_product(self):
-        """Scheda completa del prodotto trovato (2026-12-17, richiesta dell'utente): quella del prodotto (template),
-        con tutte le schede (Amazon, listini, varianti). Quantità e prezzo cambiati qui e non ancora salvati con
-        "Salva" non si applicano."""
+        """Scheda completa del prodotto trovato (2026-12-17, richiesta dell'utente): quella della variante se il prodotto
+        ne ha più d'una (2026-12-18), altrimenti quella del prodotto. Quantità e prezzo cambiati qui e non ancora
+        salvati con "Salva" non si applicano."""
         self.ensure_one()
         if not self.product_id:
             raise UserError('Prima cerca un prodotto.')
+        record = self.product_id
+        if len(record.product_tmpl_id.product_variant_ids) <= 1:
+            record = record.product_tmpl_id
         return {
-            'type': 'ir.actions.act_window', 'res_model': 'product.template', 'view_mode': 'form',
-            'res_id': self.product_id.product_tmpl_id.id, 'target': 'current',
-            'name': self.product_id.product_tmpl_id.display_name,
+            'type': 'ir.actions.act_window', 'res_model': record._name, 'view_mode': 'form',
+            'views': [(False, 'form')], 'res_id': record.id, 'target': 'current', 'name': record.display_name,
         }
 
     def action_new_search(self):
@@ -128,5 +132,6 @@ class StockLookup(models.TransientModel):
         return {
             'type': 'ir.actions.act_window', 'res_model': self._name, 'view_mode': 'form',
             'target': 'main', 'name': 'Cerca merce',
-            'context': {'default_product_id': product.id or False, 'default_message': message},
+            'context': {'default_product_id': product.id or False, 'default_message': message,
+                        'default_search_by': self.search_by},
         }
