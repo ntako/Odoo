@@ -4,19 +4,36 @@
         <field name="name">ke.amazon.full.import.form</field>
         <field name="model">ke.amazon.full.import</field>
         <field name="arch" type="xml">
-            <form string="Import Completo da Amazon">
-                <sheet>
-                    <group string="Parametri">
-                        <field name="update_existing"/>
-                    </group>
-                    <footer>
-                        <button name="action_start"
-                                string="Avvia import"
-                                type="object"
-                                class="btn-primary"/>
-                    </footer>
-                </sheet>
+            <form string="Full Import da Amazon">
+                <group>
+                    <field name="marketplace_ids" widget="many2many_tags" options="{'no_create': True}"/>
+                    <field name="keep_structure"/>
+                </group>
+                <div class="alert alert-info" role="status" invisible="not keep_structure">
+                    Prodotti e famiglie già in Odoo restano com'erano: niente unioni, archiviazioni o cambi di
+                    nome. Si aggiungono gli annunci, i testi nella lingua del marketplace, i dati che mancano, i
+                    prodotti, le varianti e le famiglie nuove. I casi da controllare sono nel log con "DA VERIFICARE".
+                </div>
+                <div class="alert alert-warning" role="status" invisible="keep_structure">
+                    Aggiorna anche i prodotti già presenti: un prodotto singolo con lo stesso EAN o SKU di una
+                    variante Amazon può essere unito a quella e archiviato.
+                </div>
+                <p class="text-muted">
+                    Gira in background, circa 2 ore con tutti i marketplace. Solo letture da Amazon. Alla
+                    fine parte l'Import FNSKU, su tutti i marketplace attivi.
+                </p>
+                <footer>
+                    <button name="action_start" string="Avvia import" type="object" class="btn-primary"/>
+                    <button string="Annulla" class="btn-secondary" special="cancel"/>
+                </footer>
             </form>
         </field>
+    </record>
+
+    <record id="action_amazon_full_import_wizard" model="ir.actions.act_window">
+        <field name="name">Full Import da Amazon</field>
+        <field name="res_model">ke.amazon.full.import</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
     </record>
 </odoo>

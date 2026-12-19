@@ -506,7 +506,12 @@ class AmazonSyncLog(models.Model):
         return (f'{what}: c\'è già "{other}" in corso. Aspetta che finisca (log sincronizzazioni): '
                 f'due sync sulle stesse inserzioni insieme danno errori di aggiornamento concorrente.')
 
-    def action_start_full_import(self):
+    def action_start_full_import(self, marketplaces=None, keep_structure=False):
+        """
+        Avvia il Full Import sui marketplace indicati (tutti gli attivi se non indicati).
+        keep_structure: i prodotti e le famiglie già in Odoo restano com'erano, si aggiungono annunci
+        e prodotti nuovi (vedi SyncEngine._keep_structure_listing).
+        """
         from odoo.exceptions import UserError
         from odoo.addons.ke_amazon_sync.services.sp_api_client import SpApiClient
 
@@ -523,7 +528,9 @@ class AmazonSyncLog(models.Model):
         if other:
             raise UserError(self._busy_message('Full Import non avviato', other))
 
-        marketplaces = self.env['ke.amazon.marketplace'].search([('active', '=', True)])
+        if marketplaces is None:
+            marketplaces = self.env['ke.amazon.marketplace'].search([('active', '=', True)])
+        marketplaces = marketplaces.filtered('active')
         if not marketplaces:
             raise UserError(
                 'Nessun marketplace attivo. Usa "Rileva marketplace attivi" '
@@ -538,7 +545,9 @@ class AmazonSyncLog(models.Model):
             'sync_type': 'full_import',
             'state': 'running',
             'start_date': fields.Datetime.now(),
-            'log_lines': f'Import su {len(marketplaces)} marketplace: {", ".join(marketplaces.mapped("code"))}.',
+            'log_lines': f'Import su {len(marketplaces)} marketplace: {", ".join(marketplaces.mapped("code"))}.'
+                         + (' Prodotti e famiglie già presenti non modificati: solo annunci e prodotti nuovi.'
+                            if keep_structure else ''),
         })
         update_existing = params.get_param('ke_amazon_sync.import_update_existing_default', 'True') != 'False'
 
@@ -546,6 +555,7 @@ class AmazonSyncLog(models.Model):
         params.set_param('ke_amazon_sync.import_log_id', str(log_rec.id))
         params.set_param('ke_amazon_sync.import_update_existing', str(update_existing))
         params.set_param('ke_amazon_sync.import_max_products', str(max_products))
+        params.set_param('ke_amazon_sync.import_keep_structure', str(bool(keep_structure)))
         params.set_param('ke_amazon_sync.import_marketplace_queue',
                           ','.join(str(i) for i in marketplaces.ids))
         params.set_param('ke_amazon_sync.import_current_marketplace_id', '')
@@ -660,6 +670,8 @@ class AmazonSyncLog(models.Model):
             try:
                 update_existing = params.get_param('ke_amazon_sync.import_update_existing', 'True') == 'True'
                 max_products = int(params.get_param('ke_amazon_sync.import_max_products', '0') or 0)
+                keep_structure = params.get_param('ke_amazon_sync.import_keep_structure', 'False') == 'True'
+                imported = env['ke.amazon.marketplace']
 
                 while True:
                     if params.get_param('ke_amazon_sync.import_state') != 'running':
@@ -673,6 +685,8 @@ class AmazonSyncLog(models.Model):
 
                     client = SpApiClient(env, marketplace_id=marketplace.marketplace_id)
                     engine = SyncEngine(env, client)
+                    engine.keep_structure = keep_structure
+                    imported |= marketplace
 
                     if max_products and max_products <= 1000:
                         # Fase 0: catalogo piccolo (solo per test), paginazione
@@ -802,7 +816,12 @@ class AmazonSyncLog(models.Model):
                 # Non bloccante, come il controllo duplicati sopra.
                 try:
                     with env.cr.savepoint():
-                        n_names = SyncEngine(env, None).recompute_family_names()
+                        # Prodotti già presenti da non modificare: solo le lingue dei marketplace
+                        # importati, mai quella del principale (il nome italiano).
+                        primary_id = params.get_param('ke_amazon_sync.marketplace_id')
+                        n_names = SyncEngine(env, None).recompute_family_names(
+                            only_marketplaces=imported.filtered(lambda m: m.marketplace_id != primary_id)
+                            if keep_structure else None)
                     SyncLog._append_log_line(log_rec, f'Nomi famiglie ricalcolati: {n_names} (famiglia × lingua).')
                     env.cr.commit()
                 except Exception as exc:

@@ -11,10 +11,9 @@
             <xpath expr="//block[@name='amazon_import']" position="before">
                 <block title="Sincronizzazioni manuali" name="amazon_manual_syncs">
                     <setting string="Full Import"
-                             help="Scarica i report degli annunci di tutti i marketplace attivi, crea e abbina i prodotti, poi Import FNSKU. Circa 2 ore. Solo letture da Amazon.">
-                        <button name="%(ke_amazon_sync.action_amazon_full_import_server)d"
-                                string="Avvia Full Import" type="action" class="btn btn-secondary"
-                                confirm="Avvio il Full Import in background (circa 2 ore): crea e aggiorna i prodotti di Odoo dai report Amazon. Continuare?"/>
+                             help="Scarica i report degli annunci dei marketplace scelti, crea e abbina i prodotti, poi Import FNSKU. Circa 2 ore con tutti i marketplace. Solo letture da Amazon.">
+                        <button name="%(ke_amazon_sync.action_amazon_full_import_wizard)d"
+                                string="Avvia Full Import" type="action" class="btn btn-secondary"/>
                     </setting>
                     <setting string="Report Amazon"
                              help="Chiede ad Amazon un nuovo report (annunci, inventario…). I report scaricati sono in Amazon Sync → Registri → Report Amazon scaricati.">

@@ -1040,6 +1040,8 @@ class SyncEngine:
     def __init__(self, env, client):
         self.env = env
         self.client = client
+        # Full Import "Non modificare i prodotti già presenti" (2026-12-19): vedi _keep_structure_listing.
+        self.keep_structure = False
 
     def _price_currency_name(self):
         marketplace = self._current_marketplace()
@@ -1200,6 +1202,37 @@ class SyncEngine:
         self._maybe_switch_variant_sku(variant, product)
         self._write_family_text(variant.product_tmpl_id, product)
         return variant
+
+    def _keep_structure_listing(self, product, maps, conflict, manual):
+        """
+        Full Import con "Non modificare i prodotti già presenti" (2026-12-19, chiesto dall'utente per
+        la Germania): la riga di una variante che in Odoo c'è già, nella sua famiglia o come prodotto
+        singolo, aggiunge solo l'annuncio di questo marketplace (e i dati che mancano). Niente unioni,
+        archiviazioni, promozioni a famiglia o cambi di famiglia: i casi da decidere vanno nel log con
+        "DA VERIFICARE". Ritorna (stato, messaggio), o None se il prodotto è nuovo.
+        """
+        sku, asin, parent_asin = product['sku'], product['asin'], product.get('parent_asin')
+        simple = next((t for t in (conflict, manual) if t and not t.x_amazon_parent_asin), None)
+        variant = maps.variant_by_asin.get(asin) if asin else None
+        if variant:
+            self._attach_listing_to_existing_variant(product, maps)
+            if simple and simple.id != variant.product_tmpl_id.id:
+                return 'updated', (
+                    f'DA VERIFICARE {sku} / {asin}: annuncio collegato alla variante della famiglia '
+                    f'"{variant.product_tmpl_id.name[:40]}", ma c\'è anche il prodotto "{simple.name[:40]}" '
+                    f'(id={simple.id}) con lo stesso SKU o EAN: possibile doppione, non unito')
+            return 'updated', f'AGGIORNATO variante: {sku} / {asin} → {variant.product_tmpl_id.name[:40]}'
+        if not simple:
+            return None
+        if len(simple.product_variant_ids) != 1:
+            return 'skipped', (
+                f'DA VERIFICARE {sku} / {asin}: il prodotto "{simple.name[:40]}" (id={simple.id}) è archiviato '
+                f'o ha più varianti, annuncio non collegato')
+        self._update_product(simple, product)
+        maps.register_simple(sku, asin, product.get('ean'), simple)
+        return 'updated', (
+            f'DA VERIFICARE {sku} / {asin}: annuncio collegato al prodotto singolo "{simple.name[:40]}" '
+            f'(id={simple.id}), che su questo marketplace è nella famiglia {parent_asin}. Prodotto lasciato com\'è')
 
     def _maybe_switch_variant_sku(self, variant, data):
         """
@@ -2616,7 +2649,7 @@ class SyncEngine:
         lines[1:1] = [f'   {codes[vid]} → {clean}' for vid, clean in examples]
         return len(todo), lines
 
-    def recompute_family_names(self, templates=None, extra_marketplaces=None):
+    def recompute_family_names(self, templates=None, extra_marketplaces=None, only_marketplaces=None):
         """
         Nome delle famiglie in ogni lingua dei marketplace attivi: la parte
         comune ai titoli Amazon delle varianti su quel marketplace
@@ -2627,6 +2660,7 @@ class SyncEngine:
         famiglia (es. "…, gris oscuro, XL"). Sostituisce solo un nome vuoto o
         scritto dall'import (_is_import_family_name), mai uno scelto a mano.
         Nessuna chiamata Amazon. Ritorna il numero di nomi aggiornati.
+        'only_marketplaces': solo le lingue di quei marketplace (import che non tocca gli altri nomi).
         """
         Tmpl = self.env['product.template'].with_context(active_test=False)
         if templates is None:
@@ -2644,6 +2678,9 @@ class SyncEngine:
         for marketplace in marketplaces:
             if marketplace.lang_id.code not in lang_by_marketplace.values():
                 lang_by_marketplace[marketplace.id] = marketplace.lang_id.code
+        if only_marketplaces is not None:
+            lang_by_marketplace = {mp_id: code for mp_id, code in lang_by_marketplace.items()
+                                   if mp_id in only_marketplaces.ids}
         if not lang_by_marketplace:
             return 0
         self.env.flush_all()
@@ -3029,6 +3066,10 @@ class SyncEngine:
         if (not manual and family and conflict and conflict.id != family.id
                 and not conflict.x_amazon_parent_asin):
             manual, manual_reason, merge_by = conflict, self._merge_blocker(conflict), 'SKU'
+        if self.keep_structure:
+            kept = self._keep_structure_listing(product, maps, conflict, manual)
+            if kept:
+                return kept
         if manual and manual_reason and asin not in maps.variant_by_asin:
             msg = (
                 f'SALTATO {sku} / {asin}: stesso {merge_by} del prodotto "{manual.name[:40]}" '
@@ -3062,10 +3103,15 @@ class SyncEngine:
                     promo_vals['x_amazon_fulfillment'] = product.get('fulfillment', 'fbm')
                 if not tmpl.x_amazon_product_type:
                     promo_vals['x_amazon_product_type'] = product.get('product_type', '')
+                # Il nome lo cambia solo il marketplace principale; gli altri scrivono il loro testo
+                # nella loro lingua (2026-12-19: il titolo tedesco finiva sopra il nome italiano).
+                is_primary = self._is_primary_marketplace()
                 stripped_name = _strip_variant_suffix(product['name']) or product['name']
-                if stripped_name and stripped_name != tmpl.name:
+                if is_primary and stripped_name and stripped_name != tmpl.name:
                     promo_vals['name'] = stripped_name
                 tmpl.write(promo_vals)
+                if not is_primary:
+                    self._write_family_text(tmpl, product)
             elif conflict:
                 # conflict è GIA' una famiglia ma con un parent_asin DIVERSO
                 # da quello di questa riga — non è il caso "promuovi un
