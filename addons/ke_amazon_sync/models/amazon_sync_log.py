@@ -811,6 +811,9 @@ class AmazonSyncLog(models.Model):
                 except Exception as exc:
                     _log.warning('Rilevamento SKU duplicati fallito (non bloccante): %s', exc)
 
+                # Prodotti già presenti da non modificare: marche e categorie solo ai prodotti nuovi.
+                created_after = log_rec.start_date if keep_structure else None
+
                 # Nomi delle famiglie in ogni lingua dai titoli delle varianti
                 # appena importati (vedi SyncEngine.recompute_family_names).
                 # Non bloccante, come il controllo duplicati sopra.
@@ -829,7 +832,7 @@ class AmazonSyncLog(models.Model):
 
                 try:
                     with env.cr.savepoint():
-                        n_brands = SyncEngine(env, None).assign_brands_from_amazon()
+                        n_brands = SyncEngine(env, None).assign_brands_from_amazon(created_after=created_after)
                     SyncLog._append_log_line(log_rec, f'Marche di catalogo assegnate/aggiornate: {n_brands} prodotti.')
                     env.cr.commit()
                 except Exception as exc:
@@ -838,7 +841,7 @@ class AmazonSyncLog(models.Model):
                 try:
                     from ..services.category_map import CategoryMapper
                     with env.cr.savepoint():
-                        n_categ = CategoryMapper(env).assign()
+                        n_categ = CategoryMapper(env).assign(created_after=created_after)
                     SyncLog._append_log_line(log_rec, f'Categorie assegnate dalle corrispondenze: {n_categ} prodotti.')
                     env.cr.commit()
                 except Exception as exc:

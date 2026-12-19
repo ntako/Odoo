@@ -80,15 +80,19 @@ class CategoryMapper:
     # Assegnazione
     # ------------------------------------------------------------------
 
-    def assign(self, force=False):
-        """Categoria Odoo dalla corrispondenza della categoria Amazon. Ritorna i prodotti spostati."""
+    def assign(self, force=False, created_after=None):
+        """
+        Categoria Odoo dalla corrispondenza della categoria Amazon. Ritorna i prodotti spostati.
+        'created_after': solo i prodotti creati da quel momento (import che non tocca gli altri).
+        """
+        created = [('create_date', '>=', created_after)] if created_after else []
         default = self.default_category()
         all_categ = self.env.ref('product.product_category_all', raise_if_not_found=False)
         maps = {m.key: m for m in self.Map.search([])}
         targets = {m.categ_id.id for m in maps.values() if m.categ_id}
         managed = self._managed_ids()
         moves = defaultdict(list)
-        for tmpl in self.Template.search([('x_amazon_category', '!=', False)]):
+        for tmpl in self.Template.search([('x_amazon_category', '!=', False)] + created):
             key = category_key(tmpl.x_amazon_category)
             if not key:
                 continue
@@ -116,7 +120,7 @@ class CategoryMapper:
             target = (not rec.generic and rec.categ_id) or default
             if target and target != categ:
                 moves[target.id] += self.Template.search(
-                    [('categ_id', '=', categ.id), ('x_amazon_category', 'in', [False, ''])]).ids
+                    [('categ_id', '=', categ.id), ('x_amazon_category', 'in', [False, ''])] + created).ids
         for categ_id, ids in moves.items():
             self.Template.browse(ids).write({'categ_id': categ_id})
         return sum(len(ids) for ids in moves.values())

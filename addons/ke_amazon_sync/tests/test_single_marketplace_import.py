@@ -116,6 +116,31 @@ class TestSingleMarketplaceImport(TransactionCase):
         self.assertEqual(self.simple.name, 'Forbici Test')
         self.assertIn('Schere', self.simple.with_context(lang='de_DE').name)
 
+    def test_family_without_attributes_keeps_its_variant(self):
+        family = self.env['product.template'].create({'name': 'Famiglia senza attributi', 'x_amazon_parent_asin': 'B0ZZSPARX1'})
+        variant = family.product_variant_id
+        variant.write({'x_amazon_sku': 'ZZS-X1', 'x_amazon_asin': 'B0ZZSX0001', 'default_code': 'ZZS-X1'})
+        log = self._import('ZZS_DE', {'B0ZZSX0002': 'B0ZZSPARX1'},
+                           [make_report_row('ZZS-X2', asin='B0ZZSX0002', name='Neue Variante (XL)')], keep=True)
+        self.assertEqual(family.product_variant_ids, variant)
+        self.assertEqual((variant.x_amazon_sku, variant.x_amazon_asin, variant.default_code),
+                         ('ZZS-X1', 'B0ZZSX0001', 'ZZS-X1'))
+        self.assertIn('DA VERIFICARE', log.log_lines)
+
+    def test_brands_and_categories_only_on_new_products(self):
+        from odoo.addons.ke_amazon_sync.services.category_map import CategoryMapper
+        self.simple.write({'x_amazon_brand': 'ZZS Marca', 'x_amazon_category': 'ZZS Categoria',
+                           'ke_brand_id': False})
+        self.env['ke.amazon.category.map'].create({
+            'name': 'ZZS Categoria', 'categ_id': self.env['product.category'].create({'name': 'ZZS Dest'}).id})
+        self.simple.categ_id = CategoryMapper(self.env).default_category()
+        before = self.simple.categ_id
+        self.env.flush_all()
+        self.SyncEngine(self.env, None).assign_brands_from_amazon(created_after='2999-01-01')
+        CategoryMapper(self.env).assign(created_after='2999-01-01')
+        self.assertFalse(self.simple.ke_brand_id)
+        self.assertEqual(self.simple.categ_id, before)
+
     def test_wizard_starts_only_chosen_marketplaces(self):
         params = self.env['ir.config_parameter'].sudo()
         Log = self.env['ke.amazon.sync.log']

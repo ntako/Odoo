@@ -2537,7 +2537,7 @@ class SyncEngine:
                 return True
         return False
 
-    def assign_brands_from_amazon(self):
+    def assign_brands_from_amazon(self, created_after=None):
         """
         Marca di catalogo per tutti i prodotti dalla loro marca Amazon
         (x_amazon_brand), stesse regole di _assign_brand; poi elimina le marche
@@ -2545,11 +2545,15 @@ class SyncEngine:
         delle marche che non l'hanno. A fine Full Import e dal pulsante in
         Impostazioni (es. dopo aver importato le corrispondenze). Nessuna
         chiamata Amazon. Ritorna il numero di prodotti aggiornati.
+        'created_after': solo i prodotti creati da quel momento (import che non tocca gli altri).
         """
         Tmpl = self.env['product.template'].with_context(active_test=False)
         Brand = self.env['ke.product.brand'].sudo().with_context(active_test=False)
         updated = 0
-        for tmpl in Tmpl.search([('x_amazon_brand', '!=', False)]):
+        domain = [('x_amazon_brand', '!=', False)]
+        if created_after:
+            domain.append(('create_date', '>=', created_after))
+        for tmpl in Tmpl.search(domain):
             before = tmpl.ke_brand_id
             self._assign_brand(tmpl, tmpl.x_amazon_brand)
             if tmpl.ke_brand_id != before:
@@ -3335,6 +3339,13 @@ class SyncEngine:
 
         if manual and manual.id == tmpl.id:
             manual = None
+        if (self.keep_structure and not existing_variant_lines
+                and tmpl.product_variant_ids.filtered(lambda v: v.x_amazon_sku or v.x_amazon_asin or v.default_code)):
+            # Famiglia con una variante sola e nessun attributo: Odoo darebbe il primo valore alla variante
+            # che c'è già, e SKU e ASIN nuovi andrebbero sopra i suoi.
+            return 'skipped', (
+                f'DA VERIFICARE {sku} / {asin}: variante nuova della famiglia "{tmpl.name[:40]}" (id={tmpl.id}), '
+                f'che non ha attributi: non aggiunta per non modificare la variante già presente')
         variant = self._add_variant_to_template(tmpl, product, attr_label, attr_value)
         if variant:
             maps.register_variant(asin, sku, variant, tmpl)
