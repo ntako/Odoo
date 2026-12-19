@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_amazon_catalog_merge_form" model="ir.ui.view">
+        <field name="name">ke.amazon.catalog.merge.form</field>
+        <field name="model">ke.amazon.catalog.merge</field>
+        <field name="arch" type="xml">
+            <form string="Doppioni di catalogo">
+                <field name="done" invisible="1"/>
+                <div class="alert alert-info" role="status" invisible="done">
+                    Prodotti creati da un import Amazon che c'erano già come variante di una famiglia del catalogo
+                    fornitore. Unendo, la variante di catalogo riceve inserzioni, SKU, ASIN e giacenza e tiene nome,
+                    codice, EAN, prezzo e costo. Il doppione si archivia. Su Amazon non cambia niente.
+                </div>
+                <div class="alert alert-success" role="status" invisible="not done">
+                    <field name="result" nolabel="1"/>
+                </div>
+                <group invisible="done">
+                    <group>
+                        <label for="created_from"/>
+                        <div class="o_row">
+                            <field name="created_from" class="oe_inline"/>
+                            <button name="action_search" type="object" string="Cerca" class="btn-secondary ms-2"/>
+                        </div>
+                    </group>
+                    <group>
+                        <field name="line_count"/>
+                        <field name="selected_count"/>
+                    </group>
+                </group>
+                <field name="line_ids" nolabel="1" invisible="done">
+                    <list editable="bottom" create="0" delete="0" limit="200" decoration-warning="note">
+                        <field name="selected"/>
+                        <field name="sku"/>
+                        <field name="asin"/>
+                        <field name="double_id"/>
+                        <field name="target_id"/>
+                        <field name="qty"/>
+                        <field name="listing_count"/>
+                        <field name="note"/>
+                    </list>
+                </field>
+                <footer>
+                    <button name="action_merge" type="object" string="Unisci i selezionati" class="btn-primary"
+                            invisible="done or not line_ids"
+                            confirm="Unisco i doppioni selezionati nelle varianti di catalogo e li archivio?"/>
+                    <button string="Chiudi" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_amazon_catalog_merge" model="ir.actions.act_window">
+        <field name="name">Doppioni di catalogo</field>
+        <field name="res_model">ke.amazon.catalog.merge</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+</odoo>

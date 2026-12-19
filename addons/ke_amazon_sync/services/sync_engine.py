@@ -29,6 +29,7 @@ from markupsafe import Markup
 from odoo import fields
 from odoo.exceptions import UserError
 
+from .catalog_merge import CatalogVariantIndex, link_family
 from .fbm_quantity import fbm_qty
 
 _log = logging.getLogger(__name__)
@@ -854,6 +855,8 @@ class _MatchMaps:
         # Costruita a parte (SyncEngine._build_barcode_map(), serve self)
         # e passata qui invece di ricostruita, per non duplicare la query.
         self.by_barcode = by_barcode
+        # Varianti delle famiglie da catalogo, mai viste su Amazon (2026-12-19, vedi catalog_merge.py).
+        self.catalog_variants = CatalogVariantIndex(env)
         self.by_parent_asin = {
             p.x_amazon_parent_asin: p for p in
             env['product.template'].search([('x_amazon_parent_asin', '!=', False)])
@@ -1234,6 +1237,37 @@ class SyncEngine:
             f'DA VERIFICARE {sku} / {asin}: annuncio collegato al prodotto singolo "{simple.name[:40]}" '
             f'(id={simple.id}), che su questo marketplace è nella famiglia {parent_asin}. Prodotto lasciato com\'è')
 
+    def _attach_to_catalog_variant(self, product, maps):
+        """
+        Riga di un prodotto nuovo per Amazon ma già in Odoo come variante di una famiglia del catalogo
+        fornitore (stesso EAN, o codice uguale allo SKU senza "+"): l'inserzione va su quella, invece di
+        creare un doppione. Nome, codice, EAN, prezzo e famiglia restano. Ritorna il messaggio, o None.
+        """
+        sku = product['sku']
+        asin = product['asin'] = product.get('asin') or self._known_asin_for_sku(sku) or ''
+        if asin and asin in maps.variant_by_asin:
+            return None
+        variant, doubt = maps.catalog_variants.find(sku, product.get('ean'))
+        if not variant:
+            return None
+        tmpl = variant.product_tmpl_id
+        variant.write({f: v for f, v in (('x_amazon_sku', sku), ('x_amazon_asin', asin)) if v and not variant[f]})
+        link_family(tmpl, {
+            'x_amazon_product_type': product.get('product_type'), 'x_amazon_category': product.get('category'),
+            'x_amazon_brand': product.get('brand'), 'x_amazon_fulfillment': product.get('fulfillment', 'fbm'),
+            'x_amazon_status': 'active'})
+        self._upsert_listing(variant, product)
+        self._remember_image_url(variant, product.get('image_url'))
+        self._remember_gallery(variant, product)
+        self._init_product_warehouse_quant(
+            variant, product.get('fulfillment', 'fbm'), product.get('qty_available') or 0)
+        if asin:   # senza ASIN resta cercabile: la riga di un altro marketplace lo porta dopo
+            maps.catalog_variants.forget(variant)
+        maps.register_variant(asin, sku, variant, tmpl)
+        prefix = f'DA VERIFICARE ({doubt}) ' if doubt else ''
+        return (f'{prefix}COLLEGATO alla variante di catalogo: {sku} / {asin} → '
+                f'{variant.default_code or variant.id} "{tmpl.name[:40]}"')
+
     def _maybe_switch_variant_sku(self, variant, data):
         """
         Righe collegate a una variante esistente (famiglia diversa, riga
@@ -1405,6 +1439,10 @@ class SyncEngine:
                             skipped += 1
                             msg = f'SALTATO (già esiste): {sku}'
                         result_tmpl = existing
+                    elif catalog_msg := self._attach_to_catalog_variant(product, maps):
+                        updated += 1
+                        msg = catalog_msg
+                        result_tmpl = None
                     elif maps.find_known_family(sku):
                         # Vedi commento su _MatchMaps.find_known_family: SKU
                         # già di una famiglia esistente, riga senza ASIN nel
@@ -1773,6 +1811,10 @@ class SyncEngine:
                             skipped += 1
                             msg = f'SALTATO (già esiste): {sku}'
                         result_tmpl = existing
+                    elif catalog_msg := self._attach_to_catalog_variant(product, maps):
+                        updated += 1
+                        msg = catalog_msg
+                        result_tmpl = None
                     elif maps.find_known_family(sku):
                         # Vedi commento su _MatchMaps.find_known_family: SKU già
                         # di una famiglia esistente, riga senza ASIN nel report
@@ -1946,6 +1988,10 @@ class SyncEngine:
                             skipped += 1
                             msg = f'SALTATO (già esiste): {sku}'
                         result_tmpl = existing
+                    elif catalog_msg := self._attach_to_catalog_variant(product, maps):
+                        updated += 1
+                        msg = catalog_msg
+                        result_tmpl = None
                     elif maps.find_known_family(sku):
                         # Vedi commento su _MatchMaps.find_known_family: SKU
                         # già di una famiglia esistente, riga senza ASIN nel
@@ -3070,6 +3116,11 @@ class SyncEngine:
         if (not manual and family and conflict and conflict.id != family.id
                 and not conflict.x_amazon_parent_asin):
             manual, manual_reason, merge_by = conflict, self._merge_blocker(conflict), 'SKU'
+        if not manual and (not conflict or conflict == maps.catalog_variants.find(
+                sku, product.get('ean'))[0].product_tmpl_id):
+            msg = self._attach_to_catalog_variant(product, maps)
+            if msg:
+                return 'updated', msg
         if self.keep_structure:
             kept = self._keep_structure_listing(product, maps, conflict, manual)
             if kept:
@@ -3286,7 +3337,10 @@ class SyncEngine:
             lambda l: l.attribute_id.create_variant == 'always'
         )
         if existing_variant_lines:
-            existing_labels = {l.attribute_id.name for l in existing_variant_lines}
+            # Nomi nella lingua della sync: una famiglia appena creata porta con sé la lingua del marketplace, e
+            # "Größe" non veniva riconosciuto come "Taglia" (secondo attributo, varianti saltate o con "n.d.",
+            # Full Import DE del 2026-12-19).
+            existing_labels = {l.attribute_id.with_env(self.env).name for l in existing_variant_lines}
             if attr_label not in existing_labels:
                 existing_label = sorted(existing_labels)[0]
                 existing_val = product.get('spec_attrs', {}).get(existing_label)
@@ -3334,7 +3388,7 @@ class SyncEngine:
         # così nel Full Import del 2026-10-22, 2 dei quali con due prodotti
         # manuali uniti nella stessa variante. Lo SKU nel valore la rende
         # distinta.
-        if self._attr_value_taken(tmpl, attr_label, attr_value, asin):
+        if self._attr_value_taken(tmpl.with_env(self.env), attr_label, attr_value, asin):
             attr_value = f'{attr_value} ({sku})'
 
         if manual and manual.id == tmpl.id:

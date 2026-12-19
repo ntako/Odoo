@@ -99,6 +99,22 @@ class TestSingleMarketplaceImport(TransactionCase):
         self.assertEqual(log.log_lines.count('DA VERIFICARE'), 2, log.log_lines)
         self.assertIn(f'id={self.manual.id}', log.log_lines)
 
+    def test_new_family_has_one_size_attribute(self):
+        """Famiglia nuova da un marketplace tedesco: un attributo solo, una variante per taglia."""
+        sizes = {'ZZS-T1': 'M', 'ZZS-T2': 'L', 'ZZS-T3': 'XL'}
+        attr = self.env['product.template']._ke_attribute_for_label('Taglia')
+        attr.with_context(lang='de_DE').name = 'Größe'
+        with patch('odoo.addons.ke_amazon_sync.services.sync_engine._get_variant_attr_info',
+                   lambda product, catalog: ('Taglia', sizes[product['sku']])):
+            log = self._import('ZZS_DE', {f'B0ZZST000{i}': 'B0ZZSPARD5' for i in (1, 2, 3)}, [
+                make_report_row(f'ZZS-T{i}', asin=f'B0ZZST000{i}', name='Thermoanzug Test') for i in (1, 2, 3)
+            ], keep=True)
+        family = self._template('B0ZZSPARD5')
+        self.assertEqual(family.attribute_line_ids.attribute_id, attr, log.log_lines)
+        self.assertEqual({v.x_amazon_sku: v.product_template_attribute_value_ids.mapped('name')
+                          for v in family.product_variant_ids}, {sku: [size] for sku, size in sizes.items()})
+        self.assertNotIn('ERRORE', log.log_lines)
+
     def test_names_only_in_imported_language(self):
         name = self.family.name
         self._german_import()
