@@ -281,6 +281,9 @@ class ProductFamilyNamesWizard(models.TransientModel):
 
     scope = fields.Selection([('selected', 'Prodotti selezionati'), ('all', 'Tutti i prodotti con famiglia del fornitore')],
                              string='Prodotti', default='all', required=True)
+    # Salvati qui (2026-12-19): quando la finestra si riapre col resoconto il browser manda come active_ids l'id della
+    # procedura guidata, e "Avvia" dopo "Solo verifica" lavorava sul prodotto con quell'id.
+    product_tmpl_ids = fields.Many2many('product.template', string='Selezione', readonly=True)
     product_count = fields.Integer('Prodotti selezionati', readonly=True)
     rename_product = fields.Boolean('Nome del prodotto', default=True,
                                     help='In ogni lingua: marca + famiglia del fornitore + tipo (come sul sito).')
@@ -293,14 +296,15 @@ class ProductFamilyNamesWizard(models.TransientModel):
     def default_get(self, fields_list):
         vals = super().default_get(fields_list)
         if self.env.context.get('active_model') == 'product.template' and self.env.context.get('active_ids'):
-            vals.update(scope='selected', product_count=len(self.env.context['active_ids']))
+            ids = self.env.context['active_ids']
+            vals.update(scope='selected', product_count=len(ids), product_tmpl_ids=[(6, 0, ids)])
         return vals
 
     def action_run(self):
         self.ensure_one()
         Tmpl = self.env['product.template']
         if self.scope == 'selected':
-            templates = Tmpl.browse(self.env.context.get('active_ids') or [])
+            templates = self.product_tmpl_ids
         else:
             self.env.flush_all()
             self.env.cr.execute("""SELECT DISTINCT product_tmpl_id FROM product_product

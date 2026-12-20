@@ -90,3 +90,17 @@ class TestFamilyNames(TransactionCase):
         value.with_context(lang='it_IT').name = 'Limone posteriore'
         self.assertTrue(self.tmpl.ke_apply_supplier_names(), 'italiano sbagliato: da rifare')
         self.assertEqual(self._labels('it_IT')[0], '0,25 mm')
+
+    def test_wizard_keeps_selection_after_check(self):
+        """"Solo verifica" e poi "Avvia" nella finestra riaperta: il browser manda come active_ids l'id della procedura."""
+        other = self.env['product.template'].create({'name': 'ZZF Altro prodotto'})
+        wizard = self.env['ke.product.family.names.wizard'].with_context(
+            active_model='product.template', active_ids=self.tmpl.ids).create({})
+        self.assertEqual((wizard.scope, wizard.product_count), ('selected', 1))
+        wizard.action_run()
+        self.assertIn('1 prodotti da cambiare su 1', wizard.result)
+        wizard.dry_run = False
+        wizard.with_context(active_model=wizard._name, active_id=other.id, active_ids=other.ids).action_run()
+        self.assertIn('1 prodotti cambiati su 1', wizard.result)
+        self.assertEqual(self.tmpl.with_context(lang='it_IT').name, 'Berkley Flex Carp – Filo monofilo')
+        self.assertEqual(other.name, 'ZZF Altro prodotto')
