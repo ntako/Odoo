@@ -41,11 +41,49 @@ def code_key(code):
     return (code or '').strip().rstrip('+.').strip().upper()
 
 
-def ean_key(ean):
+def _ean_digits(ean):
     text = str(ean or '').strip()
     if re.fullmatch(r'\d+\.0+', text):      # EAN letto da Excel come numero ("8055400196916.0")
         text = text.split('.')[0]
-    return re.sub(r'\D', '', text).lstrip('0')
+    return re.sub(r'\D', '', text)
+
+
+def ean_key(ean):
+    """EAN senza zeri iniziali: SOLO per confrontare. Da scrivere sul prodotto: ean_barcode."""
+    return _ean_digits(ean).lstrip('0')
+
+
+def ean_barcode(ean):
+    """
+    EAN da scrivere sul prodotto (2026-12-21): com'è nel file, con i suoi zeri iniziali. Prima si scriveva
+    ean_key: 1.835 articoli Pure Fishing con "22021036363" invece di "022021036363", che il lettore non trova.
+    Zeri persi già nel file (colonna numerica di Excel): rimessi fino a 12 cifre se la cifra di controllo torna.
+    """
+    digits = _ean_digits(ean)
+    if not digits.strip('0'):
+        return ''
+    if len(digits) in (9, 10, 11):
+        full = digits.zfill(12)
+        if sum(int(c) * (3 if i % 2 == 0 else 1) for i, c in enumerate(full)) % 10 == 0:
+            return full
+    return digits
+
+
+def _lost_zeros(current, full):
+    """
+    L'EAN del prodotto è quello del file senza gli zeri iniziali, e così non è un codice valido (9-11 cifre).
+    Un EAN diverso, o di lunghezza giusta (12 cifre contro 13 con lo zero: stesso codice), non si tocca.
+    """
+    return bool(current and full and len(current) in (9, 10, 11) and len(full) in (12, 13, 14)
+                and current == full.lstrip('0'))
+
+
+def _ean_taken(env, ean, variant):
+    """Un altro prodotto (anche archiviato) o una confezione ha già questo EAN, a 12, 13 o 14 cifre."""
+    forms = [ean.lstrip('0').zfill(n) for n in (12, 13, 14)]
+    return bool(env['product.product'].with_context(active_test=False).search_count(
+        [('barcode', 'in', forms), ('id', '!=', variant.id)], limit=1)
+        or env['product.uom'].search_count([('barcode', 'in', forms)], limit=1))
 
 
 def _supplier_index(env, tag):
@@ -183,8 +221,11 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
         key = code_key(raw)
         return key[:-len(suffix)] if suffix and key.endswith(suffix) and len(key) > len(suffix) else key
 
+    def row_barcode(row):
+        return next((e for e in (ean_barcode(_value(row, l)) for l in ean_lines) if e), '')
+
     def row_ean(row):
-        return next((e for e in (ean_key(_value(row, l)) for l in ean_lines) if e), '')
+        return ean_key(row_barcode(row))
 
     rows = list(csv.DictReader(io.StringIO(file_string), delimiter=options['delimiter']))
     job.write({'total_count': len(rows)})
@@ -209,7 +250,7 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
     created, touched = None, env['product.template']
     if options.get('create_missing'):
         created, touched = _create_missing(env, [r for r in rows if not junk_code(r)], options, match, match_key,
-                                           row_ean, lines_by, by_ean, dry_run, tag)
+                                           row_barcode, lines_by, by_ean, dry_run, tag)
         if not dry_run:
             by_code, by_ean = _variant_index(env, options.get('code_prefix'))
             by_supplier = _supplier_index(env, tag)
@@ -276,6 +317,7 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
     # Immagini incollate nel foglio (2026-11-24): quella della riga del modello vale per le righe sotto.
     sheet_images, current_image, imaged, images_written = options.get('sheet_images') or {}, None, set(), 0
     seen, texts_written, spec_writes, dims_written, spec_found = set(), {}, 0, 0, {}
+    eans_completed, eans_taken = set(), {}   # EAN senza zeri iniziali completati; EAN completo già di un altro
     names = {}   # template → nomi commerciali delle sue righe (famiglie: la parte comune)
     families = {}   # variante → [codice famiglia, nome, abbinata per codice, ambigua]
     # Ultima riga del file con un costo / un prezzo di vendita per ogni variante: è quella che vale.
@@ -368,6 +410,14 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
         urls = [u for u in (_value(row, l).strip() for l in media_lines) if u.startswith('http')]
         for variant in Variant.browse(ids):
             tmpl = variant.product_tmpl_id
+            if by_code_match and variant.id not in eans_completed and _lost_zeros(variant.barcode, row_barcode(row)):
+                full = row_barcode(row)
+                if _ean_taken(env, full, variant):
+                    eans_taken[variant.id] = variant.default_code or variant.display_name
+                else:
+                    if not dry_run:
+                        variant.barcode = full
+                    eans_completed.add(variant.id)
             first = tmpl.id not in seen
             seen.add(tmpl.id)
             if supplier_name:
@@ -526,6 +576,11 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
     ]
     if created:
         summary += _created_summary(created, dry_run)
+    if eans_completed:
+        summary.append(f'EAN senza gli zeri iniziali {"da completare" if dry_run else "completati"}: {len(eans_completed)}')
+    if eans_taken:
+        summary.append(f'EAN da completare ma già di un altro prodotto, lasciati com\'erano: {len(eans_taken)} (es. '
+                       + ', '.join(list(eans_taken.values())[:10]) + ')')
     verb = 'da scrivere' if dry_run else 'scritti o cambiati'
     if cost_lines:
         summary.append(f'Costi {verb} (varianti): {len(costs_written)}'
@@ -619,7 +674,7 @@ def _render_supplier(spec, lang):
     return render(spec, lang) or render_own(spec)
 
 
-def _create_missing(env, rows, options, match, match_key, row_ean, lines_by, by_ean, dry_run, tag):
+def _create_missing(env, rows, options, match, match_key, row_barcode, lines_by, by_ean, dry_run, tag):
     """
     Passo prima dell'arricchimento (catalog_create.py): archiviati riattivati, articoli mancanti creati nella
     loro famiglia. Ritorna (resoconto, prodotti toccati).
@@ -657,7 +712,8 @@ def _create_missing(env, rows, options, match, match_key, row_ean, lines_by, by_
         if key in seen_codes:          # stessa riga due volte nel file
             continue
         seen_codes.add(key)
-        ean = row_ean(row)
+        barcode = row_barcode(row)
+        ean = ean_key(barcode)
         vid = arch_code.get(key) or arch_raw.get(key) or (arch_ean.get(ean) if ean and options.get('match_ean')
                                                           else None)
         code = f'{prefix}{key}'
@@ -670,7 +726,7 @@ def _create_missing(env, rows, options, match, match_key, row_ean, lines_by, by_
         vals = {'default_code': code, 'ke_supplier_code': raw, 'ke_supplier_tag': tag or False,
                 'ke_supplier_family_ref': ref or False, 'ke_supplier_family_name': family_name or False}
         if ean and ean not in taken_ean:
-            vals['barcode'] = ean
+            vals['barcode'] = barcode
             taken_ean.add(ean)
         elif ean:
             report['skipped_ean'] += 1

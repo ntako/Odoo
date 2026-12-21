@@ -80,6 +80,45 @@ class TestCatalogCreate(TransactionCase):
         again = self._run(rows, mapping, code_prefix='PFS-')
         self.assertIn('0 articoli creati', again.error_log)
 
+    def test_barcode_keeps_leading_zeros(self):
+        # Pure Fishing (2026-12-21): "022021036363" veniva scritto "22021036363" e il lettore non lo trovava.
+        mapping = [('SAP', 'default_code'), ('EAN/UPC', 'barcode'), ('Desc', 'name')]
+        rows = [{'SAP': '9400001', 'EAN/UPC': '022021036363', 'Desc': 'ZZK con lo zero'},
+                {'SAP': '9400002', 'EAN/UPC': '28632167540', 'Desc': 'ZZK zero perso da Excel'},
+                {'SAP': '9400003', 'EAN/UPC': '0887728009726', 'Desc': 'ZZK 13 cifre'},
+                {'SAP': '9400004', 'EAN/UPC': '12345678901', 'Desc': 'ZZK cifra di controllo sbagliata'}]
+        self.env['product.product'].with_context(active_test=False).search(
+            [('barcode', 'in', ['022021036363', '22021036363', '028632167540', '28632167540', '0887728009726',
+                                '887728009726'])]).write({'barcode': False})
+        self._run(rows, mapping, code_prefix='PFS-')
+        self.assertEqual([self._by_code(f'PFS-940000{n}').barcode for n in (1, 2, 3, 4)],
+                         ['022021036363', '028632167540', '0887728009726', '12345678901'])
+
+    def test_lost_zeros_completed_on_existing_products(self):
+        mk = lambda code, ean: self.Tmpl.create({'name': f'ZZK {code}', 'default_code': code, 'barcode': ean})
+        self.env['product.product'].with_context(active_test=False).search(
+            [('barcode', 'like', '22021036363')]).write({'barcode': False})
+        self.env['product.product'].with_context(active_test=False).search(
+            [('barcode', 'like', '28632167540')]).write({'barcode': False})
+        lost, taken = mk('PFS-9500001', '22021036363'), mk('PFS-9500002', '28632167540')
+        other = mk('ZZK-ALTRO', '0028632167540')
+        other.action_archive()
+        different, empty = mk('PFS-9500003', '2000000000017'), mk('PFS-9500004', False)
+        upc = mk('PFS-9500005', '887728009726')
+        mapping = [('SAP', 'default_code'), ('EAN/UPC', 'barcode')]
+        rows = [{'SAP': f'950000{n}', 'EAN/UPC': ean} for n, ean in enumerate(
+            ('022021036363', '028632167540', '036282132818', '036282132825', '0887728009726'), 1)]
+        check = self._run(rows, mapping, dry_run=True, code_prefix='PFS-')
+        self.assertIn('EAN senza gli zeri iniziali da completare: 1', check.error_log)
+        self.assertEqual(lost.barcode, '22021036363', 'solo verifica')
+        job = self._run(rows, mapping, code_prefix='PFS-')
+        self.assertIn('EAN senza gli zeri iniziali completati: 1', job.error_log)
+        self.assertIn('già di un altro prodotto, lasciati com\'erano: 1 (es. PFS-9500002)', job.error_log)
+        self.assertEqual([p.barcode for p in (lost, taken, different, empty, upc)],
+                         ['022021036363', '28632167540', '2000000000017', False, '887728009726'])
+        again = self._run(rows, mapping, code_prefix='PFS-')
+        self.assertNotIn('zeri iniziali completati', again.error_log)
+
     def test_new_item_joins_existing_product_without_family_code(self):
         # Prodotto da Amazon: nessun codice famiglia del fornitore finché l'arricchimento non lo scrive.
         existing = self.Tmpl.create({'name': 'ZZK Sick Braid 0,06', 'default_code': 'PFS-9100001'})

@@ -254,6 +254,11 @@ Abbinamento di ogni riga: **codice fornitore della variante** (scritto dagli imp
 fornitore = prefisso del preset) → **prefisso + codice** (togliendo il "Suffisso del codice nel file", es.
 Tubertini "20181XX" = TUB-20181) → **EAN** (anche se Excel lo scrive "8055400196916.0").
 
+**Zeri iniziali degli EAN** (2026-12-21): l'EAN si scrive com'è nel file (`ean_barcode`); senza zeri si usa
+solo per confrontare (`ean_key`). Un articolo riconosciuto per codice con l'EAN del file ma senza gli zeri
+iniziali (9-11 cifre) viene completato; EAN diversi, vuoti o già di un altro prodotto non si toccano. Il
+riepilogo li conta, anche con "Solo verifica".
+
 Con "Crea gli articoli mancanti" (`models/catalog_create.py`), prima dell'arricchimento:
 - articoli **archiviati** presenti nel file (codice con prefisso, codice nudo come negli import di marzo,
   EAN) → **riattivati** col codice giusto, mai duplicati;
