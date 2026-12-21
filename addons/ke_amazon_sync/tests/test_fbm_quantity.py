@@ -101,9 +101,10 @@ class TestFbmQuantity(TransactionCase):
         self._stock(5)
         self._stock(50, self.other)
         client = _QtyClient()
-        tmpl = self.product.product_tmpl_id
-        with patch.object(type(tmpl), '_get_sp_client', lambda s: client):
-            tmpl.action_amazon_sync_price_qty()
+        log = self.env['ke.amazon.sync.log'].create({'name': 'zz', 'sync_type': 'price_qty', 'state': 'running'})
+        with no_commit(self.env), patch.object(SyncEngine, '_is_primary_marketplace', lambda s: True):
+            SyncEngine(self.env, client).sync_prices_and_quantities(
+                log, product_ids=self.product.product_tmpl_id.ids)
         self.assertEqual(client.sent, {'ZZ-FBM-1': 4})
 
     def test_single_stock_not_seeded_from_amazon(self):

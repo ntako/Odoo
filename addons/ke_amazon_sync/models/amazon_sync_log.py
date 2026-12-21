@@ -3,6 +3,7 @@ import logging
 from datetime import timedelta
 
 from odoo import api, fields, models
+from odoo.tools.misc import clean_context
 from odoo.addons.ke_amazon_sync.services.sp_api_client import SpApiClient
 from odoo.addons.ke_amazon_sync.services.sync_engine import SyncEngine
 
@@ -1450,10 +1451,11 @@ class AmazonSyncLog(models.Model):
         self.env['res.config.settings'].with_context(ke_only_qty=only_qty)._start_thread(
             '_thread_sync_price_qty', log_rec.id)
 
-    def action_start_price_qty(self, name_prefix, only_qty=False):
+    def action_start_price_qty(self, name_prefix, only_qty=False, product_ids=None):
         """
         Avvio a mano della sync prezzi/quantità (Impostazioni e "Sincronizza ora"), in
         background. only_qty: solo le quantità FBM, i prezzi su Amazon non si toccano.
+        product_ids: solo questi prodotti (product.template), dal pulsante sulla scheda.
         """
         from odoo.exceptions import UserError
         from odoo.addons.ke_amazon_sync.services.sp_api_client import amazon_writes_enabled
@@ -1473,7 +1475,9 @@ class AmazonSyncLog(models.Model):
             'start_date': fields.Datetime.now(),
         })
         self.env.cr.commit()
-        self.env['res.config.settings'].with_context(ke_only_qty=only_qty)._start_thread(
+        # Contesto pulito: i "default_…" della scheda prodotto non devono arrivare all'import ordini.
+        self.env['res.config.settings'].with_context(
+            clean_context(self.env.context), ke_only_qty=only_qty, ke_product_ids=product_ids)._start_thread(
             '_thread_sync_price_qty', log_rec.id)
         return {
             'type': 'ir.actions.act_window',

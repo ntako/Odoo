@@ -683,6 +683,64 @@ class SyncEngine:
     # 3. Import prodotti PS → Odoo
     # ------------------------------------------------------------------
 
+    def _fill_from_ps(self, tmpl, ps_id, ps_prod, lines):
+        """Collega un prodotto già in Odoo e compila dal negozio solo i campi vuoti. Ritorna i campi compilati."""
+        reference = ps_prod.get('reference', '') or ''
+        ean13 = ps_prod.get('ean13', '') or ''
+        price = float(ps_prod.get('price', 0) or 0)
+        filled = {}
+        if price and not tmpl.list_price:
+            filled['list_price'] = price
+        # In una famiglia i codici stanno sulle varianti, non sul prodotto.
+        if not self._is_configurable(tmpl):
+            if reference and not tmpl.default_code:
+                filled['default_code'] = reference
+            if ean13 and not tmpl.barcode:
+                if self._barcode_taken(ean13, exclude_tmpl_id=tmpl.id):
+                    lines.append(f'[WARN] {tmpl.name} (ps_id={ps_id}): EAN {ean13} già usato da altro prodotto, barcode non impostato')
+                else:
+                    filled['barcode'] = ean13
+        tmpl.write({'ps_product_id': ps_id, 'ps_last_sync_date': fields.Datetime.now(), **filled})
+        return filled
+
+    def refresh_products_from_ps(self, log_rec, product_ids):
+        """
+        "Aggiorna da sito" sulla scheda prodotto (2026-12-21): solo questi prodotti, mai prodotti nuovi. Senza
+        collegamento li cerca sul negozio per riferimento o EAN (le famiglie no: i codici sono delle varianti).
+        """
+        labels = {'list_price': 'prezzo', 'default_code': 'riferimento', 'barcode': 'EAN'}
+        Tmpl = self.env['product.template'].with_context(active_test=False)
+        updated = err = 0
+        lines = []
+        for tmpl in Tmpl.browse(product_ids).exists():
+            try:
+                ps_id = tmpl.ps_product_id
+                if not ps_id and not self._is_configurable(tmpl):
+                    ps_id = self._find_existing(self._ps_reference(tmpl.default_code or ''), tmpl.barcode or '')
+                    other = ps_id and Tmpl.search([('ps_product_id', '=', ps_id), ('id', '!=', tmpl.id)], limit=1)
+                    if other:
+                        raise ValueError(f'il prodotto {ps_id} del negozio è già collegato a "{other.display_name}"')
+                if not ps_id:
+                    raise ValueError('non trovato sul negozio (nessun collegamento)')
+                ps_prod = self.client.get_product(ps_id)
+                if not ps_prod:
+                    raise ValueError(f'il prodotto {ps_id} non esiste più sul negozio')
+                filled = self._fill_from_ps(tmpl, ps_id, ps_prod, lines)
+                lines.append(f'[UPD] {tmpl.name} (ps_id={ps_id}): ' + (
+                    'compilati ' + ', '.join(labels[f] for f in filled) if filled
+                    else 'collegamento verificato, nessun campo vuoto da compilare'))
+                updated += 1
+            except Exception as exc:
+                _log.warning('refresh_products: errore %s: %s', tmpl.name, exc)
+                lines.append(f'[ERR] {tmpl.name}: {exc}')
+                err += 1
+        log_rec.write({
+            'state': 'error' if err else 'done', 'products_total': updated + err, 'products_updated': updated,
+            'products_error': err, 'end_date': fields.Datetime.now(), 'log_lines': '\n'.join(lines),
+        })
+        self.env.cr.commit()
+        return updated, err
+
     def import_products_from_ps(self, log_rec, limit=0, update_existing=True):
         """
         Scarica il catalogo da PrestaShop e crea/aggiorna prodotti in Odoo.
@@ -719,20 +777,7 @@ class SyncEngine:
                 if tmpl and not update_existing:
                     skipped += 1
                 elif tmpl:
-                    vals = {
-                        'ps_product_id': ps_id,
-                        'ps_last_sync_date': fields.Datetime.now(),
-                    }
-                    if not tmpl.list_price:
-                        vals['list_price'] = price
-                    if reference and not tmpl.default_code:
-                        vals['default_code'] = reference
-                    if ean13 and not tmpl.barcode:
-                        if self._barcode_taken(ean13, exclude_tmpl_id=tmpl.id):
-                            lines.append(f'[WARN] {name} (ps_id={ps_id}): EAN {ean13} già usato da altro prodotto, barcode non impostato')
-                        else:
-                            vals['barcode'] = ean13
-                    tmpl.write(vals)
+                    self._fill_from_ps(tmpl, ps_id, ps_prod, lines)
                     lines.append(f'[UPD] {name} (ps_id={ps_id})')
                     updated += 1
                 else:

@@ -62,7 +62,7 @@ class TestOrdersBeforeQty(TransactionCase):
         self.assertIn('report non pronto', self.log.log_lines)
 
     def test_nothing_to_send_no_import(self):
-        with patch.object(obq, 'has_fbm_quantities', lambda env: False), self._import_thread('done'):
+        with patch.object(obq, 'has_fbm_quantities', lambda env, product_ids=None: False), self._import_thread('done'):
             self.assertTrue(obq.import_orders_first(self.env, self.log))
         self.assertFalse(self.steps)
 
@@ -117,7 +117,7 @@ class TestOrdersBeforeQty(TransactionCase):
             def __init__(self, db):
                 self.cursor = same_cursor
 
-        def fake_sync(engine, log_rec, send_qty=True, send_price=True):
+        def fake_sync(engine, log_rec, send_qty=True, send_price=True, product_ids=None):
             self.steps.append(f'quantita={send_qty}')
             return 1, 0
         with no_commit(self.env), self._import_thread(import_state), \

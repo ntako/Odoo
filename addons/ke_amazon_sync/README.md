@@ -18,7 +18,7 @@ Scarica l'intero catalogo dallo store Amazon e crea o aggiorna i prodotti in Odo
 - Avviabile da **Impostazioni → Amazon → Full Import**: si scelgono i marketplace e cosa importare (tutto lo store, solo i prodotti che mancano, solo alcuni SKU)
 - **"Non modificare i prodotti già presenti"** (sempre spuntato all'apertura dalla 19.0.1.25.0): le schede create prima dell'avvio restano com'erano **anche nei campi vuoti** — nome, testi in ogni lingua, marca, categoria, codice, EAN, misure, immagini, specifiche, giacenza, prezzo e costo (`SyncEngine._is_protected`). Si aggiornano solo i dati Amazon (`x_amazon_*`, inserzioni) e si aggiungono prodotti, famiglie e varianti nuovi, anche dentro le famiglie già presenti; i possibili doppioni sono nel log con "DA VERIFICARE", mai uniti. I testi in una lingua nuova per i prodotti vecchi si prendono da "Recupera testi da Amazon"
 - **Solo i prodotti che mancano (19.0.1.25.0):** scarica il report e importa solo gli SKU senza un'inserzione in Odoo su quel marketplace, sempre senza toccare le schede già presenti. Automatico con la spunta "Import automatico dei prodotti mancanti" (Automazioni, spenta di default)
-- **Solo alcuni SKU (19.0.1.25.0):** pulsante "Importa un prodotto" o, sulla scheda Amazon del prodotto, "Importa da Amazon". Legge i singoli annunci (Listings Items API) senza report; l'FNSKU arriva con l'annuncio. Senza la casella aggiorna anche la scheda, con le regole del Full Import normale
+- **Solo alcuni SKU (19.0.1.25.0):** pulsante "Importa un prodotto" o, sulla scheda Amazon del prodotto, "Aggiorna da Amazon". Legge i singoli annunci (Listings Items API) senza report; l'FNSKU arriva con l'annuncio. Senza la casella aggiorna anche la scheda, con le regole del Full Import normale
 - **Varianti del catalogo fornitore (19.0.1.24.0):** un prodotto nuovo per Amazon che in Odoo è già variante di una famiglia del catalogo (stesso EAN, o codice uguale allo SKU senza "+") non crea un doppione: l'inserzione va su quella variante ("COLLEGATO alla variante di catalogo" nel log), che tiene nome, codice, EAN, prezzo e famiglia. I doppioni già creati si uniscono da **Amazon Sync → Catalogo e prezzi → Doppioni di catalogo** (elenco da controllare; il doppione si archivia)
 
 > **Nota tecnica:** la Listings Items API ha un limite fisso di 1.000 prodotti per sessione di paginazione. Per superarlo, l'import usa la **Reports API** (`GET_MERCHANT_LISTINGS_ALL_DATA`), che non ha questo limite.
@@ -93,6 +93,8 @@ Pulsanti disponibili nel tab Amazon del form prodotto:
 - **Cerca categoria...** — wizard per cercare browse node e categoria Amazon
 - **Pubblica su Amazon** — avvia la pubblicazione (Scenario A o B)
 - **Verifica ASIN** — recupera l'ASIN assegnato dopo Scenario B
+- **Aggiorna da Amazon** (19.0.1.26.0) — finestra di import già compilata con gli SKU del prodotto; con "Non modificare i prodotti già presenti" aggiorna solo inserzioni e dati Amazon, senza la spunta anche la scheda (regole in "Chi scrive cosa")
+- **Aggiorna su Amazon** (19.0.1.26.0) — sync prezzi/quantità FBM del solo prodotto, tutte le varianti e tutti i marketplace attivi. Rispetta "Sync prezzo" / "Sync quantità"; se manda quantità importa prima gli ordini. In background, con log. Nascosto in modalità sicura
 
 ### 7. Riconciliazione Store (automatica o manuale)
 Confronta i listing attivi su Amazon con i prodotti in Odoo, senza modificare nulla su Amazon.

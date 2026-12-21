@@ -45,7 +45,7 @@ class TestVariantButtons(TransactionCase):
         self.assertFalse(self.first.image_variant_1920)
 
     def test_family_variant_never_acts_on_a_sibling(self):
-        for name in ('action_amazon_publish', 'action_amazon_refresh_from_catalog', 'action_amazon_sync_price_qty'):
+        for name in ('action_amazon_publish', 'action_amazon_sync_price_qty'):
             with self.assertRaisesRegex(UserError, 'famiglia'):
                 getattr(self.second, name)()
         self.assertEqual(self.second.action_amazon_search_product_type()['context']['default_product_id'],

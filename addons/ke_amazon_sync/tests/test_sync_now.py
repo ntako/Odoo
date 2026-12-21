@@ -128,3 +128,47 @@ class TestSyncNow(TransactionCase):
             'amazon_cron_reconcile_active': True}).execute()
         self.assertEqual([c.active for c in crons], [True, True, False])
         self.assertEqual((crons[0].interval_number, crons[0].interval_type), (30, 'minutes'))
+
+    def test_update_on_amazon_only_this_product(self):
+        """Pulsante "Aggiorna su Amazon" (2026-12-21): prodotto semplice, famiglia, altro marketplace."""
+        def product(sku, **vals):
+            return self.env['product.template'].create({
+                'name': sku, 'x_amazon_sku': sku, 'x_amazon_asin': 'B0' + sku, 'x_amazon_fulfillment': 'fbm',
+                'x_amazon_product_type': 'PRODUCT', **vals})
+        on = {'x_amazon_sync_qty': True, 'x_amazon_sync_price': True}
+        mine, _other, off = product('ZZ-B1', **on), product('ZZ-B2', **on), product('ZZ-B3')
+        attr = self.env['product.attribute'].create({
+            'name': 'ZZB', 'value_ids': [(0, 0, {'name': n}) for n in 'AB']})
+        family = self.env['product.template'].create({
+            'name': 'ZZB', 'x_amazon_parent_asin': 'B0ZZBP', 'x_amazon_product_type': 'PRODUCT',
+            'x_amazon_sync_price': True,
+            'attribute_line_ids': [(0, 0, {'attribute_id': attr.id, 'value_ids': [(6, 0, attr.value_ids.ids)]})]})
+        for variant, sku in zip(family.product_variant_ids, ('ZZ-FA', 'ZZ-FB')):
+            variant.x_amazon_sku = sku
+        Settings = type(self.env['res.config.settings'])
+        started = []
+        fake = lambda this, name, log_id: started.append(dict(this.env.context, uid=this.env.uid))
+        with no_commit(self.env), patch(_WIZ, _Client), patch(f'{_API}.amazon_writes_enabled', lambda env: True), \
+                patch.object(Settings, '_start_thread', fake):
+            with self.assertRaisesRegex(UserError, 'spenta'):
+                off.with_user(self.user).action_amazon_sync_price_qty()
+            mine.with_user(self.user).with_context(default_type='service').action_amazon_sync_price_qty()
+        self.assertEqual((started[0]['ke_product_ids'], started[0]['uid']), (mine.ids, SUPERUSER_ID))
+        self.assertNotIn('default_type', started[0])
+
+        log = self.env['ke.amazon.sync.log'].create({'name': 'z', 'sync_type': 'price_qty', 'state': 'running'})
+        marketplace = self.env['ke.amazon.marketplace'].search([('code', '=', 'ZZNO')])
+        for tmpl in (mine, off):
+            self.env['ke.amazon.listing'].create({
+                'product_id': tmpl.product_variant_id.id, 'marketplace_id': marketplace.id,
+                'sku': tmpl.name + '-L', 'fulfillment': 'fbm', 'sync_qty': True})
+
+        def sent(tmpl, primary):
+            client = _Client()
+            with no_commit(self.env), patch.object(SyncEngine, '_is_primary_marketplace', lambda s: primary), \
+                    patch.object(SyncEngine, '_current_marketplace', lambda s: marketplace):
+                SyncEngine(self.env, client).sync_prices_and_quantities(log, product_ids=tmpl.ids)
+            return client.calls
+        self.assertEqual(sent(mine, True), [('prezzo', 'ZZ-B1'), ('qty', 'ZZ-B1')])
+        self.assertEqual(sorted(sent(family, True)), [('prezzo', 'ZZ-FA'), ('prezzo', 'ZZ-FB')])
+        self.assertEqual(sent(mine, False), [('qty', 'ZZ-B1-L')])

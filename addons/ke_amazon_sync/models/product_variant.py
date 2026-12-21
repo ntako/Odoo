@@ -188,9 +188,6 @@ class ProductProduct(models.Model):
     def action_amazon_get_asin(self):
         return self._amazon_single_template().action_amazon_get_asin()
 
-    def action_amazon_refresh_from_catalog(self):
-        return self._amazon_single_template().action_amazon_refresh_from_catalog()
-
     def action_amazon_sync_price_qty(self):
         return self._amazon_single_template().action_amazon_sync_price_qty()
 

@@ -8,6 +8,22 @@
         <field name="arch" type="xml">
             <xpath expr="//notebook" position="inside">
                 <page string="PrestaShop" name="prestashop_tab">
+                    <div class="mb-3">
+                        <button name="action_ps_update_from_site"
+                                string="Aggiorna da sito"
+                                type="object"
+                                class="btn btn-secondary me-2"
+                                groups="stock.group_stock_manager"
+                                help="Legge il prodotto dal negozio: lo collega se manca il collegamento e compila prezzo, riferimento ed EAN solo se in Odoo sono vuoti."/>
+                        <button name="action_ps_update_on_site"
+                                string="Aggiorna su sito"
+                                type="object"
+                                class="btn btn-secondary"
+                                groups="stock.group_stock_manager"
+                                invisible="not ps_sync_enabled"
+                                help="Esporta solo questo prodotto: dati, prezzo, varianti, specifiche e giacenza. Se sul negozio non c'è, lo crea."
+                                confirm="Crea o aggiorna questo prodotto sul sito. Continuare?"/>
+                    </div>
                     <group>
                         <group string="Collegamento">
                             <field name="ps_product_id"/>

@@ -33,13 +33,15 @@ def wait_until(env, finished, max_minutes=WAIT_MAX_MINUTES):
         time.sleep(WAIT_INTERVAL_S)
 
 
-def has_fbm_quantities(env):
-    """C'è almeno una quantità FBM da inviare? Altrimenti l'import ordini non serve."""
+def has_fbm_quantities(env, product_ids=None):
+    """C'è almeno una quantità FBM da inviare (di questi prodotti)? Altrimenti l'import ordini non serve."""
+    only = [('id', 'in', product_ids)] if product_ids else []
+    only_listings = [('product_id.product_tmpl_id', 'in', product_ids)] if product_ids else []
     return bool(
         env['product.template'].search_count(
-            [('x_amazon_sync_qty', '=', True), ('x_amazon_fulfillment', '=', 'fbm')], limit=1)
+            [('x_amazon_sync_qty', '=', True), ('x_amazon_fulfillment', '=', 'fbm')] + only, limit=1)
         or env['ke.amazon.listing'].sudo().search_count(
-            [('sync_qty', '=', True), ('fulfillment', '=', 'fbm')], limit=1))
+            [('sync_qty', '=', True), ('fulfillment', '=', 'fbm')] + only_listings, limit=1))
 
 
 def _param(env, key):
@@ -69,9 +71,9 @@ def import_amazon_orders(env):
     return log_rec
 
 
-def import_orders_first(env, log_rec):
+def import_orders_first(env, log_rec, product_ids=None):
     """Import degli ordini di tutti i canali. Ritorna True se le quantità FBM si possono inviare."""
-    if not has_fbm_quantities(env):
+    if not has_fbm_quantities(env, product_ids):
         return True
     SyncLog = env['ke.amazon.sync.log']
     SyncLog._append_log_line(log_rec, 'Prima delle quantità: import degli ordini...')

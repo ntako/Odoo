@@ -4036,7 +4036,7 @@ class SyncEngine:
     # Funzione 3: Sync prezzi e quantità (schedulata)
     # -----------------------------------------------------------------------
 
-    def sync_prices_and_quantities(self, log_rec, send_qty=True, send_price=True):
+    def sync_prices_and_quantities(self, log_rec, send_qty=True, send_price=True, product_ids=None):
         """
         Per ogni prodotto con ASIN e sync_price/sync_qty attivo, aggiorna prezzo
         e/o quantità su Amazon SUL MARKETPLACE di questa sync (self.client).
@@ -4052,12 +4052,15 @@ class SyncEngine:
         tra le chiamate (stesso pattern di _do_reconcile).
         send_qty=False: solo prezzi, ordini non importati (vedi orders_before_qty.py).
         send_price=False: solo le quantità dei prodotti FBM ("Sincronizza ora").
+        product_ids: solo questi prodotti ("Aggiorna su Amazon" sulla scheda).
         """
         if not self._is_primary_marketplace():
-            return self._sync_prices_and_quantities_secondary(log_rec, send_qty, send_price)
+            return self._sync_prices_and_quantities_secondary(log_rec, send_qty, send_price, product_ids)
 
         what = ['|', ('x_amazon_sync_price', '=', True), ('x_amazon_sync_qty', '=', True)] if send_price else [
             ('x_amazon_sync_qty', '=', True), ('x_amazon_fulfillment', '=', 'fbm')]
+        if product_ids:
+            what = [('id', 'in', product_ids)] + what
 
         # Prodotti semplici: SKU e ASIN direttamente sul template
         simple_domain = [
@@ -4244,7 +4247,7 @@ class SyncEngine:
         self.env.cr.commit()
         return ok, errors
 
-    def _sync_prices_and_quantities_secondary(self, log_rec, send_qty=True, send_price=True):
+    def _sync_prices_and_quantities_secondary(self, log_rec, send_qty=True, send_price=True, product_ids=None):
         """
         Variante di sync_prices_and_quantities per un marketplace NON primario:
         i prodotti/varianti da sincronizzare e i relativi flag sync_price/sync_qty
@@ -4259,7 +4262,8 @@ class SyncEngine:
         listings = self.env['ke.amazon.listing'].sudo().search([
             ('marketplace_id', '=', marketplace.id),
             ('sku', '!=', False),
-        ] + (['|', ('sync_price', '=', True), ('sync_qty', '=', True)] if send_price else
+        ] + ([('product_id.product_tmpl_id', 'in', product_ids)] if product_ids else [])
+          + (['|', ('sync_price', '=', True), ('sync_qty', '=', True)] if send_price else
              [('sync_qty', '=', True), ('fulfillment', '=', 'fbm')]))
         ok = errors = 0
         lines = []

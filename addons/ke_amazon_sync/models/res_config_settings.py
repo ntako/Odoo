@@ -987,19 +987,24 @@ class ResConfigSettings(models.TransientModel):
                 # capisce da solo se è il marketplace primario — vedi
                 # _is_primary_marketplace — e sceglie di conseguenza campi legacy
                 # o ke.amazon.listing). I contatori si sommano tra i marketplace.
-                send_qty = import_orders_first(env, log_rec)
+                product_ids = env.context.get('ke_product_ids')
+                send_qty = import_orders_first(env, log_rec, product_ids)
                 marketplaces = env['ke.amazon.marketplace'].search([('active', '=', True)])
                 total_ok = total_errors = 0
                 for marketplace in marketplaces:
                     client = SpApiClient(env, marketplace_id=marketplace.marketplace_id)
                     engine = SyncEngine(env, client)
                     ok, errors = engine.sync_prices_and_quantities(
-                        log_rec, send_qty=send_qty, send_price=not env.context.get('ke_only_qty'))
+                        log_rec, send_qty=send_qty, send_price=not env.context.get('ke_only_qty'),
+                        product_ids=product_ids)
                     total_ok += ok
                     total_errors += errors
                 if not send_qty:
                     log_rec.error_summary = ('Quantità FBM non inviate: import ordini Amazon non riuscito '
                                              '(vedi log). Si riprova al prossimo giro.')
+                elif product_ids and not (total_ok or total_errors):
+                    log_rec.error_summary = ('Niente da inviare: nessuno SKU di questo prodotto collegato ad Amazon '
+                                             'con la sincronizzazione attiva.')
                 log_rec.write({
                     'state': 'error' if not send_qty or (total_errors and not total_ok) else 'done',
                     'end_date': datetime.now(),

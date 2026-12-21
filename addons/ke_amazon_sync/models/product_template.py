@@ -576,37 +576,19 @@ class ProductTemplate(models.Model):
         return variants.filtered(lambda v: v.x_amazon_sku == sku)[:1] or variants[:1]
 
     def action_amazon_sync_price_qty(self):
-        """Sincronizza prezzo e/o quantità di questo prodotto su Amazon."""
+        """
+        "Aggiorna su Amazon" (2026-12-21): la sync prezzi/quantità, solo per questo prodotto. Vale anche per le
+        famiglie e per tutti i marketplace attivi; rispetta "Sync prezzo"/"Sync quantità" e, se c'è una quantità
+        FBM da mandare, importa prima gli ordini (vedi services/orders_before_qty.py).
+        """
         self.ensure_one()
-        if not self.x_amazon_sku:
-            raise UserError('Questo prodotto non ha un Amazon SKU.')
-        if not self.x_amazon_asin:
-            raise UserError('Questo prodotto non ha un Amazon ASIN.')
-
-        client = self._get_sp_client()
-        sku = self.x_amazon_sku
-        product_type = self.x_amazon_product_type or 'PRODUCT'
-        errors = []
-
-        if self.x_amazon_sync_price:
-            try:
-                client.patch_price(sku, product_type, self.env['ke.amazon.listing']._price_for(
-                    self, self._amazon_client_marketplace(client), sku))
-            except Exception as exc:
-                errors.append(f'prezzo: {exc}')
-
-        if self.x_amazon_sync_qty and self.x_amazon_fulfillment == 'fbm':
-            try:
-                qty = fbm_qty(self.env, self._amazon_main_variant(sku))
-                client.patch_quantity(sku, product_type, qty)
-            except Exception as exc:
-                errors.append(f'quantità: {exc}')
-
-        now = datetime.now()
-        if errors:
-            self.write({'x_amazon_sync_error': '; '.join(errors), 'x_amazon_last_sync': now})
-            raise UserError('Sync completata con errori:\n' + '\n'.join(errors))
-        self.write({'x_amazon_sync_error': False, 'x_amazon_last_sync': now})
+        listings = self.product_variant_ids.x_amazon_listing_ids
+        if not (self.x_amazon_sync_price or self.x_amazon_sync_qty
+                or listings.filtered(lambda l: l.sync_price or l.sync_qty)):
+            raise UserError('Per questo prodotto la sincronizzazione è spenta: attiva "Sync prezzo" e/o "Sync '
+                            'quantità" (scheda Amazon, o le inserzioni della variante per gli altri marketplace).')
+        return self.env['ke.amazon.sync.now']._log_model().action_start_price_qty(
+            f'Aggiorna su Amazon: {self.name}', product_ids=self.ids)
 
     def action_amazon_download_image(self):
         """Scarica l'immagine da Amazon Catalog per questo prodotto."""
@@ -796,45 +778,6 @@ class ProductTemplate(models.Model):
             'x_amazon_publish_error': False,
             'x_amazon_last_sync': datetime.now(),
         })
-
-    def action_amazon_refresh_from_catalog(self):
-        """Aggiorna nome, descrizione, EAN e immagine dal Catalog Amazon."""
-        self.ensure_one()
-        if not self.x_amazon_asin:
-            raise UserError('Questo prodotto non ha un Amazon ASIN.')
-
-        from odoo.addons.ke_amazon_sync.services.sync_engine import (
-            _fetch_image_b64, _merge_catalog,
-        )
-        client = self._get_sp_client()
-        catalog = client.get_catalog_item(self.x_amazon_asin)
-        if not catalog:
-            raise UserError('Nessun dato trovato su Amazon per ASIN: ' + self.x_amazon_asin)
-
-        product = {
-            'sku': self.x_amazon_sku or '',
-            'asin': self.x_amazon_asin,
-            'name': self.name,
-            'status': '',
-            'product_type': self.x_amazon_product_type or '',
-            'price': self.list_price,
-            'fulfillment': self.x_amazon_fulfillment or 'fbm',
-            'attributes': {},
-        }
-        _merge_catalog(product, catalog)
-
-        vals = {'x_amazon_last_sync': datetime.now()}
-        if product.get('name'):
-            vals['name'] = product['name']
-        if product.get('ean') and not self.barcode:
-            vals['barcode'] = product['ean']
-        if product.get('image_url'):
-            img = _fetch_image_b64(product['image_url'])
-            if img:
-                vals['image_1920'] = img
-        if product.get('product_type'):
-            vals['x_amazon_product_type'] = product['product_type']
-        self.write(vals)
 
 
 class ProductTemplateWarehouseUsed(models.Model):

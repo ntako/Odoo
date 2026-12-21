@@ -1,4 +1,5 @@
 from odoo import api, fields, models
+from odoo.exceptions import UserError
 
 
 class ProductTemplate(models.Model):
@@ -87,6 +88,39 @@ class ProductTemplate(models.Model):
         """Id PS delle categorie aggiuntive, senza la principale."""
         self.ensure_one()
         return [c.ps_id for c in self.ps_extra_category_ids if c.ps_id and c.ps_id != main_id]
+
+    # ------------------------------------------------------------------
+    # Pulsanti della scheda "PrestaShop" (2026-12-21): accodano, come i wizard
+    # ------------------------------------------------------------------
+
+    def action_ps_update_from_site(self):
+        """Rilegge questo prodotto dal negozio; in Odoo compila solo quello che manca."""
+        self.ensure_one()
+        Log = self.env['ke.prestashop.sync.log']
+        return Log.browse(Log.enqueue(
+            'import_products', 'refresh_products_from_ps', label=f'Aggiorna da sito: {self.name}',
+            validate=True, product_ids=self.ids)).action_open()
+
+    def action_ps_update_on_site(self):
+        """
+        Export di questo solo prodotto. L'export dei prodotti scelti a mano non guarda "Sync PS attiva" né la
+        marca: qui si controllano, altrimenti il pulsante rimetterebbe online un prodotto tolto apposta.
+        """
+        self.ensure_one()
+        if not self.active:
+            raise UserError('Il prodotto è archiviato: non si pubblica sul sito.')
+        if self.type == 'service':
+            raise UserError('È un servizio: non si pubblica sul sito.')
+        if not self.ps_sync_enabled:
+            raise UserError('"Sync PS attiva" è spenta per questo prodotto: accendila per pubblicarlo.')
+        if self.ke_brand_id.ps_exclude:
+            raise UserError(f'La marca {self.ke_brand_id.name} è impostata su "Non pubblicare sul sito".')
+        Log = self.env['ke.prestashop.sync.log']
+        # L'export manda anche la giacenza: prima gli ordini del sito (vedi enqueue_stock_sync).
+        Log._cron_import_orders(validate=True)
+        return Log.browse(Log.enqueue(
+            'export_products', 'export_products_to_ps', label=f'Aggiorna su sito: {self.name}',
+            validate=True, product_ids=self.ids)).action_open()
 
     def _ke_family_after_move(self, variants, sources, emptied):
         """

@@ -1,7 +1,11 @@
 """"Sincronizza ora" PrestaShop (2026-12-18) da un utente non amministratore. Nessuna chiamata al negozio."""
-from unittest.mock import patch
+import json
+from unittest.mock import MagicMock, patch
 
+from odoo.exceptions import UserError
 from odoo.tests.common import TransactionCase, tagged
+
+from odoo.addons.ke_prestashop_sync.services.sync_engine import SyncEngine
 
 
 @tagged('post_install', '-at_install')
@@ -26,3 +30,46 @@ class TestPsSyncNow(TransactionCase):
             self.assertNotIn('res_id', wizard.action_stock(), 'già in coda: si apre l\'elenco')
         self.assertIn(self.env.ref('ke_prestashop_sync.menu_ps_sync_now').id,
                       self.env['ir.ui.menu'].with_user(user)._visible_menu_ids())
+
+    def test_product_buttons(self):
+        """"Aggiorna da sito" / "Aggiorna su sito" sulla scheda prodotto (2026-12-21): solo quel prodotto."""
+        Log = self.env['ke.prestashop.sync.log']
+        Log.search([('state', 'in', ('queued', 'running'))]).state = 'cancelled'
+        brand = self.env['ke.product.brand'].create({'name': 'ZZ Esclusa', 'ps_exclude': True})
+        tmpl = self.env['product.template'].create({'name': 'ZZ Sito', 'default_code': 'ZZS1', 'list_price': 5})
+        with patch.object(type(Log), '_get_client', lambda s, **k: True), \
+                patch.object(self.env.cr, 'commit', lambda: None):
+            for vals in ({'ps_sync_enabled': False}, {'ke_brand_id': brand.id}, {'active': False}):
+                blocked = tmpl.copy(vals)
+                with self.assertRaises(UserError):
+                    blocked.action_ps_update_on_site()
+            log = Log.browse(tmpl.action_ps_update_on_site()['res_id'])
+            self.assertEqual((log.job_method, json.loads(log.job_kwargs)),
+                             ('export_products_to_ps', {'product_ids': tmpl.ids}))
+            self.assertEqual(Log.search([('state', '=', 'queued')], order='id').mapped('sync_type'),
+                             ['import_orders', 'export_products'], 'ordini prima della giacenza')
+            log = Log.browse(tmpl.action_ps_update_from_site()['res_id'])
+            self.assertEqual((log.job_method, json.loads(log.job_kwargs)),
+                             ('refresh_products_from_ps', {'product_ids': tmpl.ids}))
+
+    def test_refresh_fills_only_empty_fields(self):
+        tmpl = self.env['product.template'].create({'name': 'ZZ Sito', 'default_code': 'ZZS2', 'list_price': 0})
+        other = self.env['product.template'].create({'name': 'ZZ Altro', 'default_code': 'ZZS3', 'list_price': 7})
+        client = MagicMock()
+        client.find_product_by_reference.return_value = 987654
+        client.get_product.return_value = {'reference': 'NO', 'ean13': '8720565022843', 'price': '9.9'}
+        engine = SyncEngine(self.env, client)
+
+        def run(record):
+            log = Log.create({'name': 'z', 'sync_type': 'import_products', 'state': 'running'})
+            with patch.object(self.env.cr, 'commit', lambda: None):
+                engine.refresh_products_from_ps(log, record.ids)
+            return log
+        Log = self.env['ke.prestashop.sync.log']
+        self.assertEqual(run(tmpl).state, 'done')
+        self.assertEqual((tmpl.ps_product_id, tmpl.name, tmpl.default_code, tmpl.list_price, tmpl.barcode),
+                         (987654, 'ZZ Sito', 'ZZS2', 9.9, '8720565022843'))
+        log = run(other)
+        self.assertEqual(log.state, 'error')
+        self.assertIn('già collegato', log.log_lines)
+        self.assertFalse(other.ps_product_id)
