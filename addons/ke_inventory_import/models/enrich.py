@@ -78,6 +78,24 @@ def _lost_zeros(current, full):
                 and current == full.lstrip('0'))
 
 
+def _named_by_code(text, variant, raw=''):
+    """Il nome è solo il codice dell'articolo ("PFS-1026752", o "1026752"): nessun nome vero (2026-12-21)."""
+    text = (text or '').strip().casefold()
+    return bool(text) and text in {(c or '').strip().casefold() for c in (variant.default_code, variant.ke_supplier_code, raw)}
+
+
+def _replace_code_name(tmpl, variant, name, raw):
+    """
+    Nome dal file al posto del codice, in ogni lingua in cui c'è il codice; una lingua con un nome vero resta. Anche il
+    nome commerciale del fornitore, se era il codice (dà il nome sul sito: "Berkley PFS-…").
+    """
+    saved = tmpl._ke_raw(['name'])['name']
+    for lang in sorted((l for l, text in saved.items() if _named_by_code(text, variant, raw)), key=lambda l: l == 'en_US'):
+        tmpl.with_context(lang=lang).name = name
+    if _named_by_code(tmpl.ke_supplier_name, variant, raw):
+        tmpl.ke_supplier_name = name
+
+
 def _ean_taken(env, ean, variant):
     """Un altro prodotto (anche archiviato) o una confezione ha già questo EAN, a 12, 13 o 14 cifre."""
     forms = [ean.lstrip('0').zfill(n) for n in (12, 13, 14)]
@@ -318,6 +336,7 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
     sheet_images, current_image, imaged, images_written = options.get('sheet_images') or {}, None, set(), 0
     seen, texts_written, spec_writes, dims_written, spec_found = set(), {}, 0, 0, {}
     eans_completed, eans_taken = set(), {}   # EAN senza zeri iniziali completati; EAN completo già di un altro
+    name_lines, renamed = lines_by('name'), {}   # variante → (codice, nome): articoli che avevano il codice come nome
     names = {}   # template → nomi commerciali delle sue righe (famiglie: la parte comune)
     families = {}   # variante → [codice famiglia, nome, abbinata per codice, ambigua]
     # Ultima riga del file con un costo / un prezzo di vendita per ogni variante: è quella che vale.
@@ -392,6 +411,7 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
 
         supplier_name = next((re.sub(r'\s+', ' ', _value(row, l)).strip() for l in lines_by('_supplier_name')
                               if _value(row, l).strip()), '')
+        item_name = supplier_name or first_value(row, name_lines, _value)
         family_ref, family_name = family
         if family_ref:
             for vid in ids:
@@ -418,6 +438,14 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
                     if not dry_run:
                         variant.barcode = full
                     eans_completed.add(variant.id)
+            # Nome uguale al codice (2026-12-21): 767 articoli Pure Fishing senza "Master Description", creati quando il
+            # preset non aveva la colonna del nome. Un nome vero non si tocca mai; le famiglie hanno il loro nome.
+            if item_name and variant.id not in renamed \
+                    and _named_by_code(tmpl.with_context(lang='en_US').name, variant, raw) \
+                    and not _named_by_code(item_name, variant, raw) and len(tmpl.product_variant_ids) == 1:
+                renamed[variant.id] = (variant.default_code or raw, item_name)
+                if not dry_run:
+                    _replace_code_name(tmpl, variant, item_name, raw)
             first = tmpl.id not in seen
             seen.add(tmpl.id)
             if supplier_name:
@@ -581,6 +609,10 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
     if eans_taken:
         summary.append(f'EAN da completare ma già di un altro prodotto, lasciati com\'erano: {len(eans_taken)} (es. '
                        + ', '.join(list(eans_taken.values())[:10]) + ')')
+    if renamed:
+        summary.append(f'Articoli con il codice come nome, {"da rinominare" if dry_run else "rinominati"} con il nome '
+                       f'del file: {len(renamed)} (es. '
+                       + '; '.join(f'{code} → {name}' for code, name in list(renamed.values())[:5]) + ')')
     verb = 'da scrivere' if dry_run else 'scritti o cambiati'
     if cost_lines:
         summary.append(f'Costi {verb} (varianti): {len(costs_written)}'

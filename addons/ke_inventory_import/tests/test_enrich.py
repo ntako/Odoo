@@ -206,6 +206,47 @@ class TestSupplierCatalog(TransactionCase):
         self.assertEqual(self._specs(self.reel, 'it_IT')['color'], 'Lemon Back')
         self.assertEqual(self._specs(self.reel, 'de_DE')['color'], 'Lemon Back')
 
+    def test_code_as_name_replaced_by_file_name(self):
+        """Nome uguale al codice (2026-12-21): prende la descrizione del file; un nome vero non si tocca."""
+        Tmpl = self.env['product.template']
+        bare = Tmpl.create({'name': 'PFS-7770001', 'default_code': 'PFS-7770001', 'ke_supplier_name': 'PFS-7770001'})
+        partial = Tmpl.create({'name': 'PFS-7770002', 'default_code': 'PFS-7770002'})
+        partial.with_context(lang='it_IT').name = 'Nome scritto a mano'
+        named = Tmpl.create({'name': 'Nome vero', 'default_code': 'PFS-7770003', 'ke_supplier_name': 'Nome vero'})
+        no_text = Tmpl.create({'name': 'PFS-7770004', 'default_code': 'PFS-7770004'})
+        master = Tmpl.create({'name': 'PFS-7770005', 'default_code': 'PFS-7770005', 'ke_supplier_name': 'PFS-7770005'})
+        by_ean = Tmpl.create({'name': 'ZZF-1', 'default_code': 'ZZF-1', 'barcode': '0036282999981'})
+        self.rows = [{'SAP': '7770001', 'SAP Description': 'BALL JIGHEAD 1/0  10G X3 pack'},
+                     {'SAP': '7770002', 'SAP Description': 'SANDEEL V2'},
+                     {'SAP': '7770003', 'SAP Description': 'ALTRO NOME'},
+                     {'SAP': '7770004', 'SAP Description': '7770004'},
+                     {'SAP': '7770005', 'SAP Description': 'SCB 200', 'Master Description': 'Beast Reel'},
+                     {'SAP': '7770006', 'SAP Description': 'PER EAN', 'EAN/UPC': '0036282999981'}]
+        name = lambda t, lang='en_US': t.with_context(lang=lang).name
+        log = self._run(dry_run=True)
+        self.assertIn('da rinominare con il nome del file: 4', log)
+        self.assertEqual(name(bare), 'PFS-7770001', 'la verifica non scrive')
+        log = self._run()
+        self.assertIn('rinominati con il nome del file: 4', log)
+        self.assertEqual(name(bare), 'BALL JIGHEAD 1/0 10G X3 pack')
+        self.assertEqual(name(bare, 'it_IT'), 'BALL JIGHEAD 1/0 10G X3 pack')
+        self.assertEqual(bare.ke_supplier_name, 'BALL JIGHEAD 1/0 10G X3 pack')
+        self.assertEqual(name(partial), 'SANDEEL V2')
+        self.assertEqual(name(partial, 'it_IT'), 'Nome scritto a mano')
+        self.assertEqual((name(named), named.ke_supplier_name), ('Nome vero', 'Nome vero'))
+        self.assertEqual(name(no_text), 'PFS-7770004')
+        self.assertEqual(name(master), 'Beast Reel', 'il nome commerciale vale più della descrizione tecnica')
+        self.assertEqual(name(by_ean), 'PER EAN', 'anche riconosciuto per EAN')
+        self.assertNotIn('con il nome del file', self._run(), 'la seconda volta non c\'è più niente da fare')
+
+    def test_old_preset_gets_name_column(self):
+        """Preset creato prima della colonna del nome: la riceve all'aggiornamento, una volta sola."""
+        self.preset.line_ids.filtered(lambda l: l.target == 'name').unlink()
+        for _i in range(2):
+            self.env['inventory.mapping.preset']._ke_add_purefishing_family_lines()
+            self.assertEqual(self.preset.line_ids.filtered(lambda l: l.target == 'name').mapped('csv_column'),
+                             ['SAP Description'])
+
 
 @tagged('post_install', '-at_install')
 class TestSpecZero(TransactionCase):

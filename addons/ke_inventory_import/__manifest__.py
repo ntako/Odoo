@@ -1,6 +1,6 @@
 {
     'name': 'KE Inventory Import',
-    'version': '19.0.1.33',
+    'version': '19.0.1.34',
     'installable': True,
     'application': True,
     'summary': 'Import inventory products from CSV',

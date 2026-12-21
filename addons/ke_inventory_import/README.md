@@ -259,6 +259,11 @@ solo per confrontare (`ean_key`). Un articolo riconosciuto per codice con l'EAN 
 iniziali (9-11 cifre) viene completato; EAN diversi, vuoti o già di un altro prodotto non si toccano. Il
 riepilogo li conta, anche con "Solo verifica".
 
+**Codice al posto del nome** (2026-12-21): un articolo riconosciuto (codice o EAN) il cui nome è solo il suo codice
+("PFS-1026752") prende il nome dal file: "Nome commerciale fornitore" se c'è, se no la colonna "Nome"
+(Pure Fishing: "SAP Description"). Vale anche per il nome commerciale salvato. Un nome vero, le lingue che
+ne hanno già uno e le famiglie con più varianti non si toccano. Il riepilogo li conta, anche con "Solo verifica".
+
 Con "Crea gli articoli mancanti" (`models/catalog_create.py`), prima dell'arricchimento:
 - articoli **archiviati** presenti nel file (codice con prefisso, codice nudo come negli import di marzo,
   EAN) → **riattivati** col codice giusto, mai duplicati;

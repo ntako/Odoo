@@ -334,7 +334,8 @@ class InventoryMappingPreset(models.Model):
         """
         Preset Pure Fishing creato prima del 2026-11-20: aggiunge le colonne arrivate dopo, se mancano —
         famiglia del fornitore ("Master code", "Master Description"), marca ("Brand") e specifica "Misura"
-        (Reel Size…) — e "Non creare né riattivare se: Dropped" se vuoto.
+        (Reel Size…), nome dell'articolo ("SAP Description", 2026-12-21: senza, gli articoli nuovi privi di
+        "Master Description" prendevano il codice come nome) — e "Non creare né riattivare se: Dropped" se vuoto.
         A ogni aggiornamento del modulo: una colonna tolta a mano ritorna (si toglie di nuovo senza problemi).
         """
         preset = self.search([('name', '=', self._PUREFISHING_ENRICH['name'])], limit=1)
@@ -349,6 +350,8 @@ class InventoryMappingPreset(models.Model):
                     {'csv_column': 'Master Description', 'target': '_supplier_family_name'}]
         if not preset.line_ids.filtered(lambda l: l.target == '_brand'):
             new.append({'csv_column': 'Brand', 'target': '_brand'})   # marca solo dove il prodotto non l'ha
+        if not preset.line_ids.filtered(lambda l: l.target == 'name'):
+            new.append({'csv_column': 'SAP Description', 'target': 'name'})
         if not preset.line_ids.filtered(lambda l: l.target == '_spec' and l.spec_key_id.code == 'size'):
             from odoo.addons.ke_product_catalog.spec_rules import SPEC_KEYS
             seq_key, labels = SPEC_KEYS['size']
