@@ -626,6 +626,14 @@ def _free_code(env, sku, exclude_id=None):
     return clean
 
 
+def last_product_ids(env):
+    """(ultimo id di product.template, ultimo id di product.product): vedi SyncEngine._is_protected."""
+    env.flush_all()
+    env.cr.execute('SELECT (SELECT COALESCE(MAX(id), 0) FROM product_template), '
+                   '(SELECT COALESCE(MAX(id), 0) FROM product_product)')
+    return env.cr.fetchone()
+
+
 def _code_vals(record, sku):
     """{'default_code': codice pulito} solo se il prodotto non ha ancora un codice."""
     if record.default_code or not sku:
@@ -1044,7 +1052,33 @@ class SyncEngine:
         self.env = env
         self.client = client
         # Full Import "Non modificare i prodotti già presenti" (2026-12-19): vedi _keep_structure_listing.
-        self.keep_structure = False
+        self._keep_structure = False
+        self.protect_template_id = self.protect_variant_id = 0
+
+    @property
+    def keep_structure(self):
+        return self._keep_structure
+
+    @keep_structure.setter
+    def keep_structure(self, value):
+        """Attivandola si segna qual è l'ultimo prodotto già presente: quelli creati dopo sono dell'import."""
+        self._keep_structure = bool(value)
+        if value:
+            self.protect_template_id, self.protect_variant_id = last_product_ids(self.env)
+
+    def _is_protected(self, record):
+        """
+        True se la scheda (prodotto o variante) c'era già prima di un import con "Non modificare i prodotti
+        già presenti": si aggiornano solo i dati Amazon (x_amazon_*, annunci), mai nome, descrizione, marca,
+        codice, EAN, misure, immagini e giacenza, nemmeno se vuoti (2026-12-21, deciso con l'utente).
+        """
+        if not self._keep_structure or not record:
+            return False
+        limit = self.protect_template_id if record._name == 'product.template' else self.protect_variant_id
+        return record.id <= limit
+
+    def _missing_code_vals(self, record, sku):
+        return {} if self._is_protected(record) else _code_vals(record, sku)
 
     def _price_currency_name(self):
         marketplace = self._current_marketplace()
@@ -1155,7 +1189,8 @@ class SyncEngine:
         else:
             vals.update({'product_id': variant.id, 'marketplace_id': marketplace.id})
             Listing.create(vals)
-        self._assign_brand(variant.product_tmpl_id, data.get('brand'))
+        if not self._is_protected(variant.product_tmpl_id):
+            self._assign_brand(variant.product_tmpl_id, data.get('brand'))
 
     def _assign_brand(self, template, amazon_brand):
         """
@@ -1210,7 +1245,7 @@ class SyncEngine:
         """
         Full Import con "Non modificare i prodotti già presenti" (2026-12-19, chiesto dall'utente per
         la Germania): la riga di una variante che in Odoo c'è già, nella sua famiglia o come prodotto
-        singolo, aggiunge solo l'annuncio di questo marketplace (e i dati che mancano). Niente unioni,
+        singolo, aggiunge solo l'annuncio di questo marketplace (scheda intatta: _is_protected). Niente unioni,
         archiviazioni, promozioni a famiglia o cambi di famiglia: i casi da decidere vanno nel log con
         "DA VERIFICARE". Ritorna (stato, messaggio), o None se il prodotto è nuovo.
         """
@@ -1259,8 +1294,9 @@ class SyncEngine:
         self._upsert_listing(variant, product)
         self._remember_image_url(variant, product.get('image_url'))
         self._remember_gallery(variant, product)
-        self._init_product_warehouse_quant(
-            variant, product.get('fulfillment', 'fbm'), product.get('qty_available') or 0)
+        if not self._is_protected(variant):
+            self._init_product_warehouse_quant(
+                variant, product.get('fulfillment', 'fbm'), product.get('qty_available') or 0)
         if asin:   # senza ASIN resta cercabile: la riga di un altro marketplace lo porta dopo
             maps.catalog_variants.forget(variant)
         maps.register_variant(asin, sku, variant, tmpl)
@@ -1285,7 +1321,8 @@ class SyncEngine:
             return
         if not self._switch_main_sku(current, sku, data.get('status')):
             return
-        variant.write({'x_amazon_sku': sku, 'x_amazon_fnsku': False, **_code_vals(variant, sku)})
+        variant.write({'x_amazon_sku': sku, 'x_amazon_fnsku': False,
+                       **self._missing_code_vals(variant, sku)})
 
     def _attach_listing_by_sku(self, product, family_tmpl):
         """
@@ -1431,7 +1468,7 @@ class SyncEngine:
                         msg = f'SALTATO (prodotto archiviato in Odoo, id={existing.id}): {sku}'
                         result_tmpl = None
                     elif existing:
-                        if update_existing:
+                        if update_existing or self.keep_structure:
                             self._update_product(existing, product)
                             updated += 1
                             msg = f'AGGIORNATO: {sku} / {asin} — {product["name"][:50]}'
@@ -1593,7 +1630,21 @@ class SyncEngine:
     # 'items' a 10 anche se ne chiedi di più, vedi commento lì).
     _FULL_IMPORT_CATALOG_BATCH_SIZE = 10
 
-    def full_import_report_rows(self, log_rec, rows, row_offset, chunk_size, update_existing):
+    def missing_report_rows(self, rows):
+        """
+        Righe del report il cui SKU non ha ancora un annuncio in Odoo su questo marketplace (import dei soli
+        mancanti). Esclusi gli SKU Grade & Resell, che un annuncio non ce l'hanno mai.
+        """
+        known = set(self.env['ke.amazon.listing'].sudo().search([
+            ('marketplace_id', '=', self._current_marketplace().id), ('sku', '!=', False)]).mapped('sku'))
+        missing = []
+        for row in rows:
+            sku = (row.get('seller-sku') or '').strip()
+            if sku and sku not in known and not _is_grade_and_resell_sku(sku):
+                missing.append(row)
+        return missing
+
+    def full_import_report_rows(self, log_rec, rows, row_offset, chunk_size, update_existing, report_rows=None):
         """
         Processa un chunk di righe del report listing, arricchendo ogni ASIN
         con una chiamata batch al Catalog API (10 ASIN/chiamata, stesso
@@ -1613,6 +1664,7 @@ class SyncEngine:
         Catalog API" (che però non potrà mai retroattivamente trasformarli in
         varianti collegate, solo backfillare categoria/dimensioni/brand/testo).
         Ritorna il prossimo row_offset, oppure None se tutte le righe sono state elaborate.
+        'report_rows': il report intero, quando 'rows' ne è solo una parte (import dei soli mancanti).
 
         Ogni riga gira in un proprio savepoint: un errore annulla solo quella
         riga invece di lasciare la transazione dell'intero blocco in stato
@@ -1646,7 +1698,7 @@ class SyncEngine:
                 (r.get('status') or '').strip().upper() == 'ACTIVE',
                 _parse_open_date(r.get('open-date')),
             )
-            for r in rows if (r.get('seller-sku') or '').strip()
+            for r in (report_rows or rows) if (r.get('seller-sku') or '').strip()
         }
 
         chunk = rows[row_offset:row_offset + chunk_size]
@@ -1803,7 +1855,7 @@ class SyncEngine:
                         msg = f'SALTATO (prodotto archiviato in Odoo, id={existing.id}): {sku}'
                         result_tmpl = None
                     elif existing:
-                        if update_existing:
+                        if update_existing or self.keep_structure:
                             self._update_product(existing, product)
                             updated += 1
                             msg = f'AGGIORNATO: {sku} / {product["asin"]} — {product["name"][:50]}'
@@ -1980,7 +2032,7 @@ class SyncEngine:
                         msg = f'SALTATO (prodotto archiviato in Odoo, id={existing.id}): {sku}'
                         result_tmpl = None
                     elif existing:
-                        if update_existing:
+                        if update_existing or self.keep_structure:
                             self._update_product(existing, product)
                             updated += 1
                             msg = f'AGGIORNATO: {sku} / {asin} — {product["name"][:50]}'
@@ -2537,7 +2589,7 @@ class SyncEngine:
         non ha una lingua configurata.
         """
         ctx = self._marketplace_lang_context()
-        if not ctx:
+        if not ctx or self._is_protected(template):
             return
         lang = ctx['lang']
         vals = {}
@@ -2699,7 +2751,7 @@ class SyncEngine:
         lines[1:1] = [f'   {codes[vid]} → {clean}' for vid, clean in examples]
         return len(todo), lines
 
-    def recompute_family_names(self, templates=None, extra_marketplaces=None, only_marketplaces=None):
+    def recompute_family_names(self, templates=None, extra_marketplaces=None):
         """
         Nome delle famiglie in ogni lingua dei marketplace attivi: la parte
         comune ai titoli Amazon delle varianti su quel marketplace
@@ -2710,7 +2762,6 @@ class SyncEngine:
         famiglia (es. "…, gris oscuro, XL"). Sostituisce solo un nome vuoto o
         scritto dall'import (_is_import_family_name), mai uno scelto a mano.
         Nessuna chiamata Amazon. Ritorna il numero di nomi aggiornati.
-        'only_marketplaces': solo le lingue di quei marketplace (import che non tocca gli altri nomi).
         """
         Tmpl = self.env['product.template'].with_context(active_test=False)
         if templates is None:
@@ -2728,9 +2779,6 @@ class SyncEngine:
         for marketplace in marketplaces:
             if marketplace.lang_id.code not in lang_by_marketplace.values():
                 lang_by_marketplace[marketplace.id] = marketplace.lang_id.code
-        if only_marketplaces is not None:
-            lang_by_marketplace = {mp_id: code for mp_id, code in lang_by_marketplace.items()
-                                   if mp_id in only_marketplaces.ids}
         if not lang_by_marketplace:
             return 0
         self.env.flush_all()
@@ -2832,10 +2880,9 @@ class SyncEngine:
         self._remember_gallery(template.product_variant_id, data)
         return template
 
-    @staticmethod
-    def _remember_image_url(variant, url):
+    def _remember_image_url(self, variant, url):
         """Salva l'indirizzo dell'immagine principale da scaricare dopo (vedi x_amazon_image_url)."""
-        if url and variant.x_amazon_image_url != url:
+        if url and not self._is_protected(variant) and variant.x_amazon_image_url != url:
             variant.x_amazon_image_url = url
 
     def _remember_gallery(self, variant, data):
@@ -2852,7 +2899,7 @@ class SyncEngine:
         a ogni marketplace importato (stessa regola dei campi "legacy").
         """
         images = data.get('images')
-        if not images or not variant:
+        if not images or not variant or self._is_protected(variant):
             return
         if not self._is_primary_marketplace() and (
             variant.x_amazon_gallery_pending
@@ -2979,8 +3026,9 @@ class SyncEngine:
         # a ogni aggiornamento, anche sopra i dati del catalogo fornitore o
         # quelli scritti a mano; i suoi pesi sono spesso approssimati (libbre
         # arrotondate, peso della confezione). Vedi _physical_vals.
-        vals = self._physical_vals(product, data.get('weight_kg'), data.get('length_cm'),
-                                   data.get('width_cm'), data.get('height_cm'))
+        protected = self._is_protected(product)
+        vals = {} if protected else self._physical_vals(
+            product, data.get('weight_kg'), data.get('length_cm'), data.get('width_cm'), data.get('height_cm'))
 
         # Campi Amazon "legacy": solo se questa sync è sul marketplace primario
         # (fase 3, transizione — vedi _is_primary_marketplace). Il dato vero,
@@ -3020,7 +3068,7 @@ class SyncEngine:
                 vals['x_amazon_fnsku'] = False
             if new_sku != old_sku and (not old_sku or product.default_code == old_sku):
                 # Il codice prodotto non segue più lo SKU (2026-11-20): solo se manca, ripulito.
-                vals.update(_code_vals(product, new_sku))
+                vals.update(self._missing_code_vals(product, new_sku))
                 # Indicazione informativa (non usata per nessun match): tiene
                 # visibile l'ultimo codice sostituito, per capire a colpo
                 # d'occhio quali prodotti sono stati riassegnati (es.
@@ -3051,7 +3099,7 @@ class SyncEngine:
         )
         if len(product.product_variant_ids) == 1:
             self._remember_gallery(product.product_variant_id, data)
-        if not product.barcode and data.get('ean'):
+        if not protected and not product.barcode and data.get('ean'):
             if self._barcode_free(data['ean'], exclude_product_ids=product.product_variant_ids.ids):
                 try:
                     product.write({'barcode': data['ean']})
@@ -4668,7 +4716,7 @@ class SyncEngine:
 
     _SPECS_COMMIT_EVERY = 20   # gruppi da 10 ASIN tra un salvataggio e l'altro
 
-    def import_marketplace_specs(self, log_rec, marketplace, primary=False, missing_before=None):
+    def import_marketplace_specs(self, log_rec, marketplace, primary=False, missing_before=None, after_variant_id=0):
         """
         Specifiche tecniche (ke.product.spec, vedi services/specs.py) dagli
         attributi del Catalog API del marketplace, per ogni variante con
@@ -4684,6 +4732,7 @@ class SyncEngine:
         le specifiche scritte dal primo marketplace non escludono la variante
         dai successivi. Le varianti senza specifiche utili su Amazon vengono
         rilette ogni volta.
+        after_variant_id (2026-12-21): solo le varianti create dopo quella (import che non tocca le altre).
         Ritorna (varianti aggiornate, senza specifiche, errori).
         """
         from . import specs as spec_rules
@@ -4703,6 +4752,9 @@ class SyncEngine:
                  WHERE s.source = 'amazon' AND s.create_date < %s
                    AND (s.product_id = pp.id OR (s.product_id IS NULL AND s.product_tmpl_id = pt.id)))"""
             args.append(missing_before)
+        if after_variant_id:
+            only_new += ' AND pp.id > %s'
+            args.append(after_variant_id)
         self.env.cr.execute(
             """SELECT DISTINCT ON (l.product_id) l.product_id, TRIM(l.asin)
                  FROM ke_amazon_listing l
@@ -4745,7 +4797,8 @@ class SyncEngine:
                     if primary:
                         own.update({k: '' for c, k in keys.items() if c not in values})
                     changed = tmpl._ke_set_specs(own, 'amazon', lang, variant=target)
-                    if target:
+                    # Famiglia già presente con una variante nuova: le specifiche delle altre non si spostano.
+                    if target and not (after_variant_id and min(tmpl.product_variant_ids.ids) <= after_variant_id):
                         merge_tmpl_ids.add(tmpl.id)
                     for other in site_langs:
                         neutral = {keys[c]: spec_rules.render(v, other) for c, v in values.items()}

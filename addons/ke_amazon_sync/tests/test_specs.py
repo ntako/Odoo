@@ -143,6 +143,20 @@ class TestImportSpecs(TransactionCase):
         self.assertEqual((updated, errors), (1, 0))
         self.assertTrue(new.ke_spec_ids)
 
+    def test_only_variants_created_by_the_import(self):
+        """Import che non tocca i prodotti già presenti: quelli vecchi senza specifiche restano senza."""
+        old = self.env['product.template'].create({'name': 'ZZT Mulinello vecchio'})
+        new = self.env['product.template'].create({'name': 'ZZT Mulinello nuovo'})
+        items = {}
+        for n, tmpl in enumerate((old, new)):
+            self._listing(tmpl.product_variant_id, f'B0ZZSPAFT{n}', f'ZZT-SP-AFT{n}')
+            items[f'B0ZZSPAFT{n}'] = {'attributes': REEL, 'productTypes': [{'productType': 'FISHING_REEL'}]}
+        eng = self.se.SyncEngine(self.env, _Client(items))
+        with no_commit(self.env):
+            eng.import_marketplace_specs(self.log, self.it, primary=True, after_variant_id=old.product_variant_id.id)
+        self.assertFalse(old.ke_spec_ids)
+        self.assertTrue(new.ke_spec_ids)
+
 
 class TestPhysicalValues(TransactionCase):
     """Peso e dimensioni da Amazon solo se mancano (2026-11-17)."""

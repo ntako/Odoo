@@ -48,3 +48,4 @@ from . import test_submission_status
 from . import test_variant_buttons
 from . import test_detect_marketplaces
 from . import test_single_marketplace_import
+from . import test_protected_import

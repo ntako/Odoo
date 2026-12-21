@@ -1,3 +1,4 @@
+import json
 import logging
 from datetime import timedelta
 
@@ -506,14 +507,17 @@ class AmazonSyncLog(models.Model):
         return (f'{what}: c\'è già "{other}" in corso. Aspetta che finisca (log sincronizzazioni): '
                 f'due sync sulle stesse inserzioni insieme danno errori di aggiornamento concorrente.')
 
-    def action_start_full_import(self, marketplaces=None, keep_structure=False):
+    def action_start_full_import(self, marketplaces=None, keep_structure=False, only_missing=False, skus=None):
         """
         Avvia il Full Import sui marketplace indicati (tutti gli attivi se non indicati).
         keep_structure: i prodotti e le famiglie già in Odoo restano com'erano, si aggiungono annunci
-        e prodotti nuovi (vedi SyncEngine._keep_structure_listing).
+        e prodotti nuovi (vedi SyncEngine._is_protected e _keep_structure_listing).
+        only_missing (2026-12-21): solo gli SKU del report senza un annuncio in Odoo, sempre con keep_structure.
+        skus (2026-12-21): solo questi SKU, letti uno per uno senza chiedere il report.
         """
         from odoo.exceptions import UserError
         from odoo.addons.ke_amazon_sync.services.sp_api_client import SpApiClient
+        from odoo.addons.ke_amazon_sync.services.sync_engine import last_product_ids
 
         client = SpApiClient(self.env)
         try:
@@ -521,6 +525,8 @@ class AmazonSyncLog(models.Model):
         except ValueError as exc:
             raise UserError(str(exc)) from exc
 
+        keep_structure = keep_structure or only_missing
+        skus = list(skus or [])
         params = self.env['ir.config_parameter'].sudo()
         if params.get_param('ke_amazon_sync.import_state') == 'running':
             raise UserError('Un import è già in corso. Controlla il log sincronizzazioni.')
@@ -538,10 +544,17 @@ class AmazonSyncLog(models.Model):
                 'attivali a mano da Magazzino → Amazon Sync → Marketplace.'
             )
 
-        max_products = int(params.get_param('ke_amazon_sync.max_products', '0') or 0)
-        limit_label = f' (limite {max_products})' if max_products else ''
+        # Il limite (per le prove) legge i primi N annunci dello store: non vale per un import parziale.
+        partial = only_missing or bool(skus)
+        max_products = 0 if partial else int(params.get_param('ke_amazon_sync.max_products', '0') or 0)
+        if skus:
+            label = f'Import {skus[0]}' if len(skus) == 1 else f'Import {len(skus)} SKU'
+        elif only_missing:
+            label = 'Import prodotti mancanti'
+        else:
+            label = 'Import completo' + (f' (limite {max_products})' if max_products else '')
         log_rec = self.create({
-            'name': f'Import completo{limit_label} — {fields.Datetime.now().strftime("%d/%m/%Y %H:%M")}',
+            'name': f'{label} — {fields.Datetime.now().strftime("%d/%m/%Y %H:%M")}',
             'sync_type': 'full_import',
             'state': 'running',
             'start_date': fields.Datetime.now(),
@@ -549,13 +562,19 @@ class AmazonSyncLog(models.Model):
                          + (' Prodotti e famiglie già presenti non modificati: solo annunci e prodotti nuovi.'
                             if keep_structure else ''),
         })
-        update_existing = params.get_param('ke_amazon_sync.import_update_existing_default', 'True') != 'False'
+        update_existing = bool(skus) or params.get_param(
+            'ke_amazon_sync.import_update_existing_default', 'True') != 'False'
+        protect_template_id, protect_variant_id = last_product_ids(self.env)
 
         params.set_param('ke_amazon_sync.import_state', 'running')
         params.set_param('ke_amazon_sync.import_log_id', str(log_rec.id))
         params.set_param('ke_amazon_sync.import_update_existing', str(update_existing))
         params.set_param('ke_amazon_sync.import_max_products', str(max_products))
         params.set_param('ke_amazon_sync.import_keep_structure', str(bool(keep_structure)))
+        params.set_param('ke_amazon_sync.import_only_missing', str(bool(only_missing)))
+        params.set_param('ke_amazon_sync.import_skus', json.dumps(skus))
+        params.set_param('ke_amazon_sync.import_protect_template_id', str(protect_template_id))
+        params.set_param('ke_amazon_sync.import_protect_variant_id', str(protect_variant_id))
         params.set_param('ke_amazon_sync.import_marketplace_queue',
                           ','.join(str(i) for i in marketplaces.ids))
         params.set_param('ke_amazon_sync.import_current_marketplace_id', '')
@@ -671,7 +690,8 @@ class AmazonSyncLog(models.Model):
                 update_existing = params.get_param('ke_amazon_sync.import_update_existing', 'True') == 'True'
                 max_products = int(params.get_param('ke_amazon_sync.import_max_products', '0') or 0)
                 keep_structure = params.get_param('ke_amazon_sync.import_keep_structure', 'False') == 'True'
-                imported = env['ke.amazon.marketplace']
+                scope = SyncLog._import_scope()
+                only_missing, skus = scope['only_missing'], scope['skus']
 
                 while True:
                     if params.get_param('ke_amazon_sync.import_state') != 'running':
@@ -686,9 +706,13 @@ class AmazonSyncLog(models.Model):
                     client = SpApiClient(env, marketplace_id=marketplace.marketplace_id)
                     engine = SyncEngine(env, client)
                     engine.keep_structure = keep_structure
-                    imported |= marketplace
+                    # Limite dell'avvio, uguale per ogni marketplace: le famiglie create dal primo si completano.
+                    engine.protect_template_id = scope['template_id']
+                    engine.protect_variant_id = scope['variant_id']
 
-                    if max_products and max_products <= 1000:
+                    if skus:
+                        SyncLog._import_single_skus(log_rec, engine, marketplace, skus)
+                    elif max_products and max_products <= 1000:
                         # Fase 0: catalogo piccolo (solo per test), paginazione
                         # classica — nessuna attesa artificiale tra una pagina
                         # e l'altra, a differenza del vecchio tick di cron.
@@ -714,7 +738,8 @@ class AmazonSyncLog(models.Model):
                         # di riprocessare per sbaglio lo stesso report in un
                         # giro futuro senza che l'utente l'abbia scelto di nuovo.
                         AmazonReport = env['ke.amazon.report']
-                        selected_report = AmazonReport.search([
+                        # L'import dei soli mancanti parte da solo: sempre un report fresco.
+                        selected_report = AmazonReport if only_missing else AmazonReport.search([
                             ('marketplace_id', '=', marketplace.id),
                             ('selected_for_import', '=', True),
                             ('state', '=', 'downloaded'),
@@ -753,34 +778,21 @@ class AmazonSyncLog(models.Model):
                             msg = f'[{marketplace.code}] Report scaricato: {len(rows)} prodotti totali. Elaborazione...'
                             SyncLog._append_log_line(log_rec, msg)
 
-                            # Traccia anche i report richiesti "al volo" nella
-                            # vista "Report Amazon", per coerenza con quelli
-                            # richiesti esplicitamente dall'utente — vedi
-                            # ke.amazon.report.action_request_new.
-                            try:
-                                import base64 as _base64
-                                attachment = env['ir.attachment'].create({
-                                    'name': f'amazon_report_{marketplace.code}_{log_rec.id}.tsv',
-                                    'type': 'binary',
-                                    'datas': _base64.b64encode(content.encode('utf-8')),
-                                })
-                                AmazonReport.create({
-                                    'marketplace_id': marketplace.id,
-                                    'state': 'downloaded',
-                                    'amazon_report_id': report_id,
-                                    'amazon_document_id': document_id,
-                                    'download_date': fields.Datetime.now(),
-                                    'row_count': len(rows),
-                                    'attachment_id': attachment.id,
-                                })
-                                env.cr.commit()
-                            except Exception as exc:
-                                _log.warning('Tracciamento report "al volo" fallito (non bloccante): %s', exc)
+                            # L'import dei soli mancanti gira ogni giorno: niente allegati da conservare.
+                            if not only_missing:
+                                SyncLog._track_report(log_rec, marketplace, report_id, document_id, content, len(rows))
+
+                        report_rows = rows
+                        if only_missing:
+                            rows = engine.missing_report_rows(report_rows)
+                            SyncLog._append_log_line(
+                                log_rec, f'[{marketplace.code}] SKU senza inserzione in Odoo: {len(rows)}.')
 
                         row_offset = 0
                         while row_offset is not None:
                             row_offset = engine.full_import_report_rows(
                                 log_rec, rows, row_offset, SyncLog._ROW_COMMIT_BATCH, update_existing,
+                                report_rows=report_rows,
                             )
                             env.cr.commit()
                             # Cache dell'ambiente svuotata a ogni blocco: con
@@ -796,6 +808,12 @@ class AmazonSyncLog(models.Model):
                     SyncLog._append_log_line(log_rec, msg)
                     params.set_param('ke_amazon_sync.import_current_marketplace_id', '')
                     env.cr.commit()
+
+                if skus:
+                    # Pochi prodotti: niente giri su tutto il catalogo, solo il nome delle famiglie nuove.
+                    SyncEngine(env, None).recompute_family_names(SyncLog._new_families(scope['template_id']))
+                    SyncLog._finish_full_import(log_rec)
+                    return
 
                 # Rilevamento (non risoluzione) SKU duplicati su tutto il
                 # catalogo, a coda marketplace esaurita — vedi
@@ -819,12 +837,9 @@ class AmazonSyncLog(models.Model):
                 # Non bloccante, come il controllo duplicati sopra.
                 try:
                     with env.cr.savepoint():
-                        # Prodotti già presenti da non modificare: solo le lingue dei marketplace
-                        # importati, mai quella del principale (il nome italiano).
-                        primary_id = params.get_param('ke_amazon_sync.marketplace_id')
+                        # Prodotti già presenti da non modificare: solo le famiglie create da questo import.
                         n_names = SyncEngine(env, None).recompute_family_names(
-                            only_marketplaces=imported.filtered(lambda m: m.marketplace_id != primary_id)
-                            if keep_structure else None)
+                            SyncLog._new_families(scope['template_id']) if keep_structure else None)
                     SyncLog._append_log_line(log_rec, f'Nomi famiglie ricalcolati: {n_names} (famiglia × lingua).')
                     env.cr.commit()
                 except Exception as exc:
@@ -857,6 +872,95 @@ class AmazonSyncLog(models.Model):
                 log_rec.write({'state': 'error', 'error_summary': str(exc), 'end_date': fields.Datetime.now()})
                 params.set_param('ke_amazon_sync.import_state', 'idle')
                 env.cr.commit()
+
+    def _track_report(self, log_rec, marketplace, report_id, document_id, content, row_count):
+        """Report chiesto "al volo" anche nella vista "Report Amazon" (vedi ke.amazon.report.action_request_new)."""
+        import base64
+        try:
+            attachment = self.env['ir.attachment'].create({
+                'name': f'amazon_report_{marketplace.code}_{log_rec.id}.tsv',
+                'type': 'binary',
+                'datas': base64.b64encode(content.encode('utf-8')),
+            })
+            self.env['ke.amazon.report'].create({
+                'marketplace_id': marketplace.id,
+                'state': 'downloaded',
+                'amazon_report_id': report_id,
+                'amazon_document_id': document_id,
+                'download_date': fields.Datetime.now(),
+                'row_count': row_count,
+                'attachment_id': attachment.id,
+            })
+            self.env.cr.commit()
+        except Exception as exc:
+            _log.warning('Tracciamento report "al volo" fallito (non bloccante): %s', exc)
+
+    @api.model
+    def _import_scope(self):
+        """
+        Cosa importa il giro in corso (parametri scritti da action_start_full_import).
+        'after_variant_id': specifiche solo alle varianti create dopo, 0 = nessun limite.
+        """
+        params = self.env['ir.config_parameter'].sudo()
+        get = lambda key, default: params.get_param(f'ke_amazon_sync.import_{key}', default) or default
+        scope = {
+            'only_missing': get('only_missing', 'False') == 'True',
+            'skus': json.loads(get('skus', '[]')),
+            'template_id': int(get('protect_template_id', '0')),
+            'variant_id': int(get('protect_variant_id', '0')),
+        }
+        limited = scope['only_missing'] or scope['skus'] or get('keep_structure', 'False') == 'True'
+        scope['after_variant_id'] = scope['variant_id'] if limited else 0
+        return scope
+
+    def _new_families(self, after_template_id):
+        return self.env['product.template'].with_context(active_test=False).search([
+            ('id', '>', after_template_id), ('x_amazon_parent_asin', '!=', False)])
+
+    def _import_single_skus(self, log_rec, engine, marketplace, skus):
+        """
+        Import di singoli SKU su un marketplace (2026-12-21): ogni annuncio si legge da solo e segue lo stesso
+        percorso di una riga del report. L'FNSKU arriva già con l'annuncio, senza Import FNSKU a fine giro.
+        """
+        rows = []
+        for sku in skus:
+            try:
+                row = engine.client.get_listing_report_row(sku)
+            except Exception as exc:
+                log_rec.products_error += 1
+                self._append_log_line(log_rec, f'[{marketplace.code}] ERRORE {sku}: annuncio non letto ({exc})')
+                continue
+            if row:
+                rows.append(row)
+            else:
+                self._append_log_line(log_rec, f'[{marketplace.code}] {sku}: nessun annuncio su questo marketplace.')
+        if not rows:
+            return
+        engine.full_import_report_rows(log_rec, rows, 0, len(rows), True)
+        with_fnsku = [{'sku': row['seller-sku'], 'fnsku': row['fnsku']} for row in rows if row.get('fnsku')]
+        if with_fnsku:
+            # Gli FNSKU non sono prodotti importati: i conteggi del log restano quelli dell'import.
+            counters = {f: log_rec[f] for f in (
+                'products_total', 'products_updated', 'products_skipped', 'products_error')}
+            engine.process_fnsku_report_rows(log_rec, with_fnsku)
+            log_rec.write(counters)
+
+    @api.model
+    def _cron_import_missing(self):
+        """
+        Prodotti e inserzioni presenti su Amazon ma non in Odoo (2026-12-21), senza modificare le schede già
+        presenti. Spento finché l'utente non lo attiva. Se c'è già una sync in corso salta il giro.
+        """
+        from odoo.exceptions import UserError
+        # L'azione pianificata non ha lingua: nomi di attributi e valori si confrontano in quella del catalogo.
+        primary = self.env['ke.amazon.marketplace'].search([
+            ('marketplace_id', '=', self.env['ir.config_parameter'].sudo().get_param('ke_amazon_sync.marketplace_id')),
+            ('lang_id.active', '=', True)], limit=1)
+        lang = primary.lang_id.code or self.env.user.lang
+        try:
+            self.with_context(lang=lang).action_start_full_import(only_missing=True)
+        except UserError as exc:
+            _log.warning('Import prodotti mancanti saltato: %s', exc)
 
     def _full_import_pop_marketplace(self, params):
         """
@@ -894,6 +998,12 @@ class AmazonSyncLog(models.Model):
         lanciare a mano.
         """
         SyncLog = self.env['ke.amazon.sync.log']
+        scope = SyncLog._import_scope()
+        if scope['skus'] or (scope['only_missing'] and not (log_rec.products_created or log_rec.products_updated)):
+            # Singoli SKU: l'FNSKU c'è già. Nessun mancante: niente a cui abbinarlo.
+            self._close_full_import(
+                log_rec, 'Import terminato.' if scope['skus'] else 'Nessun prodotto mancante da importare.')
+            return
         SyncLog._append_log_line(log_rec, 'Import prodotti terminato. Avvio Import FNSKU...')
         try:
             self.action_start_fnsku_import(
@@ -911,8 +1021,14 @@ class AmazonSyncLog(models.Model):
             _log.warning('Import FNSKU automatico non avviato dopo il full import: %s', exc)
             note = f'Import FNSKU non avviato: {exc}'
 
-        SyncLog._append_log_line(log_rec, note)
-        log_rec.write({'state': 'done', 'end_date': fields.Datetime.now()})
+        self._close_full_import(log_rec, note)
+
+    def _close_full_import(self, log_rec, note):
+        self._append_log_line(log_rec, note)
+        # Un import di singoli SKU con un annuncio non letto non è "Completato".
+        failed = log_rec.products_error and self._import_scope()['skus']
+        log_rec.write({'state': 'error' if failed else 'done', 'end_date': fields.Datetime.now(),
+                       **({'error_summary': 'Alcuni SKU non sono stati importati: vedi il log.'} if failed else {})})
         self.env['ir.config_parameter'].sudo().set_param('ke_amazon_sync.import_state', 'idle')
         self.env.cr.commit()
         self._start_specs_after_full_import(log_rec)
@@ -925,10 +1041,14 @@ class AmazonSyncLog(models.Model):
         Parte dopo l'Import FNSKU incatenato, mai in parallelo al Full Import
         (deadlock del 2026-11-03). Non bloccante: se non parte (giro già in
         corso, nessun marketplace con lingua…) lo dice nel log e si lancia a mano.
+        Import che non modifica i prodotti già presenti, o parziale: solo le varianti create da lui.
         """
+        after_variant_id = self._import_scope()['after_variant_id']
+        if after_variant_id and not parent.products_created:
+            return
         try:
             self.env['res.config.settings'].with_context(
-                ke_specs_only_new=True)._start_per_marketplace('specs')
+                ke_specs_only_new=True, ke_specs_after_variant_id=after_variant_id)._start_per_marketplace('specs')
             note = 'Specifiche tecniche dei prodotti nuovi: avviate (log "Specifiche tecniche da Amazon").'
         except Exception as exc:
             # Nessun rollback: _start_per_marketplace fallisce solo prima di scrivere (credenziali,

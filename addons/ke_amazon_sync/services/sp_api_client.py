@@ -155,6 +155,38 @@ def _with_retry(delay_s, retry_max=None, backoff_s=None):
 
 
 
+def listing_to_report_row(sku, payload):
+    """Risposta di getListingsItem → riga del report annunci. None se l'annuncio non c'è sul marketplace."""
+    summary = (payload.get('summaries') or [None])[0]
+    if not summary:
+        return None
+    offers = payload.get('offers') or []
+    offer = next((o for o in offers if o.get('offerType') == 'B2C'), offers[0] if offers else {})
+    price = (offer.get('price') or {}).get('amount')
+    if price is None:
+        # Annuncio inattivo: nessuna offerta, il prezzo impostato resta negli attributi.
+        try:
+            price = payload['attributes']['purchasable_offer'][0]['our_price'][0]['schedule'][0]['value_with_tax']
+        except (KeyError, IndexError, TypeError):
+            price = ''
+    channels = payload.get('fulfillmentAvailability') or []
+    fba = next((c for c in channels if (c.get('fulfillmentChannelCode') or '').startswith('AMAZON_')), None)
+    channel = fba or (channels[0] if channels else {})
+    # FBA: la quantità resta vuota come nel report, la scrive solo la sync giacenze FBA.
+    quantity = '' if fba else channel.get('quantity')
+    return {
+        'seller-sku': sku,
+        'asin1': summary.get('asin') or '',
+        'item-name': summary.get('itemName') or '',
+        'price': str(price),
+        'quantity': '' if quantity is None else str(quantity),
+        'fulfillment-channel': channel.get('fulfillmentChannelCode') or 'DEFAULT',
+        'status': 'Active' if 'BUYABLE' in (summary.get('status') or []) else 'Inactive',
+        'open-date': (summary.get('createdDate') or '')[:19].replace('T', ' '),
+        'fnsku': (fba and summary.get('fnSku')) or '',
+    }
+
+
 def _fee_amount(detail):
     block = detail.get('FinalFee') or detail.get('FeeAmount') or {}
     try:
@@ -900,6 +932,24 @@ class SpApiClient:
             if summary.get('asin'):
                 return summary['asin']
         return None
+
+    @_with_retry(DELAY_LISTINGS_S, retry_max=3, backoff_s=8)
+    def get_listing_report_row(self, sku):
+        """
+        Annuncio con questo SKU su questo marketplace, con le stesse chiavi di una riga del report annunci (più
+        'fnsku'): l'import di singoli SKU segue così lo stesso percorso del Full Import. None se non esiste.
+        """
+        from sp_api.api import ListingsItems
+        from sp_api.base.exceptions import SellingApiNotFoundException
+        api = ListingsItems(marketplace=self._marketplace(), credentials=self.credentials, timeout=HTTP_TIMEOUT_S)
+        try:
+            resp = api.get_listings_item(
+                self.seller_id, sku, marketplaceIds=[self.marketplace_id],
+                includedData=['summaries', 'attributes', 'offers', 'fulfillmentAvailability'],
+            )
+        except SellingApiNotFoundException:
+            return None
+        return listing_to_report_row(sku, resp.payload or {})
 
     @_with_retry(DELAY_LISTINGS_S, retry_max=2, backoff_s=3)
     def listing_exists(self, sku):

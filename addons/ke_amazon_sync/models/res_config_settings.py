@@ -68,7 +68,8 @@ class ResConfigSettings(models.TransientModel):
         string='Aggiorna prodotti esistenti durante import',
         config_parameter='ke_amazon_sync.import_update_existing_default',
         default=True,
-        help='Se attivo, durante l\'import completo aggiorna anche i prodotti già presenti in Odoo.',
+        help='Se attivo, durante l\'import completo aggiorna anche i prodotti già presenti in Odoo. Spento non basta '
+             'a lasciarli intatti: per quello c\'è "Non modificare i prodotti già presenti" nel Full Import.',
     )
 
     # --- Etichette FNSKU: stampa di rete (ZPL) al posto del PDF ---
@@ -126,6 +127,19 @@ class ResConfigSettings(models.TransientModel):
     amazon_sync_check_interval = fields.Integer(
         string='Controllo ogni (ore)',
         config_parameter='ke_amazon_sync.check_interval_hours',
+        default=24,
+    )
+
+    # --- Import dei prodotti mancanti (2026-12-21): cron + intervallo ---
+    amazon_cron_missing_active = fields.Boolean(
+        string='Abilita import automatico dei mancanti',
+        compute='_compute_cron_states',
+        inverse='_set_cron_missing_active',
+        help='Se attivo, importa ogni N ore i prodotti presenti su Amazon ma non in Odoo.',
+    )
+    amazon_import_missing_interval = fields.Integer(
+        string='Import ogni (ore)',
+        config_parameter='ke_amazon_sync.import_missing_interval_hours',
         default=24,
     )
 
@@ -242,12 +256,14 @@ class ResConfigSettings(models.TransientModel):
     @api.depends()
     def _compute_cron_states(self):
         cron_check = self._get_cron('cron_check_new_products')
+        cron_missing = self._get_cron('cron_import_missing')
         cron_pq = self._get_cron('cron_sync_prices_quantities')
         cron_fbm = self._get_cron('cron_sync_fbm_quantities')
         cron_rec = self._get_cron('cron_reconcile_store')
         cron_fba = self._get_cron('cron_sync_fba_quantities')
         for rec in self:
             rec.amazon_cron_check_active = cron_check.active if cron_check else False
+            rec.amazon_cron_missing_active = cron_missing.active if cron_missing else False
             rec.amazon_cron_price_qty_active = cron_pq.active if cron_pq else False
             rec.amazon_cron_fbm_qty_active = cron_fbm.active if cron_fbm else False
             rec.amazon_cron_reconcile_active = cron_rec.active if cron_rec else False
@@ -257,6 +273,11 @@ class ResConfigSettings(models.TransientModel):
         cron = self._get_cron('cron_check_new_products')
         if cron:
             cron.sudo().active = self.amazon_cron_check_active
+
+    def _set_cron_missing_active(self):
+        cron = self._get_cron('cron_import_missing')
+        if cron:
+            cron.sudo().active = self.amazon_cron_missing_active
 
     def _set_cron_price_qty_active(self):
         cron = self._get_cron('cron_sync_prices_quantities')
@@ -307,6 +328,7 @@ class ResConfigSettings(models.TransientModel):
     # cron (restavano quelli del file XML): ora li scrive set_values.
     CRON_INTERVALS = (
         ('cron_check_new_products', 'amazon_sync_check_interval', 'hours'),
+        ('cron_import_missing', 'amazon_import_missing_interval', 'hours'),
         ('cron_sync_prices_quantities', 'amazon_sync_price_qty_interval', 'minutes'),
         ('cron_sync_fbm_quantities', 'amazon_sync_fbm_qty_interval', 'minutes'),
         ('cron_reconcile_store', 'amazon_sync_reconcile_interval', 'hours'),
@@ -877,6 +899,7 @@ class ResConfigSettings(models.TransientModel):
                         kwargs = {'primary': n == 0} if kind == 'specs' else {}
                         if kind == 'specs' and ctx.get('ke_specs_only_new'):
                             kwargs['missing_before'] = log_rec.start_date
+                            kwargs['after_variant_id'] = ctx.get('ke_specs_after_variant_id') or 0
                         res = getattr(engine, method)(child, marketplace, **kwargs)
                         child.write({'state': 'error' if res[2] else 'done', 'end_date': datetime.now()})
                         last = (child.log_lines or '').splitlines()[-1:]

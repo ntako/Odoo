@@ -6,21 +6,33 @@
         <field name="arch" type="xml">
             <form string="Full Import da Amazon">
                 <group>
+                    <field name="mode" widget="radio"/>
+                    <field name="skus" invisible="mode != 'skus'" required="mode == 'skus'"
+                           placeholder="Uno SKU per riga"/>
                     <field name="marketplace_ids" widget="many2many_tags" options="{'no_create': True}"/>
-                    <field name="keep_structure"/>
+                    <field name="keep_structure" invisible="mode == 'missing'"/>
                 </group>
-                <div class="alert alert-info" role="status" invisible="not keep_structure">
-                    Prodotti e famiglie già in Odoo restano com'erano: niente unioni, archiviazioni o cambi di
-                    nome. Si aggiungono gli annunci, i testi nella lingua del marketplace, i dati che mancano, i
-                    prodotti, le varianti e le famiglie nuove. I casi da controllare sono nel log con "DA VERIFICARE".
+                <div class="alert alert-info" role="status" invisible="not keep_structure and mode != 'missing'">
+                    Le schede già in Odoo restano com'erano, anche nei campi vuoti: niente unioni, archiviazioni,
+                    nomi, testi, marca, EAN o misure. Si aggiornano le inserzioni e i dati Amazon, e si aggiungono
+                    prodotti, famiglie e varianti nuovi (anche nelle famiglie già presenti). I casi da controllare
+                    sono nel log con "DA VERIFICARE".
                 </div>
-                <div class="alert alert-warning" role="status" invisible="keep_structure">
+                <div class="alert alert-warning" role="status" invisible="keep_structure or mode == 'missing'">
                     Aggiorna anche i prodotti già presenti: un prodotto singolo con lo stesso EAN o SKU di una
                     variante Amazon può essere unito a quella e archiviato.
                 </div>
-                <p class="text-muted">
+                <p class="text-muted" invisible="mode != 'all'">
                     Gira in background, circa 2 ore con tutti i marketplace. Solo letture da Amazon. Alla
                     fine parte l'Import FNSKU, su tutti i marketplace attivi.
+                </p>
+                <p class="text-muted" invisible="mode != 'missing'">
+                    Gira in background: scarica il report di ogni marketplace e importa solo gli SKU che non hanno
+                    un'inserzione in Odoo. Solo letture da Amazon.
+                </p>
+                <p class="text-muted" invisible="mode != 'skus'">
+                    Legge solo questi annunci, senza report. Solo letture da Amazon. Se su Amazon il prodotto è in
+                    una famiglia, si importano solo le varianti degli SKU indicati.
                 </p>
                 <footer>
                     <button name="action_start" string="Avvia import" type="object" class="btn-primary"/>

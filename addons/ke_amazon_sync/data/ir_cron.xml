@@ -30,6 +30,18 @@
         <field name="user_id" ref="base.user_root"/>
     </record>
 
+    <!-- Funzione 2b (2026-12-21): importa solo gli SKU di Amazon che in Odoo mancano -->
+    <record id="cron_import_missing" model="ir.cron">
+        <field name="name">Amazon Sync: Import prodotti mancanti</field>
+        <field name="model_id" ref="ke_amazon_sync.model_ke_amazon_sync_log"/>
+        <field name="state">code</field>
+        <field name="code">env['ke.amazon.sync.log']._cron_import_missing()</field>
+        <field name="interval_number">24</field>
+        <field name="interval_type">hours</field>
+        <field name="active">False</field>
+        <field name="user_id" ref="base.user_root"/>
+    </record>
+
     <!-- Funzione 3: Sync prezzi e quantità ogni N minuti -->
     <record id="cron_sync_prices_quantities" model="ir.cron">
         <field name="name">Amazon Sync: Prezzi e Quantità</field>

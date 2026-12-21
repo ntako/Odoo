@@ -52,7 +52,7 @@ class FakeSpApiClient:
     marketplace_id = None
 
     def __init__(self, parent_asin_by_asin=None, ean_by_asin=None, marketplace_id=None,
-                 image_url_by_asin=None, inventory_items=None, asin_by_sku=None):
+                 image_url_by_asin=None, inventory_items=None, asin_by_sku=None, rows_by_sku=None):
         # {asin_figlio: parent_asin} — un ASIN non presente qui risulta
         # "nessuna relazione di variante" (prodotto standalone agli occhi
         # del Catalog API), stesso comportamento di un ASIN reale senza
@@ -74,6 +74,8 @@ class FakeSpApiClient:
         self._inventory_items = inventory_items or []
         # {sku: asin} — risposta di get_listing_asin (righe del report senza ASIN).
         self._asin_by_sku = asin_by_sku or {}
+        # {sku: riga} — risposta di get_listing_report_row (import di singoli SKU).
+        self._rows_by_sku = rows_by_sku or {}
         # Override di istanza del default di classe (None): serve ai test
         # che hanno bisogno di un _current_marketplace() reale (es. un
         # marketplace "dedicato", non pooled) — passare qui lo stesso valore
@@ -112,6 +114,9 @@ class FakeSpApiClient:
         costruttore (asin_by_sku), None se assente."""
         self.asin_requests = getattr(self, 'asin_requests', []) + [sku]
         return (getattr(self, '_asin_by_sku', None) or {}).get(sku)
+
+    def get_listing_report_row(self, sku):
+        return self._rows_by_sku.get(sku)
 
     def get_catalog_item(self, asin):
         """Versione singola di get_catalog_items_batch — usata da

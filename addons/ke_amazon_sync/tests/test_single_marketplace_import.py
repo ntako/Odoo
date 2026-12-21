@@ -83,10 +83,10 @@ class TestSingleMarketplaceImport(TransactionCase):
         self.assertEqual(self.family.product_variant_ids, variants)
         self.assertFalse(self._template('B0ZZSPARDE'))
         self.assertEqual(self._listing('ZZS-A1').product_id, variants.filtered(lambda v: v.x_amazon_sku == 'ZZS-A1'))
-        # Prodotto singolo: resta singolo, nome italiano intatto, testo tedesco aggiunto.
+        # Prodotto singolo: resta singolo, scheda intatta (nemmeno il testo tedesco, dal 2026-12-21).
         self.assertEqual(self.simple.name, 'Forbici Test')
         self.assertFalse(self.simple.x_amazon_parent_asin)
-        self.assertIn('Schere', self.simple.with_context(lang='de_DE').name)
+        self.assertNotIn('Schere', self.simple.with_context(lang='de_DE').name)
         self.assertEqual(self._listing('ZZS-S1').product_id, self.simple.product_variant_id)
         # Prodotto a mano con lo stesso EAN: niente unione né archiviazione.
         self.assertTrue(self.manual.active)
@@ -115,15 +115,14 @@ class TestSingleMarketplaceImport(TransactionCase):
                           for v in family.product_variant_ids}, {sku: [size] for sku, size in sizes.items()})
         self.assertNotIn('ERRORE', log.log_lines)
 
-    def test_names_only_in_imported_language(self):
-        name = self.family.name
+    def test_names_only_on_new_families(self):
+        last_id = self.env['product.template'].search([], order='id desc', limit=1).id
         self._german_import()
-        self.env['ke.amazon.listing'].search([('marketplace_id', '=', self.it.id)]).write(
-            {'item_name': 'Canna Test Nuova'})
-        self.SyncEngine(self.env, None).recompute_family_names(only_marketplaces=self.de)
+        new = self.env['ke.amazon.sync.log']._new_families(last_id)
+        self.assertEqual(new, self._template('B0ZZSPARD4'))
+        self.SyncEngine(self.env, None).recompute_family_names(new)
         self.env.invalidate_all()
-        self.assertEqual(self.family.name, name)
-        self.assertIn('Angelrute', self.family.with_context(lang='de_DE').name)
+        self.assertNotIn('Angelrute', self.family.with_context(lang='de_DE').name)
 
     def test_normal_import_keeps_italian_name_on_promotion(self):
         """Import normale: il singolo diventa famiglia come prima, ma col nome italiano."""
@@ -164,9 +163,8 @@ class TestSingleMarketplaceImport(TransactionCase):
             params.set_param(f'ke_amazon_sync.{key}', 'idle')
         wizard = self.env['ke.amazon.full.import'].create({})
         self.assertEqual(wizard.marketplace_ids, self.it | self.de)
-        self.assertFalse(wizard.keep_structure)
+        self.assertTrue(wizard.keep_structure, 'sempre proposto')
         wizard.marketplace_ids = self.de
-        self.assertTrue(wizard.keep_structure, 'proposto quando non sono tutti')
         with no_commit(self.env), patch.object(SpApiClient, 'validate_credentials', lambda self: True), \
                 patch.object(type(Log), '_start_thread') as start:
             wizard.action_start()

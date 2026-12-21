@@ -14,6 +14,10 @@
                              help="Scarica i report degli annunci dei marketplace scelti, crea e abbina i prodotti, poi Import FNSKU. Circa 2 ore con tutti i marketplace. Solo letture da Amazon.">
                         <button name="%(ke_amazon_sync.action_amazon_full_import_wizard)d"
                                 string="Avvia Full Import" type="action" class="btn btn-secondary"/>
+                        <button name="%(ke_amazon_sync.action_amazon_full_import_wizard)d"
+                                string="Importa un prodotto" type="action" class="btn btn-secondary ms-2"
+                                context="{'default_mode': 'skus'}"
+                                help="Solo gli SKU che indichi, senza aspettare il report: pochi secondi."/>
                     </setting>
                     <setting string="Report Amazon"
                              help="Chiede ad Amazon un nuovo report (annunci, inventario…). I report scaricati sono in Amazon Sync → Registri → Report Amazon scaricati.">
