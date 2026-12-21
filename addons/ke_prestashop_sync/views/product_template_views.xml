@@ -4,10 +4,16 @@
     <record id="view_product_template_ps_form" model="ir.ui.view">
         <field name="name">product.template.ps.form</field>
         <field name="model">product.template</field>
-        <field name="inherit_id" ref="product.product_template_only_form_view"/>
+        <!-- Vista comune a prodotto e variante, come la scheda Amazon (2026-12-21). -->
+        <field name="inherit_id" ref="product.product_template_form_view"/>
         <field name="arch" type="xml">
             <xpath expr="//notebook" position="inside">
                 <page string="PrestaShop" name="prestashop_tab">
+                    <div class="alert alert-info" role="status"
+                         invisible="not is_product_variant or product_variant_count &lt;= 1">
+                        Sul sito la famiglia è un solo prodotto: pulsanti, collegamento e categorie di questa
+                        scheda valgono per tutte le varianti.
+                    </div>
                     <div class="mb-3">
                         <button name="action_ps_update_from_site"
                                 string="Aggiorna da sito"
@@ -22,10 +28,10 @@
                                 groups="stock.group_stock_manager"
                                 invisible="not ps_sync_enabled"
                                 help="Esporta solo questo prodotto: dati, prezzo, varianti, specifiche e giacenza. Se sul negozio non c'è, lo crea."
-                                confirm="Crea o aggiorna questo prodotto sul sito. Continuare?"/>
+                                confirm="Crea o aggiorna questo prodotto sul sito, con tutte le sue varianti. Continuare?"/>
                     </div>
                     <group>
-                        <group string="Collegamento">
+                        <group string="Collegamento" name="ps_link">
                             <field name="ps_product_id"/>
                             <field name="ps_sync_enabled"/>
                             <field name="ps_image_synced"/>
@@ -38,7 +44,7 @@
                             <field name="ps_extra_category_ids" widget="many2many_tags" options="{'no_create': True}"/>
                         </group>
                         <group string="Varianti PS" colspan="2"
-                               invisible="product_variant_count &lt;= 1">
+                               invisible="is_product_variant or product_variant_count &lt;= 1">
                             <field name="product_variant_ids" nolabel="1">
                                 <list string="Varianti">
                                     <field name="display_name" string="Variante"/>
@@ -53,5 +59,17 @@
         </field>
     </record>
 
+    <!-- Solo sulla variante: a cosa corrisponde sul negozio -->
+    <record id="view_product_product_ps_form" model="ir.ui.view">
+        <field name="name">product.product.ps.form</field>
+        <field name="model">product.product</field>
+        <field name="inherit_id" ref="product.product_normal_form_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//group[@name='ps_link']" position="inside">
+                <field name="ps_combination_id" readonly="1" invisible="product_variant_count &lt;= 1"/>
+                <field name="ps_variant_product_id" readonly="1" invisible="not ps_variant_product_id"/>
+            </xpath>
+        </field>
+    </record>
 
 </odoo>

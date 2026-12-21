@@ -31,3 +31,13 @@ class ProductProduct(models.Model):
         help='Prodotto PrestaShop separato che corrispondeva a questa variante prima che la famiglia '
              'fosse pubblicata con le combinazioni: disattivato dall\'export con redirect 301 alla famiglia.',
     )
+
+    # Pulsanti della scheda PrestaShop dalla variante: product.product eredita i campi del template, non i
+    # metodi. Sul sito la famiglia è un solo prodotto: agiscono sempre sul prodotto intero (2026-12-21).
+    def action_ps_update_from_site(self):
+        self.ensure_one()
+        return self.product_tmpl_id.action_ps_update_from_site()
+
+    def action_ps_update_on_site(self):
+        self.ensure_one()
+        return self.product_tmpl_id.action_ps_update_on_site()

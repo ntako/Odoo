@@ -2,6 +2,8 @@
 import json
 from unittest.mock import MagicMock, patch
 
+from lxml import etree
+
 from odoo.exceptions import UserError
 from odoo.tests.common import TransactionCase, tagged
 
@@ -51,6 +53,28 @@ class TestPsSyncNow(TransactionCase):
             log = Log.browse(tmpl.action_ps_update_from_site()['res_id'])
             self.assertEqual((log.job_method, json.loads(log.job_kwargs)),
                              ('refresh_products_from_ps', {'product_ids': tmpl.ids}))
+
+    def test_variant_buttons_act_on_the_whole_product(self):
+        """Scheda PrestaShop sulla variante: stessi pulsanti, sempre sul prodotto intero (2026-12-21)."""
+        Log = self.env['ke.prestashop.sync.log']
+        Log.search([('state', 'in', ('queued', 'running'))]).state = 'cancelled'
+        attr = self.env['product.attribute'].create({
+            'name': 'ZZS Peso', 'value_ids': [(0, 0, {'name': n}) for n in ('A', 'B')]})
+        family = self.env['product.template'].create({
+            'name': 'ZZ Famiglia', 'list_price': 5,
+            'attribute_line_ids': [(0, 0, {'attribute_id': attr.id, 'value_ids': [(6, 0, attr.value_ids.ids)]})]})
+        variant = family.product_variant_ids[1]
+        view = self.env.ref('product.product_normal_form_view')
+        arch = etree.fromstring(self.env['product.product'].with_user(self.env.ref('base.user_admin')).get_view(
+            view.id, 'form')['arch'])
+        page = arch.xpath("//page[@name='prestashop_tab']")[0]
+        self.assertTrue(page.xpath(".//field[@name='ps_combination_id']"))
+        with patch.object(type(Log), '_get_client', lambda s, **k: True), \
+                patch.object(self.env.cr, 'commit', lambda: None):
+            for name in ('action_ps_update_on_site', 'action_ps_update_from_site'):
+                self.assertTrue(page.xpath(f".//button[@name='{name}']"), name)
+                log = Log.browse(getattr(variant, name)()['res_id'])
+                self.assertEqual(json.loads(log.job_kwargs), {'product_ids': family.ids})
 
     def test_refresh_fills_only_empty_fields(self):
         tmpl = self.env['product.template'].create({'name': 'ZZ Sito', 'default_code': 'ZZS2', 'list_price': 0})

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- Scheda PrestaShop subito dopo Amazon, su prodotto e variante. Sta qui perché i due moduli non si
+         conoscono; priorità alta: va applicata dopo le viste che creano le due schede. -->
+    <record id="view_product_template_ps_after_amazon" model="ir.ui.view">
+        <field name="name">product.template.ps.after.amazon</field>
+        <field name="model">product.template</field>
+        <field name="inherit_id" ref="product.product_template_form_view"/>
+        <field name="priority">99</field>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='amazon_tab']" position="after">
+                <xpath expr="//page[@name='prestashop_tab']" position="move"/>
+            </xpath>
+        </field>
+    </record>
+
+</odoo>

@@ -1,6 +1,6 @@
 {
     'name': 'KE Amazon ↔ PrestaShop',
-    'version': '19.0.1.2.0',
+    'version': '19.0.1.3.0',
     'category': 'Inventory/Configuration',
     'summary': 'Categoria PrestaShop per categoria Amazon (modulo ponte)',
     'description': """
@@ -10,11 +10,13 @@ delle categorie Amazon e nel file di import; il prodotto con una categoria
 Amazon mappata va in quella categoria PS, altrimenti vale la mappatura della
 categoria Odoo. Con scorta unica (stesso magazzino per Amazon FBM e per il sito)
 gli ordini PrestaShop si importano prima di inviare le quantità ad Amazon.
+Scheda PrestaShop subito dopo la scheda Amazon, su prodotto e variante.
 """,
     'author': 'KE',
     'depends': ['ke_amazon_sync', 'ke_prestashop_sync'],
     'data': [
         'views/amazon_category_map_views.xml',
+        'views/product_template_views.xml',
     ],
     'auto_install': True,
     'installable': True,
