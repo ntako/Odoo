@@ -1,6 +1,6 @@
 {
     'name': 'KE Cerca merce',
-    'version': '19.0.1.3.0',
+    'version': '19.0.1.4.0',
     'category': 'Inventory/Inventory',
     'summary': 'Dal telefono: codice a barre con la fotocamera, dove sta la merce, giacenza e prezzo',
     'description': """
@@ -19,6 +19,11 @@ se c'è ke_amazon_sync, SKU, FNSKU e ASIN delle inserzioni Amazon.
 "Cerca per" limita la ricerca all'EAN o allo SKU/codice (basta una parte); se
 più prodotti hanno lo stesso codice compaiono tutti, con codice ed EAN.
 
+"Arrivo merce" (2026-12-21): si sceglie il ricevimento e si leggono i codici, con
+la fotocamera o con un lettore. L'EAN del pezzo conta 1, quello di un imballo
+("Confezione da 10") conta i suoi pezzi; un EAN sconosciuto si registra lì. Alla
+fine le quantità contate passano al ricevimento, che si conferma come sempre.
+
 La fotocamera funziona solo sul telefono, con il sito in https.
 """,
     'author': 'KE',
@@ -26,10 +31,13 @@ La fotocamera funziona solo sul telefono, con il sito in https.
     'data': [
         'security/ir.model.access.csv',
         'views/stock_lookup_views.xml',
+        'views/stock_arrival_views.xml',
     ],
     'assets': {
         'web.assets_backend': [
             'ke_stock_lookup/static/src/js/stock_lookup_lines.js',
+            'ke_stock_lookup/static/src/js/scan_field.js',
+            'ke_stock_lookup/static/src/xml/scan_field.xml',
         ],
     },
     'installable': True,

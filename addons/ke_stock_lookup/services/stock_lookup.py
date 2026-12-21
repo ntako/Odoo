@@ -16,8 +16,15 @@ def _ean_variants(code):
     return out
 
 
+def packagings_by_ean(env, code):
+    """Imballi (product.uom: prodotto + "Confezione da N") con questo EAN (2026-12-21)."""
+    return env['product.uom'].search([('barcode', 'in', _ean_variants(code))]).filtered('product_id.active')
+
+
 def _by_ean(env, code):
-    return env['product.product'].search([('barcode', 'in', _ean_variants(code))])
+    """Per EAN del pezzo o di un suo imballo."""
+    return env['product.product'].search([('barcode', 'in', _ean_variants(code))]) \
+        | packagings_by_ean(env, code).product_id
 
 
 def _by_sku(env, code):

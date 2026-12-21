@@ -33,6 +33,7 @@
                         <group>
                             <field name="default_code"/>
                             <field name="barcode"/>
+                            <field name="packagings" invisible="not packagings"/>
                             <field name="warehouse_id"/>
                             <field name="total_qty"/>
                             <field name="other_stock" invisible="not other_stock"/>

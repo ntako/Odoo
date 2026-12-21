@@ -35,6 +35,7 @@ class StockLookup(models.TransientModel):
     image = fields.Image(related='product_id.image_512', string='Immagine')
     default_code = fields.Char(related='product_id.default_code', string='Codice')
     barcode = fields.Char(related='product_id.barcode', string='EAN')
+    packagings = fields.Char('Imballi', compute='_compute_packagings')
     warehouse_id = fields.Many2one('stock.warehouse', 'Magazzino', readonly=True,
                                    default=lambda self: svc.physical_warehouse(self.env))
     total_qty = fields.Float('Qtà nel magazzino', digits='Product Unit', compute='_compute_info')
@@ -69,6 +70,12 @@ class StockLookup(models.TransientModel):
         # il messaggio ("Salvato: ...") si toglie solo quando si cerca un altro prodotto (2026-12-18).
         if self.product_id.id != self.env.context.get('default_product_id'):
             self.message = False
+
+    @api.depends('product_id')
+    def _compute_packagings(self):
+        for wiz in self:
+            wiz.packagings = ' · '.join(f'{p.uom_id.name} (EAN {p.barcode})'
+                                        for p in wiz.product_id.product_uom_ids) or False
 
     @api.depends('product_id', 'warehouse_id')
     def _compute_info(self):

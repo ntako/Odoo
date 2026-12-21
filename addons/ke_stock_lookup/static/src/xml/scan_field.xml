@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="ke_stock_lookup.ScanCodeField">
+        <div class="d-flex gap-2 w-100" t-if="!props.readonly">
+            <input t-ref="input" type="text" class="o_input form-control-lg" autocomplete="off"
+                   t-att-id="props.id" t-att-placeholder="props.placeholder" t-on-keydown="onKeydown"/>
+            <button t-if="canScan" type="button" class="btn btn-primary btn-lg" title="Fotocamera"
+                    t-on-click="onCamera"><i class="fa fa-camera" role="img" aria-label="Fotocamera"/></button>
+        </div>
+    </t>
+</templates>
