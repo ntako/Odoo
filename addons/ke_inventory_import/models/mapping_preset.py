@@ -203,6 +203,24 @@ class InventoryMappingPreset(models.Model):
         })
 
 
+    @api.model
+    def _ke_create_purefishing_pack_preset(self):
+        """
+        Confezioni Pure Fishing (2026-12-21), dallo stesso file dell'arricchimento: "Trade Pack Qty" pezzi e "UPC for
+        Case Pack". Un preset a parte, così si caricano senza riscrivere testi, specifiche e prezzi. Creato una volta.
+        """
+        name = 'Pure Fishing EMEA (confezioni)'
+        if self.search_count([('name', '=', name)]):
+            return
+        fields_ = [('SAP', 'default_code'), ('EAN/UPC', 'barcode'), ('Trade Pack Qty', '_pack_content'),
+                   ('UPC for Case Pack', '_pack_ean')]
+        self.create({
+            'name': name, 'delimiter': ';', 'enrich_only': True, 'code_prefix': 'PFS-', 'match_ean': True,
+            'spec_text_lang': 'en_GB', 'weight_unit': 'kg', 'volume_unit': 'cm',
+            'line_ids': [(0, 0, {'csv_column': c, 'target': tgt, 'sequence': 10 * i})
+                         for i, (c, tgt) in enumerate(fields_, 1)],
+        })
+
     # Altri fornitori (2026-11-20, file in docs/Fornitori): nessun codice famiglia tranne C4 (righe di
     # intestazione "Modello"); niente specifiche né testi in più lingue. Costo = prezzo di listino.
     _SUPPLIER_PRESETS = [

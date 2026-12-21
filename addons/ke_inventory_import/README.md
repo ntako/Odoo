@@ -300,6 +300,19 @@ immagini, 940 articoli su 1.405. Rilanciare il file le aggiunge ai prodotti già
 Preset creati all'installazione: Pure Fishing EMEA, Trabucco, Tubertini, Lineaeffe, C4 / H.Dessault (file
 in `docs/Fornitori`).
 
+## Confezioni dai listini (2026-12-21)
+
+Giacenza e costo sono sempre al pezzo; la confezione è un imballo di Odoo ("Confezione da N", serve "Unità di misura
+e imballi" nelle impostazioni di Magazzino). L'arricchimento la aggiunge al prodotto, senza mai togliere quelle che ci sono:
+
+- `_pack_qty`: pezzi a cui si riferisce il **prezzo** del file: divide il prezzo e crea la confezione (Trabucco dalla
+  descrizione: "/6b", "*10bl", "*10 bob", "x10conf", "yds/5"; C4 dalla colonna UM).
+- `_pack_content`: pezzi della confezione quando il prezzo è già al pezzo: crea la confezione e basta.
+- `_pack_ean`: EAN della confezione, letto poi da "Arrivo merce" (`ke_stock_lookup`). Non si registra se è quello del
+  pezzo o se è già di un altro articolo (il riepilogo li conta).
+
+Il preset "Pure Fishing EMEA (confezioni)" carica solo queste ("Trade Pack Qty", "UPC for Case Pack") dal file dell'arricchimento.
+
 ## Giacenze e costi dal magazzino (2026-11-24)
 
 Modalità **"Giacenze e costi dal magazzino"** (`models/stock_cost.py`), per il file del magazzino

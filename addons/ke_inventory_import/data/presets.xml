@@ -4,6 +4,8 @@
     <function model="inventory.mapping.preset" name="_ke_create_purefishing_enrich_preset"/>
     <!-- Famiglia del fornitore (2026-11-20): aggiunta anche al preset già esistente. -->
     <function model="inventory.mapping.preset" name="_ke_add_purefishing_family_lines"/>
+    <!-- Confezioni Pure Fishing (2026-12-21): pezzi ed EAN della confezione. -->
+    <function model="inventory.mapping.preset" name="_ke_create_purefishing_pack_preset"/>
     <!-- Trabucco, Tubertini, Lineaeffe, C4 (2026-11-20): creati una volta, poi modificabili. -->
     <function model="inventory.mapping.preset" name="_ke_create_supplier_presets"/>
     <!-- Specifiche dalla descrizione (2026-11-28): anche nei preset già esistenti. -->

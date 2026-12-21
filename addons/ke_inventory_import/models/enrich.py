@@ -104,6 +104,62 @@ def _ean_taken(env, ean, variant):
         or env['product.uom'].search_count([('barcode', 'in', forms)], limit=1))
 
 
+class _Packagings:
+    """
+    Imballi di Odoo dai listini (2026-12-21): unità "Confezione da N" fra gli imballi del prodotto (per ordinare a
+    confezioni) e, se il file lo ha, il suo EAN (product.uom: lo legge "Arrivo merce", ke_stock_lookup). Si aggiunge
+    e basta: imballi ed EAN già presenti, anche registrati a mano, non si cambiano né si tolgono.
+    """
+
+    def __init__(self, env, dry_run):
+        self.env, self.dry_run = env, dry_run
+        self.uoms = {}                     # (unità del prodotto, pezzi) → id dell'unità "Confezione da N"
+        self.added, self.eans, self.taken = set(), set(), {}
+
+    def _uom(self, base, number):
+        key = (base.id, number)
+        if key not in self.uoms:
+            Uom = self.env['uom.uom']
+            found = Uom.search([('relative_uom_id', '=', base.id)]).filtered(
+                lambda u: abs(u.relative_factor - number) < 1e-6)[:1]
+            if not found and not self.dry_run:
+                found = Uom.create({'name': f'Confezione da {number}', 'relative_factor': number,
+                                    'relative_uom_id': base.id})
+            if not found:
+                return found               # solo verifica: unità ancora da creare
+            self.uoms[key] = found.id
+        return self.env['uom.uom'].browse(self.uoms[key])
+
+    def add(self, variant, number, ean):
+        tmpl = variant.product_tmpl_id
+        uom = self._uom(tmpl.uom_id, number)
+        if not uom or uom not in tmpl.uom_ids:
+            self.added.add((tmpl.id, number))   # l'imballo è del prodotto: uno per tutta la famiglia
+            if not self.dry_run:
+                tmpl.uom_ids |= uom
+        digits = re.sub(r'\D', '', ean or '')
+        if len(digits) not in (8, 12, 13, 14) or digits.lstrip('0') == (variant.barcode or '').lstrip('0'):
+            return                         # niente EAN, o lo stesso del pezzo: "Arrivo merce" chiede quale dei due è
+        if digits in variant.product_uom_ids.mapped('barcode') or (variant.id, digits) in self.eans:
+            return
+        if _ean_taken(self.env, digits, self.env['product.product']):
+            self.taken[digits] = variant.default_code or variant.display_name
+            return
+        self.eans.add((variant.id, digits))
+        if not self.dry_run:
+            self.env['product.uom'].create({'product_id': variant.id, 'uom_id': uom.id, 'barcode': digits})
+
+    def summary(self):
+        if not (self.added or self.eans or self.taken):
+            return []
+        out = [f'Confezioni {"da aggiungere" if self.dry_run else "aggiunte"} ai prodotti: {len(self.added)}; '
+               f'EAN di confezione {"da registrare" if self.dry_run else "registrati"}: {len(self.eans)}']
+        if self.taken:
+            out.append(f'EAN di confezione già usati da un altro articolo, non registrati: {len(self.taken)} (es. '
+                       + ', '.join(f'{e} ({c})' for e, c in list(self.taken.items())[:10]) + ')')
+        return out
+
+
 def _supplier_index(env, tag):
     """Codice fornitore (della variante, per questo fornitore) → varianti attive."""
     out = {}
@@ -140,7 +196,7 @@ def _pack(row, lines):
     """
     Pezzi della confezione a cui si riferisce il prezzo (2026-11-27): un numero, la sigla C4 "UM" ("CF4", "C10";
     "PZ" e "CP" = coppia restano 1), o la descrizione Trabucco "mt.300/6b" (6 bobine), "*10b/10pcs" o "10bx15pz" (10
-    bustine). Altrimenti 1.
+    bustine), "*10bl" (blister), "*10 bob", "x10conf", "500yds/5" e "300yds*6" (bobine). Altrimenti 1.
     """
     for line in lines:
         text = _value(row, line).strip()
@@ -153,6 +209,14 @@ def _pack(row, lines):
         # "10bx15pz", "10b/150mt", "*6bx250mt", "3pcsx10b"; "1BB" (cuscinetti) no. C4 UM: "CF4", "C10".
         match = (re.search(r'(?:(?<![\w.,])|(?<=[xX]))(\d{1,3})\s*b(?![a-wyz])', text, re.I)
                  or re.fullmatch(r'(?:CF|C|CONF\.?)\s*(\d+)', text, re.I))
+        if match and int(match.group(1)) > 1:
+            return int(match.group(1))
+        # Trabucco, sigle per esteso (2026-12-21): "*10bl.*5hx", "2pcsX5bl", "mt.150*10 bob", "mt1000*6bob/012",
+        # "2pzx10conf", "500yds/5*30lb", "300yds*6". Bobine solo dopo "*": "MULINELLO 1B.B. 2BOB" ha 2 bobine sue.
+        match = (re.search(r'(?:(?<![\w.,/])|(?<=[xX]))(\d{1,3})\s*bl\b', text, re.I)
+                 or re.search(r'\*\s*(\d{1,3})\s*bob\b', text, re.I)
+                 or re.search(r'(?<=x)(\d{1,3})\s*conf\b', text, re.I)
+                 or re.search(r'\dyds\s*[/*]\s*(\d{1,2})\s*(?=\*|$)', text, re.I))
         if match and int(match.group(1)) > 1:
             return int(match.group(1))
         # Trabucco "* 10pcs" senza bustine (scatola da 10, si vende il pezzo): solo da 4 in su, "2pcs" è un set.
@@ -286,6 +350,8 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
     # Listini lordi (2026-11-27): il prezzo del file diviso per i pezzi della confezione è il prezzo della riga di
     # listino; lo sconto del fornitore (o del suo gruppo) va nella riga, e il costo stimato è il netto.
     pack_lines, group_lines = lines_by('_pack_qty'), lines_by('_discount_group')
+    content_lines, pack_ean_lines = lines_by('_pack_content'), lines_by('_pack_ean')
+    packagings = _Packagings(env, dry_run)
     base_discount = _discount(options.get('supplier_discount'))
     discount_rules = _discount_rules(options.get('discount_rules'))
     packed_rows = ruled_rows = 0
@@ -419,6 +485,8 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
         brand_name = first_value(row, brand_lines, _value) or options.get('brand_name') or ''
         cost = next((c for c in (_price(_value(row, l)) for l in cost_lines) if c is not None), None)
         gross, discount = None, 0.0
+        content = _pack(row, content_lines or pack_lines)
+        pack_ean = next((v for v in (_value(row, l).strip() for l in pack_ean_lines) if v), '')
         if cost:
             pack = _pack(row, pack_lines)
             discount, ruled = discount_for(row)
@@ -446,6 +514,8 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
                 renamed[variant.id] = (variant.default_code or raw, item_name)
                 if not dry_run:
                     _replace_code_name(tmpl, variant, item_name, raw)
+            if content > 1:
+                packagings.add(variant, content, pack_ean)
             first = tmpl.id not in seen
             seen.add(tmpl.id)
             if supplier_name:
@@ -624,6 +694,7 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
         summary.append(f'Prezzi del listino: {packed_rows} righe divise per i pezzi della confezione; sconto del '
                        f'fornitore {base_discount:g}%' + (f', sconto del gruppo su {ruled_rows} righe '
                        f'({len(discount_rules)} gruppi)' if discount_rules else '') + '; costo stimato = netto')
+    summary += packagings.summary()
     if vendor:
         summary.append(f'Listino fornitore {vendor.name}: righe {"da creare" if dry_run else "create"} {len(sellers_created)}, '
                        f'{"da aggiornare" if dry_run else "aggiornate"} {len(sellers_updated - sellers_created)} (prezzo o codice del fornitore)')

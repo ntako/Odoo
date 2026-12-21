@@ -2,7 +2,7 @@ import csv
 import io
 from unittest.mock import patch
 
-from odoo.tests import TransactionCase, tagged
+from odoo.tests import Form, TransactionCase, tagged
 
 from odoo.addons.ke_inventory_import.models.enrich import do_enrich
 
@@ -418,7 +418,14 @@ class TestEnrichVendorPricelist(TransactionCase):
                  'SF XPS SURF TAPER LINE SC*6bx250mt*0,20/0,50', 'PROSURF MINI-TRAVE IMPACT*SMALL*3pcsx10b',
                  'mt.1000/2b*0,40', 'MUL.JADE-LINE RD 1BB C/FILO M.10', 'VIGOR CARP 1B.B. 2BOB', 'AIRTEK * 30/L * 10pcs',
                  'GENIUS * P/ROUBA SIMPLE 2pcs', 'METHOD M/20gr*2pcsX5bl')
-        self.assertEqual([_pack({'UM': d}, line) for d in descs], [10, 10, 6, 10, 2, 1, 1, 10, 1, 1])
+        self.assertEqual([_pack({'UM': d}, line) for d in descs], [10, 10, 6, 10, 2, 1, 1, 10, 1, 5])
+        # Sigle per esteso (2026-12-21): blister, bobine, confezioni; "2BOB" di un mulinello no.
+        descs = ('TREBLE HOOKS*RED*10bl.*5hx#2/0', 'AERO SP. LD METHOD MOULD*S*10bl', 'MAZZ. CEFALO 1 N.5 AMI 10bl*5hx#02',
+                 'S-FORCE SINKING mt. 300*5 bob*0,20', 'DIAM.RACE-PRO mt1000*6bob/012', 'TRIUMPH LINE 0,12* 10 bob',
+                 'XPS POLE POTS SET*2pzx10conf', 'K-KARP DT POWER BRAID*500yds/5*30lb/0.24',
+                 'K-KARP DT POWER BRAID*1500yds/1*30lb/0.24', 'CG * XPOWER BRAIDED *80lbs/300yds*6',
+                 'R. AREA GAME HOOK * 10130BL * 10bx15pz * 06', 'DYNA-TEX FUSION*110yds/10b*0.20/15lb', 'KIT 3 pz CARP 46T')
+        self.assertEqual([_pack({'UM': d}, line) for d in descs], [10, 10, 10, 5, 6, 10, 10, 5, 1, 6, 10, 10, 1])
         text = ('Codice;Prezzo;Descrizione;Gruppo\n'
                 '1;50;HISASHI HOOK 10026 * 04*0.26/200FC*10b/10pcs;TR-080\n'
                 '2;65,40;SF XPS SURF CAST. mt. 300/6b * 0,18;TR-090\n'
@@ -437,6 +444,56 @@ class TestEnrichVendorPricelist(TransactionCase):
         again = self._run_gross(text, dry_run=True)
         self.assertIn('righe da creare 0, da aggiornare 0', again)
         self.assertIn('Costi da scrivere (varianti): 0', again)
+
+    def test_packagings_from_price_list(self):
+        """Confezioni dal listino (2026-12-21): imballo sul prodotto, prezzo di una confezione = prezzo del file."""
+        text = ('Codice;Prezzo;Descrizione;Gruppo\n'
+                '1;23;T-FORCE COMP. STRONG mt 25*10 bob*0,08;TR-090\n3;20;Canna;TR-050\n')
+        self.assertIn('Confezioni da aggiungere ai prodotti: 1; EAN di confezione da registrare: 0',
+                      self._run_gross(text, dry_run=True))
+        self.assertFalse(self.new.uom_ids)
+        self.assertIn('Confezioni aggiunte ai prodotti: 1', self._run_gross(text))
+        pack = self.new.uom_ids
+        self.assertEqual((pack.name, pack.relative_factor, pack.relative_uom_id), ('Confezione da 10', 10, self.new.uom_id))
+        self.assertFalse(self.manual.uom_ids, 'canna: nessuna confezione')
+        self.env.user.group_ids |= self.env.ref('uom.group_uom')
+        order = self.env['purchase.order'].create({'partner_id': self.vendor.id})
+        with Form(order) as form, form.order_line.new() as line:
+            line.product_id = self.new
+            line.product_uom_id = pack
+            self.assertEqual((line.price_unit, line.discount), (23.0, 65.0), 'come nel listino e in fattura')
+        self.assertNotIn('Confezioni', self._run_gross(text), 'seconda volta: niente da fare')
+
+    def _run_packs(self, text, dry_run=False):
+        job = self.env['inventory.import.job'].create({'enrich_only': True, 'delimiter': ';', 'dry_run': dry_run})
+        preset = self.env['inventory.mapping.preset'].search([('name', '=', 'Pure Fishing EMEA (confezioni)')])
+        do_enrich(job, self.env, text, dict(
+            delimiter=';', enrich_only=True, dry_run=dry_run, match_ean=True, spec_text_lang='en_GB',
+            weight_unit='kg', volume_unit='cm', code_prefix='ZZV-',
+            enrich_mapping=[{'column': l.csv_column, 'target': l.target, 'default': '', 'spec': '', 'lang': ''}
+                            for l in preset.line_ids]), self.env.cr)
+        return job.error_log
+
+    def test_pack_eans(self):
+        """EAN della confezione da una colonna: mai quello del pezzo, di un altro articolo, o di una "da 1"."""
+        self.new.barcode = '028632022740'
+        self.manual.barcode = '8000000000019'
+        cost = self.new.standard_price
+        text = ('SAP;EAN/UPC;Trade Pack Qty;UPC for Case Pack\n'
+                '1;028632022740;6;30028632022741\n2;;5;8000000000019\n3;8000000000019;1;18000000000016\n')
+        dry = self._run_packs(text, dry_run=True)
+        self.assertIn('Confezioni da aggiungere ai prodotti: 2; EAN di confezione da registrare: 1', dry)
+        self.assertFalse(self.new.product_uom_ids)
+        log = self._run_packs(text)
+        self.assertIn('EAN di confezione già usati da un altro articolo, non registrati: 1 (es. 8000000000019 (ZZV-2))', log)
+        link = self.new.product_uom_ids
+        self.assertEqual((link.barcode, link.uom_id.relative_factor), ('30028632022741', 6))
+        self.assertFalse(self.manual.product_uom_ids | self.listed.product_uom_ids)
+        self.assertFalse(self.manual.uom_ids)
+        self.assertEqual(self.new.standard_price, cost, 'solo confezioni: i costi non cambiano')
+        again = self._run_packs(text)
+        self.assertIn('ai prodotti: 0; EAN di confezione registrati: 0', again)
+        self.assertEqual(self.new.product_uom_ids, link)
 
     def test_symbol_codes_are_skipped(self):
         """Fotolistino C4 (2026-11-27): "-" al posto del codice non abbina un articolo "ZZV--"."""
