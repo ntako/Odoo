@@ -115,6 +115,7 @@ class _Packagings:
         self.env, self.dry_run = env, dry_run
         self.uoms = {}                     # (unità del prodotto, pezzi) → id dell'unità "Confezione da N"
         self.added, self.eans, self.taken = set(), set(), {}
+        self.other_qty = {}                # EAN già del prodotto con un'altra confezione: (codice, ora, file)
 
     def _uom(self, base, number):
         key = (base.id, number)
@@ -132,12 +133,19 @@ class _Packagings:
 
     def add(self, variant, number, ean):
         tmpl = variant.product_tmpl_id
+        digits = re.sub(r'\D', '', ean or '')
+        # EAN già registrato su questo prodotto con un'altra quantità (2026-12-22): si lascia com'è e si segnala,
+        # senza aggiungere una confezione "da N" senza EAN (in "Arrivo merce" farebbe chiedere a ogni pezzo).
+        known = variant.product_uom_ids.filtered(lambda p: p.barcode == digits)[:1] if digits else None
+        if known and abs(known.uom_id.relative_factor - number) > 1e-6:
+            self.other_qty[digits] = (variant.default_code or variant.display_name,
+                                      int(known.uom_id.relative_factor), number)
+            return
         uom = self._uom(tmpl.uom_id, number)
         if not uom or uom not in tmpl.uom_ids:
             self.added.add((tmpl.id, number))   # l'imballo è del prodotto: uno per tutta la famiglia
             if not self.dry_run:
                 tmpl.uom_ids |= uom
-        digits = re.sub(r'\D', '', ean or '')
         if len(digits) not in (8, 12, 13, 14) or digits.lstrip('0') == (variant.barcode or '').lstrip('0'):
             return                         # niente EAN, o lo stesso del pezzo: "Arrivo merce" chiede quale dei due è
         if digits in variant.product_uom_ids.mapped('barcode') or (variant.id, digits) in self.eans:
@@ -150,13 +158,18 @@ class _Packagings:
             self.env['product.uom'].create({'product_id': variant.id, 'uom_id': uom.id, 'barcode': digits})
 
     def summary(self):
-        if not (self.added or self.eans or self.taken):
+        if not (self.added or self.eans or self.taken or self.other_qty):
             return []
         out = [f'Confezioni {"da aggiungere" if self.dry_run else "aggiunte"} ai prodotti: {len(self.added)}; '
                f'EAN di confezione {"da registrare" if self.dry_run else "registrati"}: {len(self.eans)}']
         if self.taken:
             out.append(f'EAN di confezione già usati da un altro articolo, non registrati: {len(self.taken)} (es. '
                        + ', '.join(f'{e} ({c})' for e, c in list(self.taken.items())[:10]) + ')')
+        if self.other_qty:
+            out.append(f'EAN di confezione già registrati con un\'altra quantità, lasciati com\'erano: '
+                       f'{len(self.other_qty)} (es. ' + ', '.join(
+                           f'{e} ({c}: da {old}, nel file da {new})'
+                           for e, (c, old, new) in list(self.other_qty.items())[:10]) + ')')
         return out
 
 
@@ -351,6 +364,12 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
     # listino; lo sconto del fornitore (o del suo gruppo) va nella riga, e il costo stimato è il netto.
     pack_lines, group_lines = lines_by('_pack_qty'), lines_by('_discount_group')
     content_lines, pack_ean_lines = lines_by('_pack_content'), lines_by('_pack_ean')
+    # Più confezioni per riga (2026-12-22, Pure Fishing: scatola e cartone): la 1ª colonna dei pezzi va con la 1ª
+    # colonna degli EAN, la 2ª con la 2ª. Con una sola colonna dei pezzi, come prima: il primo EAN non vuoto.
+    if len(content_lines) > 1:
+        pack_pairs = [([c], [e] if e else []) for c, e in zip(content_lines, pack_ean_lines + [None] * len(content_lines))]
+    else:
+        pack_pairs = [(content_lines or pack_lines, pack_ean_lines)]
     packagings = _Packagings(env, dry_run)
     base_discount = _discount(options.get('supplier_discount'))
     discount_rules = _discount_rules(options.get('discount_rules'))
@@ -485,8 +504,8 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
         brand_name = first_value(row, brand_lines, _value) or options.get('brand_name') or ''
         cost = next((c for c in (_price(_value(row, l)) for l in cost_lines) if c is not None), None)
         gross, discount = None, 0.0
-        content = _pack(row, content_lines or pack_lines)
-        pack_ean = next((v for v in (_value(row, l).strip() for l in pack_ean_lines) if v), '')
+        row_packs = [(_pack(row, c_lines), next((v for v in (_value(row, l).strip() for l in e_lines) if v), ''))
+                     for c_lines, e_lines in pack_pairs]
         if cost:
             pack = _pack(row, pack_lines)
             discount, ruled = discount_for(row)
@@ -514,8 +533,9 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
                 renamed[variant.id] = (variant.default_code or raw, item_name)
                 if not dry_run:
                     _replace_code_name(tmpl, variant, item_name, raw)
-            if content > 1:
-                packagings.add(variant, content, pack_ean)
+            for content, pack_ean in row_packs:
+                if content > 1:
+                    packagings.add(variant, content, pack_ean)
             first = tmpl.id not in seen
             seen.add(tmpl.id)
             if supplier_name:

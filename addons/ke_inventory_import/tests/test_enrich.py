@@ -479,7 +479,7 @@ class TestEnrichVendorPricelist(TransactionCase):
         self.new.barcode = '028632022740'
         self.manual.barcode = '8000000000019'
         cost = self.new.standard_price
-        text = ('SAP;EAN/UPC;Trade Pack Qty;UPC for Case Pack\n'
+        text = ('SAP;EAN/UPC;Case Quantity;UPC for Case Pack\n'
                 '1;028632022740;6;30028632022741\n2;;5;8000000000019\n3;8000000000019;1;18000000000016\n')
         dry = self._run_packs(text, dry_run=True)
         self.assertIn('Confezioni da aggiungere ai prodotti: 2; EAN di confezione da registrare: 1', dry)
@@ -494,6 +494,47 @@ class TestEnrichVendorPricelist(TransactionCase):
         again = self._run_packs(text)
         self.assertIn('ai prodotti: 0; EAN di confezione registrati: 0', again)
         self.assertEqual(self.new.product_uom_ids, link)
+
+    def test_case_and_carton(self):
+        """Pure Fishing (2026-12-22): scatola e cartone nella stessa riga, ognuno con i suoi pezzi."""
+        self.new.barcode = '028632022740'
+        text = ('SAP;EAN/UPC;Trade Pack Qty;Case Quantity;UPC for Case Pack;Carton Quantity;UPC for Carton\n'
+                '1;028632022740;3;6;30028632022741;144;20028632022744\n')
+        log = self._run_packs(text)
+        self.assertIn('Confezioni aggiunte ai prodotti: 2; EAN di confezione registrati: 2', log)
+        self.assertEqual({(l.barcode, l.uom_id.relative_factor) for l in self.new.product_uom_ids},
+                         {('30028632022741', 6), ('20028632022744', 144)}, '"Trade Pack Qty" non conta')
+        self.assertEqual(sorted(self.new.uom_ids.mapped('relative_factor')), [6, 144])
+
+    def test_pack_ean_other_qty(self):
+        """EAN già registrato con un'altra quantità: si lascia, si segnala, e niente confezione "da N" senza EAN."""
+        self.new.barcode = '028632022740'
+        five = self.env['uom.uom'].create({'name': 'Confezione da 5', 'relative_factor': 5,
+                                           'relative_uom_id': self.new.uom_id.id})
+        self.new.product_tmpl_id.uom_ids = five
+        link = self.env['product.uom'].create({'product_id': self.new.id, 'uom_id': five.id,
+                                               'barcode': '30028632022741'})
+        text = 'SAP;EAN/UPC;Case Quantity;UPC for Case Pack\n1;028632022740;10;30028632022741\n'
+        log = self._run_packs(text, dry_run=True)
+        self.assertIn('già registrati con un\'altra quantità, lasciati com\'erano: 1 (es. 30028632022741 (ZZV-1: da 5, '
+                      'nel file da 10))', log)
+        self._run_packs(text)
+        self.assertEqual((self.new.product_uom_ids, link.uom_id, self.new.uom_ids), (link, five, five))
+
+    def test_pack_preset_upgrade(self):
+        """Il preset del 2026-12-21 ("Trade Pack Qty") si aggiorna; uno cambiato a mano no."""
+        Preset = self.env['inventory.mapping.preset']
+        preset = Preset.search([('name', '=', 'Pure Fishing EMEA (confezioni)')])
+        old = Preset._PF_PACK_FIELDS_OLD
+        preset.line_ids = [(5, 0, 0)] + [(0, 0, {'csv_column': c, 'target': g, 'sequence': i}) for i, (c, g) in
+                                         enumerate(old, 1)]
+        Preset._ke_create_purefishing_pack_preset()
+        self.assertEqual([(l.csv_column, l.target) for l in preset.line_ids.sorted('sequence')],
+                         Preset._PF_PACK_FIELDS)
+        preset.line_ids[-1].unlink()
+        changed = [(l.csv_column, l.target) for l in preset.line_ids]
+        Preset._ke_create_purefishing_pack_preset()
+        self.assertEqual([(l.csv_column, l.target) for l in preset.line_ids], changed)
 
     def test_symbol_codes_are_skipped(self):
         """Fotolistino C4 (2026-11-27): "-" al posto del codice non abbina un articolo "ZZV--"."""

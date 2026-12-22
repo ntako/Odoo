@@ -203,22 +203,34 @@ class InventoryMappingPreset(models.Model):
         })
 
 
+    # Confezioni Pure Fishing: "Case Quantity" e "Carton Quantity" sono in pezzi (BTBP2 Trout Bait: scatola 6, cartone
+    # 144). Fino al 2026-12-21 il preset usava "Trade Pack Qty" (multiplo d'ordine), diverso dalla scatola in ~1.000 righe.
+    _PF_PACK_FIELDS = [('SAP', 'default_code'), ('EAN/UPC', 'barcode'),
+                       ('Case Quantity', '_pack_content'), ('Carton Quantity', '_pack_content'),
+                       ('UPC for Case Pack', '_pack_ean'), ('UPC for Carton', '_pack_ean')]
+    _PF_PACK_FIELDS_OLD = [('SAP', 'default_code'), ('EAN/UPC', 'barcode'), ('Trade Pack Qty', '_pack_content'),
+                           ('UPC for Case Pack', '_pack_ean')]
+
     @api.model
     def _ke_create_purefishing_pack_preset(self):
         """
-        Confezioni Pure Fishing (2026-12-21), dallo stesso file dell'arricchimento: "Trade Pack Qty" pezzi e "UPC for
-        Case Pack". Un preset a parte, così si caricano senza riscrivere testi, specifiche e prezzi. Creato una volta.
+        Confezioni Pure Fishing (2026-12-21), dallo stesso file dell'arricchimento: scatola ("UPC for Case Pack",
+        "Case Quantity") e cartone ("UPC for Carton", "Carton Quantity"). Un preset a parte, così si caricano senza
+        riscrivere testi, specifiche e prezzi. Creato una volta; quello del 2026-12-21 ("Trade Pack Qty"), se non è
+        stato cambiato a mano, si aggiorna (2026-12-22).
         """
         name = 'Pure Fishing EMEA (confezioni)'
-        if self.search_count([('name', '=', name)]):
+        lines = [(0, 0, {'csv_column': c, 'target': tgt, 'sequence': 10 * i})
+                 for i, (c, tgt) in enumerate(self._PF_PACK_FIELDS, 1)]
+        preset = self.search([('name', '=', name)], limit=1)
+        if preset:
+            current = [(l.csv_column, l.target) for l in preset.line_ids.sorted('sequence')]
+            if current == self._PF_PACK_FIELDS_OLD:
+                preset.line_ids = [(5, 0, 0)] + lines
             return
-        fields_ = [('SAP', 'default_code'), ('EAN/UPC', 'barcode'), ('Trade Pack Qty', '_pack_content'),
-                   ('UPC for Case Pack', '_pack_ean')]
         self.create({
             'name': name, 'delimiter': ';', 'enrich_only': True, 'code_prefix': 'PFS-', 'match_ean': True,
-            'spec_text_lang': 'en_GB', 'weight_unit': 'kg', 'volume_unit': 'cm',
-            'line_ids': [(0, 0, {'csv_column': c, 'target': tgt, 'sequence': 10 * i})
-                         for i, (c, tgt) in enumerate(fields_, 1)],
+            'spec_text_lang': 'en_GB', 'weight_unit': 'kg', 'volume_unit': 'cm', 'line_ids': lines,
         })
 
     # Altri fornitori (2026-11-20, file in docs/Fornitori): nessun codice famiglia tranne C4 (righe di

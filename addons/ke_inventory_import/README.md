@@ -311,7 +311,13 @@ e imballi" nelle impostazioni di Magazzino). L'arricchimento la aggiunge al prod
 - `_pack_ean`: EAN della confezione, letto poi da "Arrivo merce" (`ke_stock_lookup`). Non si registra se è quello del
   pezzo o se è già di un altro articolo (il riepilogo li conta).
 
-Il preset "Pure Fishing EMEA (confezioni)" carica solo queste ("Trade Pack Qty", "UPC for Case Pack") dal file dell'arricchimento.
+Più confezioni per riga (2026-12-22): con più colonne `_pack_content`, la prima va con la prima colonna `_pack_ean`,
+la seconda con la seconda. Un EAN già registrato sul prodotto con un'altra quantità resta com'è e il riepilogo lo
+segnala (non si aggiunge la confezione nuova senza EAN, che in "Arrivo merce" farebbe chiedere a ogni pezzo).
+
+Il preset "Pure Fishing EMEA (confezioni)" carica solo queste dal file dell'arricchimento: scatola ("Case Quantity",
+"UPC for Case Pack") e cartone ("Carton Quantity", "UPC for Carton"), quantità in pezzi. "Trade Pack Qty" è il
+multiplo d'ordine, non la scatola: il preset del 2026-12-21 la usava e si aggiorna da solo, se non è stato cambiato.
 
 ## Giacenze e costi dal magazzino (2026-11-24)
 
