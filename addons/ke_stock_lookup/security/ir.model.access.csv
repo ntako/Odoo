@@ -5,3 +5,5 @@ access_ke_stock_arrival,ke.stock.arrival,model_ke_stock_arrival,stock.group_stoc
 access_ke_stock_arrival_line,ke.stock.arrival.line,model_ke_stock_arrival_line,stock.group_stock_user,1,1,1,1
 access_ke_stock_shelving,ke.stock.shelving,model_ke_stock_shelving,stock.group_stock_user,1,1,1,1
 access_ke_stock_shelving_line,ke.stock.shelving.line,model_ke_stock_shelving_line,stock.group_stock_user,1,1,1,1
+access_ke_stock_shelf_count,ke.stock.shelf.count,model_ke_stock_shelf_count,stock.group_stock_user,1,1,1,1
+access_ke_stock_shelf_count_line,ke.stock.shelf.count.line,model_ke_stock_shelf_count_line,stock.group_stock_user,1,1,1,1

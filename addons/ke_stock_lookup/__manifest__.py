@@ -1,6 +1,6 @@
 {
     'name': 'KE Cerca merce',
-    'version': '19.0.1.6.0',
+    'version': '19.0.1.7.0',
     'category': 'Inventory/Inventory',
     'summary': 'Dal telefono: codice a barre con la fotocamera, dove sta la merce, giacenza e prezzo',
     'description': """
@@ -35,6 +35,11 @@ merce che ci si mette ("5x" come in Arrivo merce); "Sposta" la porta lì, presa 
 CAV/Arundo (dove arriva la merce ricevuta) e le ubicazioni vecchie senza codice a barre. La merce già su
 uno scaffale con codice non si tocca; i pezzi che non si trovano da sistemare restano da controllare.
 
+"Inventario a scaffale": si legge l'etichetta del ripiano, poi tutta la merce che c'è; "Applica" lascia sul
+ripiano quello che si è letto. I pezzi in più si prendono dalla merce da sistemare (se mancano anche lì,
+rettifica solo per i responsabili); quelli che non ci sono tornano da sistemare in CAV/Arundo, senza
+rettifica. Etichette accettate: solo ubicazioni con codice a barre (non CAV/Arundo e non quelle vecchie).
+
 La fotocamera funziona solo sul telefono, con il sito in https.
 """,
     'author': 'KE',
@@ -44,6 +49,7 @@ La fotocamera funziona solo sul telefono, con il sito in https.
         'views/stock_lookup_views.xml',
         'views/stock_arrival_views.xml',
         'views/stock_shelving_views.xml',
+        'views/stock_shelf_count_views.xml',
     ],
     'assets': {
         'web.assets_backend': [

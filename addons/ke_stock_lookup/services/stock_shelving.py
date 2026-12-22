@@ -5,7 +5,7 @@ Logica di "Sposta su scaffale" (2026-12-22): si legge l'etichetta dell'ubicazion
 arriva la merce ricevuta) e le ubicazioni interne senza codice a barre (lo schema vecchio M1-R10-S1-DX…). Le
 ubicazioni nuove (S12-01-3R, BN04, ES01…) hanno tutte il codice a barre: la merce già lì non si tocca.
 """
-from .stock_lookup import move_quantity
+from .stock_lookup import move_quantity, set_quantity
 
 
 def stock_root(warehouse):
@@ -63,3 +63,50 @@ def shelve(env, product, destination, quantity, warehouse):
             taken.append((location, qty))
             left -= qty
     return quantity - max(left, 0.0), taken
+
+
+def taken_text(taken):
+    return ', '.join(f'{loc.name} {qty:g}' for loc, qty in taken) or False
+
+
+# ── Inventario a scaffale ───────────────────────────────────────────────────
+
+def on_location(env, location):
+    """{prodotto: (pezzi, riservati)} nell'ubicazione, solo dove c'è qualcosa."""
+    out = {}
+    for quant in env['stock.quant'].search([('location_id', '=', location.id)]):
+        if quant.quantity or quant.reserved_quantity:
+            qty, reserved = out.get(quant.product_id, (0.0, 0.0))
+            out[quant.product_id] = (qty + quant.quantity, reserved + quant.reserved_quantity)
+    return out
+
+
+def apply_count(env, product, location, counted, warehouse, can_adjust):
+    """
+    Il ripiano contato: 'counted' pezzi del prodotto in 'location' (deciso con l'utente il 2026-12-22).
+      Più pezzi di Odoo: la differenza si prende dalla merce da sistemare; il resto, se manca anche lì, diventa una
+        rettifica di inventario solo per i responsabili (can_adjust), se no resta da controllare.
+      Meno pezzi: la differenza torna "da sistemare" in CAV/Arundo, senza rettifica: la giacenza resta finché la merce
+        salta fuori altrove o un responsabile la azzera. I pezzi riservati per ordini non si spostano.
+    Restituisce {'taken': [(ubicazione, pezzi)], 'adjusted': +pezzi, 'back': pezzi tornati, 'short': pezzi non
+    sistemati, 'reserved': pezzi riservati rimasti lì}.
+    """
+    qty, reserved = on_location(env, location).get(product, (0.0, 0.0))
+    out = {'taken': [], 'adjusted': 0.0, 'back': 0.0, 'short': 0.0, 'reserved': 0.0}
+    rounding = product.uom_id.rounding / 2
+    if counted > qty + rounding:
+        moved, out['taken'] = shelve(env, product, location, counted - qty, warehouse)
+        left = counted - qty - moved
+        if left > rounding:
+            if can_adjust:
+                set_quantity(env, product, location, counted)
+                out['adjusted'] = left
+            else:
+                out['short'] = left
+    elif counted < qty - rounding:
+        back = min(qty - counted, qty - reserved)
+        if back > rounding:
+            move_quantity(env, product, location, stock_root(warehouse), back)
+            out['back'] = back
+        out['reserved'] = qty - counted - out['back']
+    return out

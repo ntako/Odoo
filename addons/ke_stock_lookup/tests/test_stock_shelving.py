@@ -1,4 +1,4 @@
-"""Sposta su scaffale (2026-12-22): etichetta, merce, spostamento dalla merce da sistemare."""
+"""Sposta su scaffale e Inventario a scaffale (2026-12-22): etichetta, merce, merce da sistemare."""
 from odoo.exceptions import UserError
 from odoo.tests import TransactionCase, tagged
 
@@ -7,8 +7,8 @@ from ..services.stock_arrival import get_pack_uom
 PIECE, PACK, OTHER = '8054391299913', '8054391299920', '8054391299937'
 
 
-@tagged('post_install', '-at_install')
-class TestStockShelving(TransactionCase):
+class ShelfCase(TransactionCase):
+    """Magazzino di prova: filo 15 in un'ubicazione vecchia, 3 in CAV/Arundo, 4 in ZZS01-01-2; ami 2 in CAV/Arundo."""
 
     def setUp(self):
         super().setUp()
@@ -33,11 +33,19 @@ class TestStockShelving(TransactionCase):
         Quant._update_available_quantity(self.line, self.root, 3)
         Quant._update_available_quantity(self.line, self.shelf2, 4)
         Quant._update_available_quantity(self.hook, self.root, 2)
-        self.shelving = Shelving.browse(Shelving.action_open_scan()['res_id'])
 
     def _qty(self, product, location):
         return sum(self.env['stock.quant'].search([('product_id', '=', product.id),
                                                    ('location_id', '=', location.id)]).mapped('quantity'))
+
+
+@tagged('post_install', '-at_install')
+class TestStockShelving(ShelfCase):
+
+    def setUp(self):
+        super().setUp()
+        Shelving = self.env['ke.stock.shelving']
+        self.shelving = Shelving.browse(Shelving.action_open_scan()['res_id'])
 
     def test_shelve_from_old_and_root(self):
         s = self.shelving
@@ -74,6 +82,7 @@ class TestStockShelving(TransactionCase):
     def test_root_and_unknown(self):
         s = self.shelving
         self.assertEqual(s.action_scan(self.root.barcode or self.root.name), 'ask')
+        self.assertEqual(s.action_scan('ZZ-M1-R1-S1-DX'), 'ask', 'le ubicazioni vecchie non sono una destinazione')
         self.assertFalse(s.location_id)
         s.action_scan('ZZS01-01-1')
         self.assertEqual(s.action_scan('8054391299944'), 'ask')
@@ -94,3 +103,68 @@ class TestStockShelving(TransactionCase):
         self.assertEqual(s.action_scan(OTHER), 'warn', 'i pezzi riservati per ordini non sono da sistemare')
         s.action_apply()
         self.assertEqual((self._qty(self.hook, self.root), self._qty(self.hook, self.shelf1)), (2, 0))
+
+
+@tagged('post_install', '-at_install')
+class TestShelfCount(ShelfCase):
+
+    def _count(self, env=None):
+        Count = (env or self.env)['ke.stock.shelf.count']
+        return Count.browse(Count.action_open_scan()['res_id'])
+
+    def _rows(self, count):
+        return {(l.location_id.name, l.product_id.default_code): (l.expected, l.counted) for l in count.line_ids}
+
+    def test_more_and_new(self):
+        c = self._count()
+        self.assertEqual(c.action_scan('ZZS01-01-2'), 'times')
+        self.assertEqual(self._rows(c), {('ZZS01-01-2', 'ZZS-1'): (4, 0)}, 'le righe di quello che Odoo dà lì')
+        self.assertEqual(c.action_scan('6x' + PIECE), 'ok', '2 in più, presi da sistemare')
+        c.action_scan('ZZS01-01-1')
+        self.assertEqual(c.action_scan(OTHER), 'ok')
+        c.line_ids.filtered(lambda l: l.product_id == self.hook).counted = 5
+        self.assertEqual(c.action_scan(OTHER), 'warn', '6 contro 2 da sistemare: servirebbe una rettifica')
+        c.action_undo()
+        c.action_apply()
+        self.assertEqual(c.state, 'done')
+        self.assertEqual((self._qty(self.line, self.shelf2), self._qty(self.line, self.old)), (6, 13))
+        self.assertEqual((self._qty(self.hook, self.shelf1), self._qty(self.hook, self.root)), (5, 0))
+        hook = c.line_ids.filtered(lambda l: l.product_id == self.hook)
+        self.assertEqual((hook.adjusted, hook.short, hook.taken), (3, 0, f'{self.root.name} 2'))
+        self.assertEqual(self.hook.qty_available, 5)
+
+    def test_missing_goes_back(self):
+        self.env['stock.quant']._update_reserved_quantity(self.line, self.shelf2, 1)
+        c = self._count()
+        c.action_scan('ZZS01-01-2')
+        c.action_apply()
+        self.assertEqual((self._qty(self.line, self.shelf2), self._qty(self.line, self.root)), (1, 6),
+                         '3 tornano da sistemare, quello riservato resta')
+        self.assertEqual(self.line.qty_available, 22, 'nessuna rettifica per quello che manca')
+        self.assertEqual((c.line_ids.back, c.line_ids.short), (3, 1))
+        self.assertIn('riservati per ordini', c.result)
+
+    def test_moved_between_shelves(self):
+        """Lo stesso prodotto trovato su un altro ripiano: prima torna da sistemare, poi va dove è stato letto."""
+        Quant = self.env['stock.quant']
+        Quant._update_available_quantity(self.line, self.old, -15)
+        Quant._update_available_quantity(self.line, self.root, -3)
+        c = self._count()
+        c.action_scan('ZZS01-01-1')
+        c.action_scan('4x' + PIECE)
+        c.action_scan('ZZS01-01-2')
+        c.action_apply()
+        self.assertEqual((self._qty(self.line, self.shelf1), self._qty(self.line, self.shelf2)), (4, 0))
+        self.assertEqual(self.line.qty_available, 4)
+        self.assertEqual(sum(c.line_ids.mapped('adjusted')), 0, 'nessuna rettifica')
+
+    def test_user_no_adjust(self):
+        user = self.env['res.users'].create({'name': 'ZZ Magazzino', 'login': 'zz_mag_count',
+                                             'group_ids': [(6, 0, [self.env.ref('stock.group_stock_user').id])]})
+        c = self._count(self.env(user=user))
+        c.action_scan('ZZS01-01-1')
+        c.action_scan('5x' + OTHER)
+        c.action_apply()
+        self.assertEqual((self._qty(self.hook, self.shelf1), self.hook.qty_available), (2, 2), 'niente rettifica')
+        self.assertEqual(c.line_ids.short, 3)
+        self.assertIn('da un responsabile', c.result)

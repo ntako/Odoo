@@ -1,8 +1,10 @@
 """
-"Sposta su scaffale" (2026-12-22): si legge l'etichetta dell'ubicazione (S12-01-3R, BN04…), poi i codici della merce
-che ci si mette; "Sposta" porta i pezzi letti in quelle ubicazioni, presi dalla merce "da sistemare" (CAV/Arundo e
-ubicazioni vecchie senza codice a barre). Serve per mettere a posto la merce ricevuta e per passare dallo schema
-vecchio a quello nuovo. Come Arrivo merce: un modello vero, la lettura resta se il telefono si spegne.
+Letture per ubicazione (2026-12-22): si legge l'etichetta dell'ubicazione (S12-01-3R, BN04…), poi i codici della merce.
+Due schermate con la stessa lettura (ke.stock.location.scan):
+  "Sposta su scaffale" (ke.stock.shelving): i pezzi letti vanno lì, presi dalla merce "da sistemare" (CAV/Arundo e
+  ubicazioni vecchie senza codice a barre);
+  "Inventario a scaffale" (ke.stock.shelf.count, models/stock_shelf_count.py): quello letto è tutto quello che c'è.
+Come Arrivo merce: modelli veri, la lettura resta se il telefono si spegne e si riprende.
 """
 from odoo import api, fields, models
 from odoo.exceptions import UserError
@@ -12,25 +14,23 @@ from ..services import stock_lookup as lookup
 from ..services import stock_shelving as svc
 
 
-class StockShelving(models.Model):
-    _name = 'ke.stock.shelving'
-    _description = 'Sposta su scaffale'
+class StockLocationScan(models.AbstractModel):
+    _name = 'ke.stock.location.scan'
+    _description = 'Lettura per ubicazione'
     _order = 'id desc'
+    _title = 'Lettura'
 
     name = fields.Char('Nome', compute='_compute_name')
     user_id = fields.Many2one('res.users', 'Utente', required=True, readonly=True, index=True,
                               default=lambda self: self.env.user)
     warehouse_id = fields.Many2one('stock.warehouse', 'Magazzino', required=True, readonly=True,
                                    default=lambda self: lookup.physical_warehouse(self.env))
-    state = fields.Selection([('draft', 'In lettura'), ('done', 'Spostato')], 'Stato', default='draft', readonly=True)
     location_id = fields.Many2one('stock.location', 'Ubicazione', readonly=True,
                                   help='L\'ultima etichetta letta: la merce letta dopo va qui.')
     scan_code = fields.Char('Codice', store=False, readonly=False, compute='_compute_scan_code')
     message = fields.Char('Ultima lettura', readonly=True)
     message_ok = fields.Boolean(readonly=True)
     result = fields.Text('Esito', readonly=True)
-    line_ids = fields.One2many('ke.stock.shelving.line', 'shelving_id', string='Merce')
-    last_line_id = fields.Many2one('ke.stock.shelving.line', readonly=True, ondelete='set null')
     last_qty = fields.Float(readonly=True)
     scan_times = fields.Integer('Moltiplicatore', default=1, readonly=True)
 
@@ -43,9 +43,12 @@ class StockShelving(models.Model):
     pending_uom_ids = fields.Many2many('uom.uom', compute='_compute_pending_ids')
     pending_pieces = fields.Integer('Pezzi contenuti', default=1)
 
+    # Nei modelli veri: state ('draft' = in lettura), line_ids e last_line_id (righe con location_id, product_id,
+    # counted).
+
     def _compute_name(self):
         for rec in self:
-            rec.name = f'Sposta su scaffale {rec.user_id.name or ""} {fields.Date.to_string(rec.create_date) or ""}'
+            rec.name = f'{self._title} {rec.user_id.name or ""} {fields.Date.to_string(rec.create_date) or ""}'
 
     def _compute_scan_code(self):
         self.scan_code = False
@@ -61,7 +64,7 @@ class StockShelving(models.Model):
     def _check_open(self):
         self.ensure_one()
         if self.state != 'draft':
-            raise UserError('Questa lettura è già stata spostata.')
+            raise UserError('Questa lettura è già stata chiusa.')
 
     def _check_pending(self, kind):
         self._check_open()
@@ -74,6 +77,12 @@ class StockShelving(models.Model):
     def _no_pending(self):
         return {'pending': False, 'pending_code': False, 'pending_product_id': False, 'pending_uom_id': False,
                 'pending_pieces': 1}
+
+    def _line(self, product, location):
+        """Riga del prodotto nell'ubicazione: quella che c'è o una nuova."""
+        line = self.line_ids.filtered(lambda l: l.product_id == product and l.location_id == location)[:1]
+        return line or self.line_ids.create({self._fields['line_ids'].inverse_name: self.id,
+                                             'product_id': product.id, 'location_id': location.id})
 
     # ── Letture ──────────────────────────────────────────────────────────────
 
@@ -89,7 +98,7 @@ class StockShelving(models.Model):
             return 'ask'
         location = svc.find_location(self.env, code, self.warehouse_id)
         if location:
-            return self._set_location(location)
+            return self._scan_location(location)
         times, code = scan.split_times(code)
         if times is not None:
             if not 1 <= times <= scan.MAX_TIMES:
@@ -102,61 +111,61 @@ class StockShelving(models.Model):
                 return 'times'
         if not self.location_id:
             self.write({'message_ok': False, 'scan_times': 1,
-                        'message': f'{code}: leggi prima l\'etichetta dell\'ubicazione dove metti la merce.'})
+                        'message': f'{code}: leggi prima l\'etichetta dell\'ubicazione.'})
             return 'ask'
         kind, products, qty = scan.resolve(self.env, code, self.env['product.product'])
         if kind == 'ok':
-            return self._add(products, qty)
+            return self._read(products, qty)
         product = products if kind == 'pack' else products.browse()
         self.write({'pending': kind, 'pending_code': code, 'pending_product_id': product.id, 'pending_pieces': 1,
                     'pending_uom_id': scan.packs_without_ean(product)[:1].id, 'message': False})
         return 'ask'
 
-    def _set_location(self, location):
-        if location == svc.stock_root(self.warehouse_id):
-            self.write({'message_ok': False, 'message': f'{location.complete_name} è la merce da sistemare: leggi '
-                                                        'l\'etichetta di uno scaffale.'})
+    def _scan_location(self, location):
+        if not location.barcode or location == svc.stock_root(self.warehouse_id):
+            self.write({'message_ok': False, 'message': f'{location.complete_name} non è uno scaffale: leggi '
+                                                        'l\'etichetta di un\'ubicazione nuova (per esempio S12-01-3R).'})
             return 'ask'
         self.write({'location_id': location.id, 'scan_times': 1, 'message_ok': True,
                     'message': f'Ubicazione {location.name}: ora leggi la merce.'})
+        self._location_read(location)
         return 'times'
 
-    def _add(self, product, qty):
-        """Aggiunge 'qty' pezzi (per il moltiplicatore) nell'ubicazione letta. 'warn' se non ce n'è abbastanza da
-        sistemare."""
+    def _location_read(self, location):
+        """Dopo la lettura di un'etichetta (per l'inventario: le righe di quello che Odoo dà lì)."""
+
+    def _read(self, product, qty):
+        """Aggiunge 'qty' pezzi (per il moltiplicatore) nell'ubicazione letta; 'ok' o 'warn' da _read_check."""
         times = max(self.scan_times, 1)
         total = qty * times
-        Line = self.env['ke.stock.shelving.line']
-        line = self.line_ids.filtered(lambda l: l.product_id == product and l.location_id == self.location_id)[:1]
-        if not line:
-            line = Line.create({'shelving_id': self.id, 'product_id': product.id, 'location_id': self.location_id.id})
+        line = self._line(product, self.location_id)
         line.counted += total
-        wanted = sum(self.line_ids.filtered(lambda l: l.product_id == product).mapped('counted'))
-        free = svc.free_to_shelve(self.env, product, self.warehouse_id, self.env['stock.location'])
         how = f'+{total:g} ({times} × {qty:g})' if times > 1 else f'+{total:g}'
-        text = f'{how} {product.display_name} → {self.location_id.name}: {line.counted:g}'
-        ok = wanted <= free + 1e-6
-        if not ok:
-            text += f' — da sistemare ce ne sono solo {free:g}'
-        self.write({'last_line_id': line.id, 'last_qty': total, 'scan_times': 1, 'message_ok': ok, 'message': text,
+        ok, note = self._read_check(line)
+        self.write({'last_line_id': line.id, 'last_qty': total, 'scan_times': 1, 'message_ok': ok,
+                    'message': f'{how} {product.display_name} → {self.location_id.name}: {line.counted:g}{note}',
                     **self._no_pending()})
         return 'ok' if ok else 'warn'
 
+    def _read_check(self, line):
+        """(va bene, nota per il messaggio) dopo una lettura."""
+        return True, ''
+
     def action_count_piece(self):
         self._check_pending(('pack', 'many'))
-        self._add(self.pending_product_id, 1.0)
+        self._read(self.pending_product_id, 1.0)
 
     def action_count_pack(self):
         self._check_pending(('pack',))
         if not self.pending_uom_id:
             raise UserError('Scegli la confezione.')
-        self._add(self.pending_product_id, scan.pieces(self.pending_uom_id, self.pending_product_id))
+        self._read(self.pending_product_id, scan.pieces(self.pending_uom_id, self.pending_product_id))
 
     def action_register(self):
         self._check_pending(('unknown',))
         product, number = self.pending_product_id, self.pending_pieces
         scan.register_ean(self.env, product, self.pending_code, number)
-        self._add(product, number)
+        self._read(product, number)
 
     def action_skip(self):
         self._check_open()
@@ -175,26 +184,62 @@ class StockShelving(models.Model):
         line.counted = max(0.0, line.counted - self.last_qty)
         self.write({'message': f'Annullata: {line.product_id.display_name}, ora {line.counted:g} in '
                                f'{line.location_id.name}.', 'message_ok': True, 'last_line_id': False, 'last_qty': 0.0})
-        if not line.counted:
+        if not line.counted and self._drop_on_undo(line):
             line.unlink()
 
-    # ── Fine ─────────────────────────────────────────────────────────────────
+    def _drop_on_undo(self, line):
+        return True
 
-    def action_apply(self):
-        """Sposta i pezzi letti. Quelli che non si trovano da sistemare restano da controllare (non si inventano)."""
+    def _check_apply(self):
         self._check_open()
         if self.pending:
             raise UserError(f'Prima rispondi per il codice {self.pending_code}.')
-        lines = self.line_ids.filtered(lambda l: l.counted > 0)
         if any(l.counted < 0 for l in self.line_ids):
             raise UserError('I pezzi letti non possono essere negativi.')
+
+    def _open(self):
+        return {'type': 'ir.actions.act_window', 'res_model': self._name, 'view_mode': 'form',
+                'views': [(False, 'form')], 'res_id': self.id, 'target': 'current', 'name': self._title}
+
+    @api.model
+    def action_open_scan(self):
+        """Dal menu: riprende la lettura aperta dell'utente, se no ne comincia una."""
+        rec = self.search([('user_id', '=', self.env.uid), ('state', '=', 'draft')], limit=1) or self.create({})
+        return rec._open()
+
+    def action_new(self):
+        return self.action_open_scan()
+
+
+class StockShelving(models.Model):
+    _name = 'ke.stock.shelving'
+    _inherit = 'ke.stock.location.scan'
+    _description = 'Sposta su scaffale'
+    _title = 'Sposta su scaffale'
+
+    state = fields.Selection([('draft', 'In lettura'), ('done', 'Spostato')], 'Stato', default='draft', readonly=True)
+    line_ids = fields.One2many('ke.stock.shelving.line', 'shelving_id', string='Merce')
+    last_line_id = fields.Many2one('ke.stock.shelving.line', readonly=True, ondelete='set null')
+
+    def _read_check(self, line):
+        product = line.product_id
+        wanted = sum(self.line_ids.filtered(lambda l: l.product_id == product).mapped('counted'))
+        free = svc.free_to_shelve(self.env, product, self.warehouse_id, self.env['stock.location'])
+        if wanted > free + 1e-6:
+            return False, f' — da sistemare ce ne sono solo {free:g}'
+        return True, ''
+
+    def action_apply(self):
+        """Sposta i pezzi letti. Quelli che non si trovano da sistemare restano da controllare (non si inventano)."""
+        self._check_apply()
+        lines = self.line_ids.filtered(lambda l: l.counted > 0)
         if not lines:
             raise UserError('Non hai ancora letto nessun prodotto.')
         short = []
         with self.env.cr.savepoint():
             for line in lines:
                 moved, taken = svc.shelve(self.env, line.product_id, line.location_id, line.counted, self.warehouse_id)
-                line.write({'moved': moved, 'taken': ', '.join(f'{loc.name} {qty:g}' for loc, qty in taken) or False})
+                line.write({'moved': moved, 'taken': svc.taken_text(taken)})
                 if moved < line.counted:
                     short.append(f'{line.product_id.display_name} in {line.location_id.name}: '
                                  f'{line.counted - moved:g} non trovati da sistemare')
@@ -203,19 +248,6 @@ class StockShelving(models.Model):
             ('\nDa controllare (merce in più rispetto a Odoo, o già su un altro scaffale):\n' + '\n'.join(short)
              if short else ''))})
         return self._open()
-
-    def _open(self):
-        return {'type': 'ir.actions.act_window', 'res_model': self._name, 'view_mode': 'form',
-                'views': [(False, 'form')], 'res_id': self.id, 'target': 'current', 'name': 'Sposta su scaffale'}
-
-    @api.model
-    def action_open_scan(self):
-        """Menu "Sposta su scaffale": riprende la lettura aperta dell'utente, se no ne comincia una."""
-        rec = self.search([('user_id', '=', self.env.uid), ('state', '=', 'draft')], limit=1) or self.create({})
-        return rec._open()
-
-    def action_new(self):
-        return self.action_open_scan()
 
 
 class StockShelvingLine(models.Model):
