@@ -250,7 +250,12 @@ class PsApiClient:
         return entries[0].get('value', '') if entries else ''
 
     def upload_product_image(self, ps_id, image_bytes):
-        """Carica un'immagine del prodotto su PS (multipart POST) e ne restituisce l'ID (0 se non letto)."""
+        """
+        Carica un'immagine del prodotto su PS (multipart POST) e ne restituisce l'ID (0 se non trovato).
+        PS 8 non risponde con l'ID: rimanda l'immagine stessa (provato sulla copia locale, 2026-12-22). L'ID
+        si prende allora dall'elenco delle immagini del prodotto, la più recente (ID più alto). Prima restava 0
+        e le foto non si associavano mai alle combinazioni: sul sito ogni variante mostrava tutte le foto.
+        """
         url = f'{self._url}/api/images/products/{ps_id}'
         mime, filename = self._detect_image_mime(image_bytes)
         resp = requests.post(
@@ -260,11 +265,16 @@ class PsApiClient:
             timeout=60,
         )
         self._check(resp, f'POST images/products/{ps_id}')
+        image_id = 0
         try:
-            return int((resp.json().get('image') or {}).get('id') or 0)
-        except ValueError:
-            match = re.search(r'<id>\s*(?:<!\[CDATA\[)?(\d+)', resp.text or '')
-            return int(match.group(1)) if match else 0
+            image_id = int((resp.json().get('image') or {}).get('id') or 0)
+        except (ValueError, AttributeError):
+            match = re.search(rb'<id>\s*(?:<!\[CDATA\[)?(\d+)', resp.content[:2000] or b'')
+            image_id = int(match.group(1)) if match else 0
+        if not image_id:
+            ids = self.get_product_image_ids(ps_id)
+            image_id = max(ids) if ids else 0
+        return image_id
 
     def get_product_image_ids(self, ps_id):
         """ID delle immagini di un prodotto PS ([] se non ne ha)."""

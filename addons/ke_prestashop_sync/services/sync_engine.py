@@ -1538,7 +1538,8 @@ class SyncEngine:
 
     def _image_signature(self, plan):
         """Firma delle immagini da mandare (variante → chiavi, in ordine): cambia se cambia una foto o l'ordine."""
-        data = [[variant.id, [key for key, _kind, _ref in sources]] for variant, sources in plan]
+        # 'v2' (2026-12-22): foto mandate prima che le combinazioni ricevessero le loro (upload_product_image).
+        data = ['v2'] + [[variant.id, [key for key, _kind, _ref in sources]] for variant, sources in plan]
         return hashlib.sha1(json.dumps(data).encode()).hexdigest()
 
     # Attributi che cambiano l'aspetto (2026-12-04): le varianti tengono foto proprie. "Variant" (generico di

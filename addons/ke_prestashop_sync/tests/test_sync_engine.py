@@ -28,6 +28,19 @@ class TestPsApiClient(TransactionCase):
             PsApiClient._check(PsApiClient.__new__(PsApiClient), Resp(500, real), 'POST products')
         self.assertEqual(PsApiClient._clean_meta('Mulinello <b>{top}</b> = 5'), 'Mulinello b top /b 5')
 
+    def test_upload_image_id_when_ps_sends_the_image_back(self):
+        """PS 8 risponde al caricamento con l'immagine, non con l'ID (2026-12-22): ID dall'elenco, il più alto."""
+        class Resp:
+            status_code, ok, content, text = 200, True, b'\xff\xd8\xff\xe0JFIF', '\ufffd\ufffdJFIF'
+
+            def json(self):
+                raise ValueError('non JSON')
+        client = PsApiClient.__new__(PsApiClient)
+        client._url, client._key = 'http://ps', 'k'
+        with patch('requests.post', return_value=Resp()), \
+                patch.object(PsApiClient, 'get_product_image_ids', return_value=[20994, 21002, 20995]):
+            self.assertEqual(client.upload_product_image(3427, b'\xff\xd8\xff'), 21002)
+
     def test_empty_shop_lists(self):
         """Negozio vuoto: PS risponde [] invece di {"products": [...]} (2026-11-29, errore in produzione)."""
         client = PsApiClient.__new__(PsApiClient)
