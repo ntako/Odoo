@@ -1,6 +1,6 @@
 {
     'name': 'KE Cerca merce',
-    'version': '19.0.1.5.0',
+    'version': '19.0.1.6.0',
     'category': 'Inventory/Inventory',
     'summary': 'Dal telefono: codice a barre con la fotocamera, dove sta la merce, giacenza e prezzo',
     'description': """
@@ -30,6 +30,11 @@ fatte sono in "Conte arrivo merce". "5x" prima del codice (o "5x" e poi il
 codice) conta 5 volte. Un suono e la vibrazione per ogni lettura: buona, in più
 o non ordinata, da rispondere; si spengono con l'altoparlante.
 
+2026-12-22: "Sposta su scaffale": si legge l'etichetta dell'ubicazione (S12-01-3R, BN04…), poi la
+merce che ci si mette ("5x" come in Arrivo merce); "Sposta" la porta lì, presa dalla merce da sistemare:
+CAV/Arundo (dove arriva la merce ricevuta) e le ubicazioni vecchie senza codice a barre. La merce già su
+uno scaffale con codice non si tocca; i pezzi che non si trovano da sistemare restano da controllare.
+
 La fotocamera funziona solo sul telefono, con il sito in https.
 """,
     'author': 'KE',
@@ -38,6 +43,7 @@ La fotocamera funziona solo sul telefono, con il sito in https.
         'security/ir.model.access.csv',
         'views/stock_lookup_views.xml',
         'views/stock_arrival_views.xml',
+        'views/stock_shelving_views.xml',
     ],
     'assets': {
         'web.assets_backend': [

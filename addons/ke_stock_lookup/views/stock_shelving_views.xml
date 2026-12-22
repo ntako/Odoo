@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Sposta su scaffale (2026-12-22): etichetta dell'ubicazione, poi la merce. Pensata per telefono e lettore. -->
+    <record id="view_ke_stock_shelving_form" model="ir.ui.view">
+        <field name="name">ke.stock.shelving.form</field>
+        <field name="model">ke.stock.shelving</field>
+        <field name="arch" type="xml">
+            <form string="Sposta su scaffale">
+                <header>
+                    <button name="action_apply" type="object" string="Sposta" class="btn-primary"
+                            invisible="state != 'draft' or not line_ids or pending"/>
+                    <button name="action_undo" type="object" string="Annulla ultima lettura"
+                            invisible="state != 'draft' or not last_line_id"/>
+                    <button name="action_new" type="object" string="Nuova lettura" class="btn-primary"
+                            invisible="state != 'done'"/>
+                    <field name="state" widget="statusbar"/>
+                </header>
+                <sheet>
+                    <field name="message_ok" invisible="1"/>
+                    <field name="last_line_id" invisible="1"/>
+                    <field name="pending" invisible="1"/>
+                    <field name="scan_times" invisible="1"/>
+                    <div class="alert alert-info fs-4" role="status" invisible="location_id or state != 'draft'">
+                        Leggi l'etichetta dell'ubicazione (per esempio S12-01-3R), poi la merce che ci metti.
+                    </div>
+                    <h1 invisible="not location_id or state != 'draft'">
+                        <field name="location_id" options="{'no_open': True}"/>
+                    </h1>
+                    <group invisible="state != 'draft'">
+                        <field name="scan_code" widget="ke_scan_code" nolabel="1" colspan="2"
+                               placeholder="Etichetta dell'ubicazione o codice della merce, poi Invio (5x = 5 volte)"/>
+                    </group>
+                    <div class="alert alert-primary fs-4 d-flex align-items-center gap-3" role="status"
+                         invisible="scan_times == 1 or state != 'draft'">
+                        <span>Prossima lettura × <field name="scan_times" nolabel="1" class="fw-bold"/></span>
+                        <button name="action_reset_times" type="object" string="Togli" class="btn-secondary"/>
+                    </div>
+                    <div role="status" invisible="not message or not message_ok"
+                         class="alert alert-success fs-4"><field name="message" nolabel="1"/></div>
+                    <div role="alert" invisible="not message or message_ok"
+                         class="alert alert-danger fs-4 fw-bold"><field name="message" nolabel="1"/></div>
+                    <div class="alert alert-warning" role="alert" invisible="not pending">
+                        <h4><field name="pending" nolabel="1" readonly="1"/> <field name="pending_code" nolabel="1"/></h4>
+                        <p invisible="pending != 'unknown'">Scegli il prodotto e scrivi quanti pezzi contiene la
+                            confezione (1 se è il pezzo singolo): dalla prossima volta l'EAN sarà riconosciuto.</p>
+                        <p invisible="pending != 'pack'">Questo prodotto ha una confezione senza un EAN suo: che cosa
+                            hai letto?</p>
+                        <field name="pending_product_ids" invisible="1"/>
+                        <field name="pending_uom_ids" invisible="1"/>
+                        <group>
+                            <field name="pending_product_id" readonly="pending == 'pack'" force_save="1"
+                                   domain="pending == 'many' and [('id', 'in', pending_product_ids)] or []"
+                                   options="{'no_create': True, 'no_open': True}"/>
+                            <field name="pending_pieces" invisible="pending != 'unknown'"/>
+                            <field name="pending_uom_id" invisible="pending != 'pack'"
+                                   domain="[('id', 'in', pending_uom_ids)]"
+                                   options="{'no_create': True, 'no_open': True}"/>
+                        </group>
+                        <button name="action_register" type="object" string="Registra e aggiungi"
+                                class="btn-primary me-2" invisible="pending != 'unknown'"/>
+                        <button name="action_count_piece" type="object" string="1 pezzo" class="btn-primary me-2"
+                                invisible="pending not in ('pack', 'many')"/>
+                        <button name="action_count_pack" type="object" string="La confezione"
+                                class="btn-primary me-2" invisible="pending != 'pack'"/>
+                        <button name="action_skip" type="object" string="Salta" class="btn-secondary"/>
+                    </div>
+                    <div class="alert alert-info" role="status" invisible="not result">
+                        <field name="result" nolabel="1"/>
+                    </div>
+                    <field name="line_ids" nolabel="1" readonly="state != 'draft'" invisible="not line_ids">
+                        <list editable="bottom" create="0" decoration-danger="state == 'done' and moved &lt; counted">
+                            <field name="state" column_invisible="1"/>
+                            <field name="location_id"/>
+                            <field name="product_id"/>
+                            <field name="barcode" optional="hide"/>
+                            <field name="counted"/>
+                            <field name="moved" column_invisible="parent.state != 'done'"/>
+                            <field name="taken" column_invisible="parent.state != 'done'" optional="show"/>
+                        </list>
+                        <kanban create="0">
+                            <templates>
+                                <t t-name="card">
+                                    <field name="state" invisible="1"/>
+                                    <field name="location_id" class="fw-bold"/>
+                                    <field name="product_id"/>
+                                    <div>Pezzi <field name="counted" class="fw-bold"/>
+                                        <span invisible="state != 'done'"> · spostati <field name="moved"/></span>
+                                    </div>
+                                </t>
+                            </templates>
+                        </kanban>
+                    </field>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_ke_stock_shelving_list" model="ir.ui.view">
+        <field name="name">ke.stock.shelving.list</field>
+        <field name="model">ke.stock.shelving</field>
+        <field name="arch" type="xml">
+            <list create="0">
+                <field name="create_date" string="Iniziato"/>
+                <field name="user_id"/>
+                <field name="state" widget="badge" decoration-success="state == 'done'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_ke_stock_shelving" model="ir.actions.act_window">
+        <field name="name">Letture sposta su scaffale</field>
+        <field name="res_model">ke.stock.shelving</field>
+        <field name="view_mode">list,form</field>
+        <field name="context">{'create': False}</field>
+    </record>
+
+    <record id="action_ke_stock_shelving_open" model="ir.actions.server">
+        <field name="name">Sposta su scaffale</field>
+        <field name="model_id" ref="model_ke_stock_shelving"/>
+        <field name="state">code</field>
+        <field name="code">action = model.action_open_scan()</field>
+    </record>
+
+    <menuitem id="menu_ke_stock_shelving_app" name="Sposta su scaffale" parent="menu_ke_stock_lookup_root"
+              action="action_ke_stock_shelving_open" groups="stock.group_stock_user" sequence="4"/>
+    <menuitem id="menu_ke_stock_shelving_history" name="Letture sposta su scaffale" parent="menu_ke_stock_lookup_root"
+              action="action_ke_stock_shelving" groups="stock.group_stock_user" sequence="5"/>
+    <menuitem id="menu_ke_stock_shelving" name="Sposta su scaffale" parent="stock.menu_stock_root"
+              action="action_ke_stock_shelving_open" groups="stock.group_stock_user" sequence="3"/>
+</odoo>

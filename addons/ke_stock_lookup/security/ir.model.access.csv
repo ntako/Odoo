@@ -3,3 +3,5 @@ access_ke_stock_lookup,ke.stock.lookup,model_ke_stock_lookup,stock.group_stock_u
 access_ke_stock_lookup_line,ke.stock.lookup.line,model_ke_stock_lookup_line,stock.group_stock_user,1,1,1,1
 access_ke_stock_arrival,ke.stock.arrival,model_ke_stock_arrival,stock.group_stock_user,1,1,1,1
 access_ke_stock_arrival_line,ke.stock.arrival.line,model_ke_stock_arrival_line,stock.group_stock_user,1,1,1,1
+access_ke_stock_shelving,ke.stock.shelving,model_ke_stock_shelving,stock.group_stock_user,1,1,1,1
+access_ke_stock_shelving_line,ke.stock.shelving.line,model_ke_stock_shelving_line,stock.group_stock_user,1,1,1,1
