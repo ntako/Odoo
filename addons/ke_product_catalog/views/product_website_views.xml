@@ -35,6 +35,10 @@
                     </group>
                     <separator string="Descrizione breve"/>
                     <field name="ke_web_short_description" nolabel="1"/>
+                    <div class="text-end small" invisible="not ke_web_short_description_len">
+                        <span invisible="ke_web_short_description_len &gt; 800" class="text-success"><field name="ke_web_short_description_len" class="d-inline"/> / 800 caratteri</span>
+                        <span invisible="ke_web_short_description_len &lt;= 800" class="text-danger">Troppo lunga: <field name="ke_web_short_description_len" class="d-inline"/> caratteri, sul sito si taglia a 800</span>
+                    </div>
                     <separator string="Descrizione"/>
                     <field name="ke_web_description" nolabel="1"/>
                 </page>

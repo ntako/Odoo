@@ -65,7 +65,7 @@ class ProductTemplate(models.Model):
         'Nome fornitore',
         help='Nome commerciale nel catalogo del fornitore (es. "Sick Braid"). Il nome sul sito diventa '
              'marca + questo nome + tipo di prodotto nella lingua (es. "Berkley Sick Braid – Filo trecciato"), '
-             'salvo un "Nome sul sito" scritto a mano.')
+             'salvo un "Titolo della pagina" scritto a mano.')
 
     def _ke_supplier_site_name(self, lang):
         """Nome sul sito composto dai dati del fornitore nella lingua, o '' se manca il nome commerciale."""

@@ -8,6 +8,7 @@ from odoo.tests import TransactionCase, tagged
 from odoo.addons.ke_prestashop_sync.services.ps_api_client import (
     PsApiClient, PsResourceNotFound)
 from odoo.addons.ke_prestashop_sync.services.sync_engine import SyncEngine
+from odoo.addons.ke_product_catalog.models.product_website import _plain
 
 
 @tagged('post_install', '-at_install')
@@ -1193,6 +1194,45 @@ class TestPsMultilang(TransactionCase):
         self.assertEqual(prod.find('description_short/language[@id="1"]').text, '<ul><li>Facile</li></ul>')
         self.assertEqual(prod.find('description/language[@id="1"]').text, '<p>Descrizione</p>', 'vuota: riempita')
         self.assertEqual(prod.find('name/language[@id="1"]').text, 'Mulinello', 'testo buono del negozio: resta')
+
+    def test_short_description_cut_on_text_not_on_tags(self):
+        """Descrizione breve (2026-12-22): limite sul solo testo, taglio a fine frase o parola, tag richiusi."""
+        client = self._client()
+        client._short_desc_limit = 60
+        short = '<p>Mulinello leggero.</p><ul><li>Bobina</li></ul>'
+        self.assertEqual(client._short_description(short), short, 'ci sta: intera, anche se l\'HTML è più lungo')
+        long_ = ('<p>Mulinello leggero in grafite. Frizione anteriore precisa e regolabile.</p>'
+                 '<ul><li>Bobina in alluminio</li><li>5 cuscinetti</li></ul>')
+        self.assertEqual(client._short_description(long_), '<p>Mulinello leggero in grafite.</p>')
+        words = '<ul><li>Bobina in alluminio anodizzato con frizione anteriore regolabile in dieci scatti</li></ul>'
+        cut = client._short_description(words)
+        self.assertEqual(cut, '<ul><li>Bobina in alluminio anodizzato con frizione anteriore…</li></ul>')
+        self.assertLessEqual(len(_plain(cut)), 60)
+        with patch('requests.get', side_effect=OSError('rete')):
+            self.assertEqual(PsApiClient(self.env)._short_limit(), 800, 'negozio che non risponde: 800')
+
+    def test_update_rewrites_short_description_cut_at_450(self):
+        """Descrizione breve troncata dal vecchio taglio: riscritta anche senza "Aggiorna testi"; una scritta sul sito resta."""
+        import xml.etree.ElementTree as ET
+        full = '<p>' + ' '.join(f'Parola{i}' for i in range(80)) + '</p>'
+        sent = {}
+
+        def update(site_text):
+            xml = _PS_PRODUCT_XML.replace('<language id="1">Breve</language>',
+                                          f'<language id="1">{_xml_escape(site_text)}</language>')
+            client = self._client()
+            client._short_desc_limit = 800
+            with patch.object(PsApiClient, '_get_xml_str', return_value=xml), \
+                    patch.object(PsApiClient, '_put_xml', side_effect=lambda r, i, b: sent.update(xml=b)):
+                client.update_product(7, 'Mulinello', description_short=full)
+            return ET.fromstring(sent['xml']).find('product').find('description_short/language[@id="1"]').text
+
+        self.assertEqual(update(full[:450] + '</p>'), full, 'vecchio taglio: testo intero')
+        self.assertEqual(update('<p>Scritta sul sito</p>'), '<p>Scritta sul sito</p>')
+
+
+def _xml_escape(text):
+    return text.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')
 
 
 @tagged('post_install', '-at_install')

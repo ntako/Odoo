@@ -12,6 +12,8 @@ import xml.etree.ElementTree as ET
 
 import requests
 
+from odoo.addons.ke_product_catalog.models.product_website import SHORT_DESCRIPTION_MAX, _plain, html_text_len
+
 _log = logging.getLogger(__name__)
 
 
@@ -452,6 +454,92 @@ class PsApiClient:
             return '', code
         return '', ''
 
+    # ------------------------------------------------------------------
+    # Descrizione breve (2026-12-22). Prima si tagliavano i primi 450 caratteri contando anche i tag:
+    # con un elenco restavano ~300 caratteri di testo, troncati a metà parola o dentro un tag. PS 8
+    # conta il limite sul solo testo (Product::validateField), 800 di base (PS_PRODUCT_SHORT_DESC_LIMIT).
+    # ------------------------------------------------------------------
+    _OLD_SHORT_CUT = 450
+    _VOID_TAGS = {'br', 'img', 'hr', 'wbr', 'input', 'meta', 'link', 'source'}
+
+    def _short_limit(self):
+        """Limite della descrizione breve impostato sul negozio; senza permesso o senza risposta, 800."""
+        if getattr(self, '_short_desc_limit', None) is None:
+            limit = 0
+            try:
+                params = {'output_format': 'JSON', 'display': '[value]',
+                          'filter[name]': 'PS_PRODUCT_SHORT_DESC_LIMIT', **self._ps_key_param()}
+                resp = requests.get(f'{self._url}/api/configurations', params=params, timeout=15)
+                rows = self._rows(resp.json(), 'configurations') if resp.ok else []
+                limit = int(rows[0].get('value') or 0) if rows else 0
+            except Exception:  # permesso "configurations" assente, rete, risposta non JSON
+                limit = 0
+            self._short_desc_limit = limit if limit > 0 else SHORT_DESCRIPTION_MAX
+        return self._short_desc_limit
+
+    @staticmethod
+    def _cut_text(text, room):
+        """Pezzo di testo entro 'room' caratteri: a fine frase se possibile, altrimenti a fine parola con "…"."""
+        text = re.sub(r'[\r\n]+', ' ', text)
+        if room <= 1:
+            return ''
+        head = text[:room - 1]
+        end = max(head.rfind('. '), head.rfind('! '), head.rfind('? '))
+        if end >= len(head) // 3:
+            return head[:end + 1]
+        cut = head.rsplit(' ', 1)[0] if ' ' in head else head
+        cut = re.sub(r'&[#\w]*$', '', cut).rstrip(' ,;:–-')
+        return cut + '…' if cut.strip() else ''
+
+    def _short_description(self, value):
+        """
+        Descrizione breve entro il limite del negozio: intera se ci sta, altrimenti tagliata sul testo
+        (a fine frase o parola) e con i tag aperti richiusi, mai a metà di un tag.
+        """
+        value = value or ''
+        room = self._short_limit()
+        if html_text_len(value) <= room:
+            return value
+        out, stack = [], []
+        for part in re.split(r'(<[^>]*>)', value):
+            if not part:
+                continue
+            if part.startswith('<'):
+                m = re.match(r'<\s*(/)?\s*([a-zA-Z][a-zA-Z0-9]*)', part)
+                if m:
+                    tag = m.group(2).lower()
+                    if m.group(1):
+                        while tag in stack and stack.pop() != tag:
+                            pass
+                    elif tag not in self._VOID_TAGS and not part.rstrip('> ').endswith('/'):
+                        stack.append(tag)
+                out.append(part)
+                continue
+            size = len(re.sub(r'[\r\n]', '', part))
+            if size <= room:
+                out.append(part)
+                room -= size
+                continue
+            out.append(self._cut_text(part, room))
+            break
+        out += [f'</{tag}>' for tag in reversed(stack)]
+        html = ''.join(out)
+        empty = re.compile(r'<([a-zA-Z][a-zA-Z0-9]*)\b[^>]*>\s*</\1>')
+        while empty.search(html):
+            html = empty.sub('', html)
+        return html
+
+    @classmethod
+    def _old_short_cut(cls, current, value):
+        """
+        Descrizione breve sul negozio troncata dal vecchio taglio a 450 caratteri: il suo testo è l'inizio di
+        quello di Odoo, più lungo. Si riscrive anche senza "Aggiorna testi", come un testo rotto.
+        """
+        if len(value or '') <= cls._OLD_SHORT_CUT:
+            return False
+        site, odoo = _plain(current), _plain(value)
+        return bool(site) and len(site) < len(odoo) and odoo.startswith(site.rstrip(' .…'))
+
     # Limiti dei campi PS 8 (validate dell'ObjectModel Product).
     _META_TITLE_MAX = 255
     _META_DESCRIPTION_MAX = 512
@@ -471,7 +559,7 @@ class PsApiClient:
         if tag == 'link_rewrite':
             return self._make_slug(value or name) if (value or name) else ''
         if tag == 'description_short':
-            return value[:450]
+            return self._short_description(value)
         if tag == 'meta_title':
             return self._clean_meta(value)[:self._META_TITLE_MAX]
         if tag == 'meta_description':
@@ -526,12 +614,14 @@ class PsApiClient:
                 continue
             nodes = {int(n.get('id', 0)): n for n in el.findall('language')}
             main = ((nodes[self._lang_id].text if self._lang_id in nodes else '') or '').strip()
+            raw = {int(i): (t or {}).get(tag) or '' for i, t in translations.items()}
             for lang_id, value in values:
                 node = nodes.get(lang_id)
                 if node is None:
                     node = ET.SubElement(el, 'language', id=str(lang_id))
                 current = (node.text or '').strip()
-                if replace or not current or current == main or self._broken_text(current):
+                cut = tag == 'description_short' and self._old_short_cut(current, raw.get(lang_id))
+                if replace or not current or current == main or self._broken_text(current) or cut:
                     node.text = value
 
     def _seo_xml(self, description, meta_title, meta_description, translations=None):
@@ -576,8 +666,7 @@ class PsApiClient:
         cats_xml = ''.join(f'\n        <category><id>{int(c)}</id></category>'
                            for c in self._category_list(category_id, extra_category_ids))
 
-        # description_short: tronca a 450 char (limite PS osservato: min ~596, con margine)
-        description_short = (description_short or '')[:450]
+        description_short = self._short_description(description_short)
         # reference: sanificato (PS vieta < > ; = { }, max 64 char)
         ref_cdata = self._clean_reference(reference).replace(']]>', ']]&gt;')
         slug = self._make_slug(link_rewrite or name)
@@ -672,7 +761,8 @@ class PsApiClient:
         # prodotti già sul sito si aggiornano solo con l'opzione "Aggiorna testi".
         # Prima delle altre lingue: il confronto con la principale usa il testo ancora su PS.
         self._apply_translations(prod, translations, replace_texts)
-        texts = [('name', self._clean_name(name)), ('description_short', (description_short or '')[:450])]
+        raw_short = description_short or ''
+        texts = [('name', self._clean_name(name)), ('description_short', self._short_description(raw_short))]
         if description:
             texts.append(('description', description))
         if meta_title:
@@ -688,7 +778,8 @@ class PsApiClient:
             for lang in (el.findall('language') if el is not None else []):
                 if int(lang.get('id', 0)) == self._lang_id:
                     current = (lang.text or '').strip()
-                    if value and (replace_texts or not current or self._broken_text(current)):
+                    cut = tag == 'description_short' and self._old_short_cut(current, raw_short)
+                    if value and (replace_texts or not current or self._broken_text(current) or cut):
                         lang.text = value
         if cats is None and (set_category or extra_category_ids):
             assoc = prod.find('associations')

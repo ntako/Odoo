@@ -5,8 +5,8 @@ from odoo import api, fields, models
 from odoo.addons.ke_product_catalog.models.product_website import _plain
 
 FIELD_SELECTION = [
-    ('ke_web_name', 'Nome sul sito (H1)'),
-    ('ke_web_meta_title', 'Meta title'),
+    ('ke_web_name', 'Titolo della pagina'),
+    ('ke_web_meta_title', 'Titolo su Google'),
     ('ke_web_meta_description', 'Meta description'),
     ('ke_web_slug', 'URL (slug)'),
     ('ke_web_short_description', 'Descrizione breve'),

@@ -19,7 +19,9 @@ manuale); in Odoo resta scaricata solo l'immagine principale.
 Se compilato vale al posto del prezzo della famiglia (listini, ordini, canali).
 
 ### Testi del sito (scheda "Sito web")
-Nome sul sito, meta title/description, URL, descrizione breve e completa, per lingua.
+Titolo della pagina (H1, ex "Nome sul sito"), titolo su Google (meta title), meta description, URL, descrizione
+breve e completa, per lingua. Contatori: 60 caratteri per il titolo su Google, 160 per la meta description, 800
+di testo (senza i tag, come li conta PrestaShop 8) per la descrizione breve.
 "Proponi testi sito" li compila dai testi del prodotto. Ordine delle fonti per la proposta:
 1. testi scritti nella scheda "Sito web";
 2. **testi del catalogo fornitore** nella lingua (vedi sotto);

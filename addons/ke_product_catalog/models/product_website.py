@@ -1,6 +1,6 @@
 """
 Testi della pagina prodotto sul sito (2026-11-11, chiesto dall'utente): nome
-breve (H1), meta title, meta description, URL, descrizione breve e completa,
+breve (H1, "Titolo della pagina"), meta title ("Titolo su Google"), meta description, URL, descrizione breve e completa,
 separati dai testi Amazon (titoli lunghi pensati per la ricerca su Amazon).
 Traducibili, indipendenti dal negozio (li usa ke_prestashop_sync, li potrà
 usare un altro e-commerce). Per le famiglie stanno sul prodotto (template):
@@ -19,6 +19,8 @@ from odoo import api, fields, models
 META_TITLE_MAX = 60
 META_DESCRIPTION_MAX = 160
 WEB_NAME_MAX = 70
+# Limite predefinito della descrizione breve su PrestaShop 8 (PS_PRODUCT_SHORT_DESC_LIMIT).
+SHORT_DESCRIPTION_MAX = 800
 
 # Dove tagliare un titolo Amazon per avere marca + modello.
 _NAME_CUT = re.compile(r'\s*(?:,|\s[–—-]\s|\s\|\s|\(|:)\s*')
@@ -53,6 +55,14 @@ def _summary(text, limit):
     return _cut(text, limit - 1) + '…'
 
 
+def html_text_len(value):
+    """
+    Caratteri del testo senza tag e senza a capo, contati come PrestaShop 8 conta il limite della
+    descrizione breve (Product::validateField: strip_tags, entità non decodificate).
+    """
+    return len(re.sub(r'[\r\n]', '', re.sub(r'<[^>]*>', '', value or '')))
+
+
 def _esc(text):
     return html.escape(text, quote=False)
 
@@ -76,11 +86,14 @@ class ProductTemplate(models.Model):
     _inherit = 'product.template'
 
     ke_web_name = fields.Char(
-        'Nome sul sito (H1)', translate=True,
-        help='Titolo della pagina e nome nelle liste del sito. Vuoto: nome del prodotto.')
+        'Titolo della pagina', translate=True,
+        help='Titolo grande in cima alla pagina prodotto (H1) e nome nelle liste del sito. Vuoto: nome '
+             'composto dal catalogo fornitore, altrimenti nome del prodotto.')
+    # "Titolo su Google" (2026-12-22): il nome "Meta title" faceva pensare al titolo della pagina.
     ke_web_meta_title = fields.Char(
-        'Meta title', translate=True,
-        help=f'Titolo nei risultati di Google e nella scheda del browser. Consigliati {META_TITLE_MAX} caratteri al massimo.')
+        'Titolo su Google', translate=True,
+        help=f'Meta title: titolo nei risultati di Google e nella linguetta del browser, non compare nella '
+             f'pagina. Consigliati {META_TITLE_MAX} caratteri al massimo.')
     ke_web_meta_description = fields.Text(
         'Meta description', translate=True,
         help=f'Testo sotto il titolo nei risultati di Google. Consigliati {META_DESCRIPTION_MAX} caratteri al massimo.')
@@ -91,14 +104,16 @@ class ProductTemplate(models.Model):
         'Descrizione breve', translate=True,
         help='Riepilogo accanto alla foto (2–3 righe). Vuoto: descrizione di vendita.')
     ke_web_description = fields.Html('Descrizione', translate=True, help='Descrizione completa della pagina prodotto.')
-    ke_web_meta_title_len = fields.Integer('Caratteri meta title', compute='_compute_web_lengths')
+    ke_web_meta_title_len = fields.Integer('Caratteri titolo su Google', compute='_compute_web_lengths')
     ke_web_meta_description_len = fields.Integer('Caratteri meta description', compute='_compute_web_lengths')
+    ke_web_short_description_len = fields.Integer('Caratteri descrizione breve', compute='_compute_web_lengths')
 
-    @api.depends('ke_web_meta_title', 'ke_web_meta_description')
+    @api.depends('ke_web_meta_title', 'ke_web_meta_description', 'ke_web_short_description')
     def _compute_web_lengths(self):
         for tmpl in self:
             tmpl.ke_web_meta_title_len = len(tmpl.ke_web_meta_title or '')
             tmpl.ke_web_meta_description_len = len(tmpl.ke_web_meta_description or '')
+            tmpl.ke_web_short_description_len = html_text_len(str(tmpl.ke_web_short_description or ''))
 
     @api.onchange('ke_web_name')
     def _onchange_ke_web_name(self):

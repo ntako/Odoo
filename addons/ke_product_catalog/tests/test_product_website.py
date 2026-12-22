@@ -35,6 +35,11 @@ class TestProductWebsite(TransactionCase):
         self.assertNotIn('Peso 250 g', str(tmpl.ke_web_short_description), 'solo i primi 3 punti')
         self.assertIn('Peso 250 g', str(tmpl.ke_web_description))
 
+    def test_short_description_counter(self):
+        """Contatore della descrizione breve (2026-12-22): solo testo, come lo conta PrestaShop."""
+        tmpl = self._product(ke_web_short_description='<p>Mulinello</p>\n<ul><li>5 cuscinetti</li></ul>')
+        self.assertEqual(tmpl.ke_web_short_description_len, len('Mulinello5 cuscinetti'))
+
     def test_propose_keeps_manual_texts_and_adds_brand(self):
         tmpl = self._product(name='ZZT Quick 1, Mulinello', ke_web_meta_description='Scritta a mano')
         tmpl.action_ke_web_propose()
