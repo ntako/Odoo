@@ -355,6 +355,23 @@ class TestEnrichVendorPricelist(TransactionCase):
         return self.env['product.supplierinfo'].search([('partner_id', '=', self.vendor.id),
                                                         ('product_id', '=', variant.id)], order='id')
 
+    def test_code_of_other_listing_kept(self):
+        """Stesso articolo in due listini (2026-12-22): il codice del primo resta, il secondo usa la sua riga in Acquisto."""
+        self.new.write({'ke_supplier_code': 'A100', 'ke_supplier_tag': 'OTH-'})       # dal listino di un altro fornitore
+        self.listed.write({'ke_supplier_code': 'B200', 'ke_supplier_tag': 'OTH-'})
+        self.manual.ke_supplier_code = '3'                                           # a mano, uguale al file
+        text = 'Codice;Netto\n1;10,50\nVECCHIO;8\n3;6\n'
+        dry = self._run(text, dry_run=True)
+        self.assertIn("codice di un altro listino, lasciato com'era: 2 (es. ZZV-1 (OTH- A100), ZZV-2 (OTH- B200))", dry)
+        log = self._run(text)
+        self.assertIn("codice di un altro listino, lasciato com'era: 2", log)
+        self.assertEqual((self.new.ke_supplier_code, self.new.ke_supplier_tag), ('A100', 'OTH-'))
+        self.assertEqual((self.listed.ke_supplier_code, self.listed.ke_supplier_tag), ('B200', 'OTH-'))
+        self.assertEqual((self.manual.ke_supplier_code, self.manual.ke_supplier_tag), ('3', 'ZZV-'))
+        self.assertEqual(self._sellers(self.new).product_code, '1', 'il codice di questo fornitore va in Acquisto')
+        self.assertEqual(self.base.price, 8.0, '"VECCHIO" ritrovato dalla riga in Acquisto, senza prefisso né EAN')
+        self.assertEqual(self.promo.price, 5.0)
+
     def test_creates_updates_and_keeps_promotions(self):
         log = self._run('Codice;Netto\n1;10,50\n1;10,50\n2;8\n3;6\n')
         new = self._sellers(self.new)

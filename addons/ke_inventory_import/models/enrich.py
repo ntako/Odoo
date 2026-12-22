@@ -173,14 +173,25 @@ class _Packagings:
         return out
 
 
-def _supplier_index(env, tag):
-    """Codice fornitore (della variante, per questo fornitore) → varianti attive."""
+def _supplier_index(env, tag, vendor_id=None):
+    """
+    Codice fornitore → varianti attive: il codice salvato sulla variante per questo listino (etichetta) e, con il
+    fornitore scelto, il codice della sua riga in Acquisto (2026-12-22). Così un listino ritrova i suoi articoli anche
+    quando il codice sulla variante è quello di un altro listino (stesso articolo da due fornitori).
+    """
     out = {}
-    if not tag:
-        return out
-    for v in env['product.product'].search_read([('ke_supplier_tag', '=', tag), ('ke_supplier_code', '!=', False)],
-                                                ['ke_supplier_code']):
-        out.setdefault(v['ke_supplier_code'].strip().upper(), []).append(v['id'])
+    if tag:
+        for v in env['product.product'].search_read([('ke_supplier_tag', '=', tag), ('ke_supplier_code', '!=', False)],
+                                                    ['ke_supplier_code']):
+            out.setdefault(v['ke_supplier_code'].strip().upper(), []).append(v['id'])
+    if vendor_id:
+        for seller in env['product.supplierinfo'].search([('partner_id', '=', vendor_id), ('product_code', '!=', False)]):
+            variants = seller.product_id if seller.product_id else seller.product_tmpl_id.product_variant_ids
+            if len(variants) != 1 or not variants.active:   # riga del prodotto con più varianti: quale, non si sa
+                continue
+            ids = out.setdefault(seller.product_code.strip().upper(), [])
+            if variants.id not in ids:
+                ids.append(variants.id)
     return out
 
 
@@ -327,7 +338,7 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
     cr.commit()
 
     by_code, by_ean = _variant_index(env, options.get('code_prefix'))
-    by_supplier = _supplier_index(env, tag)
+    by_supplier = _supplier_index(env, tag, options.get('vendor_id'))
 
     def match(row):
         """(codice del file, varianti attive, abbinata per codice): codice fornitore, codice con prefisso, EAN."""
@@ -348,7 +359,7 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
                                            row_barcode, lines_by, by_ean, dry_run, tag)
         if not dry_run:
             by_code, by_ean = _variant_index(env, options.get('code_prefix'))
-            by_supplier = _supplier_index(env, tag)
+            by_supplier = _supplier_index(env, tag, options.get('vendor_id'))
     Variant = env['product.product'].with_context(active_test=False)
     brand_lines = lines_by('_brand')
     cost_lines = lines_by('standard_price')
@@ -420,6 +431,7 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
     # Immagini incollate nel foglio (2026-11-24): quella della riga del modello vale per le righe sotto.
     sheet_images, current_image, imaged, images_written = options.get('sheet_images') or {}, None, set(), 0
     seen, texts_written, spec_writes, dims_written, spec_found = set(), {}, 0, 0, {}
+    other_listing = {}   # variante → codice: codice e etichetta di un altro listino, lasciati (2026-12-22)
     eans_completed, eans_taken = set(), {}   # EAN senza zeri iniziali completati; EAN completo già di un altro
     name_lines, renamed = lines_by('name'), {}   # variante → (codice, nome): articoli che avevano il codice come nome
     names = {}   # template → nomi commerciali delle sue righe (famiglie: la parte comune)
@@ -592,6 +604,15 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
                 else:
                     sellers_created.add(variant.id)
                     sellers[variant.id] = True   # stessa variante su due righe del file: una sola riga di listino
+            # Codice di un altro listino (o scritto a mano, senza etichetta) già sulla variante: resta (2026-12-22).
+            # Prima il secondo listino lo sovrascriveva e il primo, al giro dopo, non ritrovava più l'articolo. Il codice
+            # di questo fornitore va nella sua riga in Acquisto (con il fornitore scelto).
+            write_code = bool(raw and tag and (variant.ke_supplier_code != raw or variant.ke_supplier_tag != tag))
+            if write_code and variant.ke_supplier_code and variant.ke_supplier_tag != tag and not (
+                    not variant.ke_supplier_tag and variant.ke_supplier_code.strip().upper() == raw.strip().upper()):
+                write_code = False
+                other_listing[variant.id] = (f'{variant.default_code or variant.display_name} '
+                                             f'({variant.ke_supplier_tag or "a mano"} {variant.ke_supplier_code})')
             if dry_run:
                 continue
             if vendor and final_cost and seller is not True:
@@ -604,7 +625,7 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
                         'price': final_gross, 'discount': discount, 'min_qty': 0.0,
                         'product_code': supplier_code or False})
             variant_vals = {}
-            if raw and tag and (variant.ke_supplier_code != raw or variant.ke_supplier_tag != tag):
+            if write_code:
                 variant_vals.update(ke_supplier_code=raw, ke_supplier_tag=tag)
             if write_cost:
                 variant_vals['standard_price'] = final_cost
@@ -699,6 +720,10 @@ def do_enrich(job, env, file_string, options, cr, cancel_event=None):
     if eans_taken:
         summary.append(f'EAN da completare ma già di un altro prodotto, lasciati com\'erano: {len(eans_taken)} (es. '
                        + ', '.join(list(eans_taken.values())[:10]) + ')')
+    if other_listing:
+        summary.append(f'Articoli con il codice di un altro listino, lasciato com\'era: {len(other_listing)} (es. '
+                       + ', '.join(list(other_listing.values())[:10]) + ')'
+                       + ('' if vendor else '; scegli il fornitore del listino per salvare anche il suo codice in Acquisto'))
     if renamed:
         summary.append(f'Articoli con il codice come nome, {"da rinominare" if dry_run else "rinominati"} con il nome '
                        f'del file: {len(renamed)} (es. '

@@ -259,6 +259,11 @@ solo per confrontare (`ean_key`). Un articolo riconosciuto per codice con l'EAN 
 iniziali (9-11 cifre) viene completato; EAN diversi, vuoti o già di un altro prodotto non si toccano. Il
 riepilogo li conta, anche con "Solo verifica".
 
+**Stesso articolo in più listini** (2026-12-22): il codice salvato sulla variante (con l'etichetta del listino,
+es. "TUB-") non viene sovrascritto da un listino diverso, né quello scritto a mano; il riepilogo li conta. Con il
+fornitore scelto, il suo codice va nella sua riga in Acquisto e l'import riconosce gli articoli anche da lì (prima di
+codice con prefisso ed EAN).
+
 **Codice al posto del nome** (2026-12-21): un articolo riconosciuto (codice o EAN) il cui nome è solo il suo codice
 ("PFS-1026752") prende il nome dal file: "Nome commerciale fornitore" se c'è, se no la colonna "Nome"
 (Pure Fishing: "SAP Description"). Vale anche per il nome commerciale salvato. Un nome vero, le lingue che
