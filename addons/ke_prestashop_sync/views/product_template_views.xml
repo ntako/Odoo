@@ -27,8 +27,8 @@
                                 class="btn btn-secondary"
                                 groups="stock.group_stock_manager"
                                 invisible="not ps_sync_enabled"
-                                help="Esporta solo questo prodotto: dati, prezzo, varianti, specifiche e giacenza. Se sul negozio non c'è, lo crea."
-                                confirm="Crea o aggiorna questo prodotto sul sito, con tutte le sue varianti. Continuare?"/>
+                                help="Esporta solo questo prodotto: dati, testi della scheda Sito web, prezzo, varianti, specifiche e giacenza. Se sul negozio non c'è, lo crea."
+                                confirm="Crea o aggiorna questo prodotto sul sito, con tutte le sue varianti. I testi del sito (titolo della pagina, titolo su Google, descrizioni, URL) vengono sostituiti con quelli di Odoo. Continuare?"/>
                     </div>
                     <group>
                         <group string="Collegamento" name="ps_link">

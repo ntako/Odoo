@@ -17,6 +17,39 @@ class TestProductWebsite(TransactionCase):
                                 '<li>Peso 250 g</li></ul>',
         }, **vals))
 
+    def _propose(self, tmpl):
+        """Anteprima e salvataggio di tutte le righe proposte."""
+        action = tmpl.action_ke_web_propose()
+        if action.get('res_model') == 'ke.web.propose.wizard':
+            self.env['ke.web.propose.wizard'].browse(action['res_id']).action_apply()
+        return action
+
+    def test_preview_saves_only_checked_lines(self):
+        """Proponi testi sito (2026-12-22): niente si scrive finché non si salva; solo le righe spuntate, corrette."""
+        tmpl = self._product()
+        action = tmpl.action_ke_web_propose()
+        self.assertFalse(tmpl.ke_web_name, 'anteprima: ancora niente salvato')
+        wizard = self.env['ke.web.propose.wizard'].browse(action['res_id'])
+        lines = {line.field_name: line for line in wizard.line_ids}
+        self.assertEqual(lines['ke_web_name'].new_value, 'ZZT DAM Quick 1')
+        self.assertIn('Bobina in alluminio', lines['ke_web_short_description'].new_preview)
+        lines['ke_web_name'].new_value = 'ZZT DAM Quick Uno'
+        lines['ke_web_meta_title'].apply = False
+        wizard.action_apply()
+        self.assertEqual(tmpl.ke_web_name, 'ZZT DAM Quick Uno')
+        self.assertFalse(tmpl.ke_web_meta_title, 'riga senza spunta: non salvata')
+        self.assertIn('<li>Bobina in alluminio</li>', str(tmpl.ke_web_short_description))
+        self.assertEqual(tmpl.action_ke_web_propose()['res_model'], 'ke.web.propose.wizard', 'resta il titolo su Google')
+
+    def test_description_only_from_the_language_own_text(self):
+        """Lingua col solo nome tradotto: niente descrizioni dal ripiego di Odoo, che può essere un'altra lingua."""
+        self.env['res.lang']._activate_lang('de_DE')
+        tmpl = self._product()
+        tmpl.with_context(lang='de_DE').name = 'ZZT DAM Quick 1, Angelrolle'
+        wizard = self.env['ke.web.propose.wizard'].browse(tmpl.action_ke_web_propose()['res_id'])
+        de = set(wizard.line_ids.filtered(lambda line: line.lang == 'de_DE').mapped('field_name'))
+        self.assertEqual(de, {'ke_web_name', 'ke_web_meta_title', 'ke_web_slug'})
+
     def test_helpers(self):
         self.assertEqual(short_name('DAM Quick 1, Mulinello da pesca, Mulinelli da spinning'), 'DAM Quick 1')
         self.assertEqual(short_name('Savage Gear Micro Jig – esca da mare 3 cm'), 'Savage Gear Micro Jig')
@@ -25,7 +58,7 @@ class TestProductWebsite(TransactionCase):
 
     def test_propose_fills_empty_fields(self):
         tmpl = self._product()
-        tmpl.action_ke_web_propose()
+        self._propose(tmpl)
         self.assertEqual(tmpl.ke_web_name, 'ZZT DAM Quick 1')
         self.assertEqual(tmpl.ke_web_slug, 'zzt-dam-quick-1')
         self.assertEqual(tmpl.ke_web_meta_title, 'ZZT DAM Quick 1', 'marca già nel nome')
@@ -42,11 +75,11 @@ class TestProductWebsite(TransactionCase):
 
     def test_propose_keeps_manual_texts_and_adds_brand(self):
         tmpl = self._product(name='ZZT Quick 1, Mulinello', ke_web_meta_description='Scritta a mano')
-        tmpl.action_ke_web_propose()
+        self._propose(tmpl)
         self.assertEqual(tmpl.ke_web_meta_title, 'ZZT Quick 1 | ZZT DAM')
         self.assertEqual(tmpl.ke_web_meta_description, 'Scritta a mano')
         tmpl.ke_web_name = 'Nome mio'
-        tmpl.action_ke_web_propose()
+        self._propose(tmpl)
         self.assertEqual(tmpl.ke_web_name, 'Nome mio')
 
     def test_bullets_joined_with_dots_and_export_texts(self):
@@ -64,7 +97,7 @@ class TestProductWebsite(TransactionCase):
         tmpl.with_context(lang='es_ES').write({
             'name': 'ZZT DAM Quick 1, Carrete de pesca giratorio',
             'description_sale': 'Carrete ligero con cuerpo de grafito.<ul><li>Bobina de aluminio</li></ul>'})
-        tmpl.with_context(lang=self.env.lang).action_ke_web_propose()
+        self._propose(tmpl.with_context(lang=self.env.lang))
         es = tmpl.with_context(lang='es_ES')
         self.assertTrue(es.ke_web_meta_description.startswith('Carrete ligero'), 'testo spagnolo dalla descrizione spagnola')
         self.assertIn('Bobina de aluminio', str(es.ke_web_short_description))
@@ -73,9 +106,9 @@ class TestProductWebsite(TransactionCase):
         # una copia della lingua principale conta come vuota e viene rifatta
         primary = tmpl._ke_web_langs()[0]
         es.ke_web_meta_description = tmpl.with_context(lang=primary).ke_web_meta_description
-        tmpl.action_ke_web_propose()
+        self._propose(tmpl)
         self.assertTrue(es.ke_web_meta_description.startswith('Carrete ligero'))
         es.ke_web_meta_description = 'Scritta a mano'
-        tmpl.action_ke_web_propose()
+        self._propose(tmpl)
         self.assertEqual(es.ke_web_meta_description, 'Scritta a mano')
 

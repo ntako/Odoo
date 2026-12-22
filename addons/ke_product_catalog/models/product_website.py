@@ -15,6 +15,7 @@ import re
 import unicodedata
 
 from odoo import api, fields, models
+from odoo.exceptions import UserError
 
 META_TITLE_MAX = 60
 META_DESCRIPTION_MAX = 160
@@ -277,47 +278,72 @@ class ProductTemplate(models.Model):
             return False
         return lang == primary or value != (values or {}).get(primary)
 
-    def action_ke_web_propose(self):
+    _KE_WEB_NAME_FIELDS = {'ke_web_name', 'ke_web_meta_title', 'ke_web_slug'}
+    _KE_WEB_TEXT_FIELDS = {'ke_web_meta_description', 'ke_web_short_description', 'ke_web_description'}
+    _KE_WEB_PROPOSE_MAX = 200
+
+    def _ke_web_propose_values(self):
         """
-        Compila i campi vuoti della scheda Sito web in ogni lingua attiva
-        che ha nome o descrizione propri (2026-11-11: prima solo nella
-        lingua dell'utente, e le altre mostravano l'italiano di ripiego).
-        Un campo che in una lingua è solo la copia di quello della lingua
-        principale conta come vuoto; i testi propri non si toccano.
+        [(prodotto, lingua, {campo: testo})] da proporre, senza scrivere niente: i campi vuoti della scheda
+        Sito web in ogni lingua attiva (2026-11-11: prima solo nella lingua dell'utente). Un campo che in
+        una lingua è solo la copia di quello della lingua principale conta come vuoto.
+        Ogni campo si propone solo da una fonte propria della lingua (2026-12-22, come _ke_web_texts_lang):
+        nome → titolo della pagina, titolo su Google, URL; descrizione (di vendita o del fornitore) →
+        meta description e descrizioni. Prima una lingua col solo nome tradotto riceveva le descrizioni dal
+        ripiego di Odoo (en_US), che può essere in un'altra lingua.
         """
-        web_fields = ['ke_web_name', 'ke_web_meta_title', 'ke_web_meta_description', 'ke_web_slug',
-                      'ke_web_short_description', 'ke_web_description']
         langs = self._ke_web_langs()
         primary = langs[0] if langs else self.env.lang
-        done = 0
+        sources = ['name', 'description_sale'] + (
+            ['ke_supplier_copy', 'ke_supplier_bullets'] if 'ke_supplier_copy' in self._fields else [])
+        out = []
         for tmpl in self:
-            changed = False
+            raw = tmpl._ke_raw(sources + self._KE_WEB_FIELDS)
             for lang in langs:
-                raw = tmpl._ke_raw(['name', 'description_sale'] + web_fields)
-                own_source = any(self._ke_own(raw[f], lang, primary) for f in ('name', 'description_sale'))
-                # Prodotti creati senza lingua (import, azioni pianificate): i testi
-                # stanno solo nel ripiego en_US e valgono per la lingua principale.
-                if not own_source and lang == primary:
-                    own_source = any((raw[f] or {}).get('en_US') for f in ('name', 'description_sale'))
-                if not own_source:
-                    continue
-                empty = {f for f in web_fields if not (
-                    self._ke_own(raw[f], lang, primary)
-                    or (lang == primary and not (raw[f] or {}).get(lang) and _plain(str((raw[f] or {}).get('en_US') or ''))))}
+                def own(field):
+                    if self._ke_own(raw[field], lang, primary):
+                        return True
+                    # Prodotti creati senza lingua (import, azioni pianificate): i testi
+                    # stanno solo nel ripiego en_US e valgono per la lingua principale.
+                    return lang == primary and not (raw[field] or {}).get(lang) and bool(
+                        _plain(str((raw[field] or {}).get('en_US') or '')))
+                own_name = own('name') or bool('ke_supplier_name' in self._fields and tmpl.ke_supplier_name)
+                own_text = any(own(f) for f in sources if f != 'name')
+                empty = {f for f in self._KE_WEB_FIELDS if not own(f)}
+                empty &= (self._KE_WEB_NAME_FIELDS if own_name else set()) | (
+                    self._KE_WEB_TEXT_FIELDS if own_text else set())
                 if not empty:
                     continue
                 vals = tmpl.with_context(lang=lang)._ke_web_proposal(empty=empty)
                 if vals:
-                    tmpl.with_context(lang=lang).write(vals)
-                    changed = True
-            done += changed
-        if len(self) > 1:
+                    out.append((tmpl, lang, vals))
+        return out
+
+    def action_ke_web_propose(self):
+        """
+        "Proponi testi sito": dal 2026-12-22 apre l'anteprima dei testi proposti, lingua per lingua; si
+        salvano solo quelli spuntati, dopo averli corretti se serve. Prima scriveva subito.
+        """
+        if len(self) > self._KE_WEB_PROPOSE_MAX:
+            raise UserError(f'Seleziona al massimo {self._KE_WEB_PROPOSE_MAX} prodotti per volta '
+                            f'(selezionati: {len(self)}).')
+        proposals = self._ke_web_propose_values()
+        if not proposals:
             return {
                 'type': 'ir.actions.client', 'tag': 'display_notification',
-                'params': {'title': 'Testi sito', 'type': 'success', 'sticky': False,
-                           'message': f'Testi proposti per {done} prodotti su {len(self)} (solo campi vuoti).'},
+                'params': {'title': 'Testi sito', 'type': 'info', 'sticky': False,
+                           'message': 'Niente da proporre: i campi sono già compilati, o mancano nome e '
+                                      'descrizione nella lingua.'},
             }
-        return True
+        wizard = self.env['ke.web.propose.wizard'].create({
+            'product_count': len(self),
+            'line_ids': self.env['ke.web.propose.wizard']._line_vals(proposals),
+        })
+        return {
+            'type': 'ir.actions.act_window', 'name': 'Proponi testi sito',
+            'res_model': 'ke.web.propose.wizard', 'res_id': wizard.id,
+            'view_mode': 'form', 'target': 'new',
+        }
 
 
 class ProductProduct(models.Model):

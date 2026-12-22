@@ -164,7 +164,9 @@ class SyncEngine:
         return tmpl._ke_ps_category().ps_id or 0
 
     def _force_texts(self):
-        return self.env['ir.config_parameter'].sudo().get_param('ke_prestashop_sync.force_texts') in ('True', '1')
+        # force_texts del job: "Aggiorna su sito" di un prodotto manda sempre i testi di Odoo (2026-12-22).
+        return getattr(self, '_job_force_texts', False) or self.env['ir.config_parameter'].sudo().get_param(
+            'ke_prestashop_sync.force_texts') in ('True', '1')
 
     def _find_existing(self, reference, barcode, exclude=()):
         """Prodotto già su PS con questo riferimento o, in mancanza, questo EAN; 0 se nessuno."""
@@ -938,8 +940,11 @@ class SyncEngine:
 
     def export_products_to_ps(self, log_rec, product_ids=None, full_resync=False,
                               only_in_stock=False, warehouse_id=None, family_mode=None,
-                              categories_checked=False, zero_price_ids=None):
+                              categories_checked=False, zero_price_ids=None, force_texts=False):
         """
+        force_texts: testi (titolo della pagina, titolo su Google, descrizioni, URL) da Odoo anche sui
+        prodotti già sul sito, come con "Aggiorna i testi dei prodotti già su PrestaShop" (2026-12-22:
+        "Aggiorna su sito" del singolo prodotto).
         family_mode: 'combinations' | 'separate' scelto nel wizard per questo
         export (2026-11-13); vuoto = quello delle Impostazioni.
         Esporta i prodotti Odoo su PrestaShop.
@@ -956,9 +961,10 @@ class SyncEngine:
         zero_price_ids: prodotti a prezzo zero già esclusi nei turni precedenti, per l'avviso sul log.
         """
         self._family_mode = family_mode or None
+        self._job_force_texts = force_texts
         if not categories_checked and self._categories_first(
                 log_rec, product_ids=product_ids, full_resync=full_resync, only_in_stock=only_in_stock,
-                warehouse_id=warehouse_id, family_mode=family_mode):
+                warehouse_id=warehouse_id, family_mode=family_mode, force_texts=force_texts):
             return 0, 0, 0
         all_candidates = self.export_candidates(
             product_ids, full_resync, only_in_stock, warehouse_id)
@@ -983,7 +989,7 @@ class SyncEngine:
         time_cut = False
         requeue = dict(full_resync=full_resync, only_in_stock=only_in_stock,
                        warehouse_id=warehouse_id, family_mode=family_mode, categories_checked=True,
-                       zero_price_ids=zero_price.ids)
+                       zero_price_ids=zero_price.ids, force_texts=force_texts)
 
         for i, tmpl in enumerate(products, 1):
             if i > 1 and time.monotonic() - started > self._EXPORT_TIME_BUDGET_S:

@@ -10,7 +10,7 @@ tramite la **WebService API** di PrestaShop.
 | Import prodotti | PS → Odoo | Wizard (`PrestaShop ▸ Import prodotti da PS`) |
 | Export prodotti (semplici e configurabili) | Odoo → PS | Wizard (`PrestaShop ▸ Export prodotti verso PS`) |
 | Singolo prodotto: "Aggiorna da sito" (collega, compila solo prezzo/riferimento/EAN vuoti) | PS → Odoo | Pulsante, scheda PrestaShop del prodotto o della variante |
-| Singolo prodotto: "Aggiorna su sito" (export completo del prodotto, con tutte le varianti) | Odoo → PS | Pulsante, scheda PrestaShop del prodotto o della variante |
+| Singolo prodotto: "Aggiorna su sito" (export completo del prodotto, con tutte le varianti e sempre con i testi di Odoo) | Odoo → PS | Pulsante, scheda PrestaShop del prodotto o della variante |
 | Sync quantità disponibili | Odoo → PS | Cron + pulsante manuale |
 | Sync prezzi (listino + impatto prezzo combinazioni) | Odoo → PS | Cron + pulsante manuale |
 | Sync immagine principale | Odoo → PS | Cron + pulsante manuale (+ re-upload forzato) |

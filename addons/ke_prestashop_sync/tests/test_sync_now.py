@@ -47,7 +47,7 @@ class TestPsSyncNow(TransactionCase):
                     blocked.action_ps_update_on_site()
             log = Log.browse(tmpl.action_ps_update_on_site()['res_id'])
             self.assertEqual((log.job_method, json.loads(log.job_kwargs)),
-                             ('export_products_to_ps', {'product_ids': tmpl.ids}))
+                             ('export_products_to_ps', {'product_ids': tmpl.ids, 'force_texts': True}))
             self.assertEqual(Log.search([('state', '=', 'queued')], order='id').mapped('sync_type'),
                              ['import_orders', 'export_products'], 'ordini prima della giacenza')
             log = Log.browse(tmpl.action_ps_update_from_site()['res_id'])
@@ -74,7 +74,7 @@ class TestPsSyncNow(TransactionCase):
             for name in ('action_ps_update_on_site', 'action_ps_update_from_site'):
                 self.assertTrue(page.xpath(f".//button[@name='{name}']"), name)
                 log = Log.browse(getattr(variant, name)()['res_id'])
-                self.assertEqual(json.loads(log.job_kwargs), {'product_ids': family.ids})
+                self.assertEqual(json.loads(log.job_kwargs)['product_ids'], family.ids)
 
     def test_refresh_fills_only_empty_fields(self):
         tmpl = self.env['product.template'].create({'name': 'ZZ Sito', 'default_code': 'ZZS2', 'list_price': 0})

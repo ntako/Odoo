@@ -374,6 +374,18 @@ class TestSyncEngine(TransactionCase):
         self.assertTrue(self.client.created_products)
         self.assertTrue(tmpl.ps_product_id)
 
+    def test_export_force_texts_only_when_asked(self):
+        """"Aggiorna su sito" (force_texts, 2026-12-22): testi di Odoo anche sul prodotto già sul sito."""
+        tmpl = self.env['product.template'].create({
+            'name': 'Gia sul sito', 'default_code': 'FT1', 'list_price': 5.0, 'type': 'consu',
+            'ps_product_id': 101, 'ke_web_name': 'Titolo pagina', 'ke_web_meta_title': 'Titolo Google'})
+        for force in (False, True):
+            self.client.product_updates.clear()
+            self.engine.export_products_to_ps(self._log('export_products'), product_ids=tmpl.ids, force_texts=force)
+            kwargs = self.client.product_updates[-1][1]
+            self.assertEqual((kwargs['replace_texts'], kwargs['name'], kwargs['meta_title']),
+                             (force, 'Titolo pagina', 'Titolo Google'))
+
     def test_export_only_in_stock_uses_free_qty(self):
         wh = self.env['stock.warehouse'].search([], limit=1)
         other_wh = self.env['stock.warehouse'].create({

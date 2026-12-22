@@ -103,7 +103,8 @@ class ProductTemplate(models.Model):
 
     def action_ps_update_on_site(self):
         """
-        Export di questo solo prodotto. L'export dei prodotti scelti a mano non guarda "Sync PS attiva" né la
+        Export di questo solo prodotto, con i testi della scheda Sito web anche se il prodotto è già sul sito
+        (2026-12-22: chi preme il pulsante vuole il titolo e il titolo su Google di Odoo). L'export dei prodotti scelti a mano non guarda "Sync PS attiva" né la
         marca: qui si controllano, altrimenti il pulsante rimetterebbe online un prodotto tolto apposta.
         """
         self.ensure_one()
@@ -120,7 +121,7 @@ class ProductTemplate(models.Model):
         Log._cron_import_orders(validate=True)
         return Log.browse(Log.enqueue(
             'export_products', 'export_products_to_ps', label=f'Aggiorna su sito: {self.name}',
-            validate=True, product_ids=self.ids)).action_open()
+            validate=True, product_ids=self.ids, force_texts=True)).action_open()
 
     def _ke_family_after_move(self, variants, sources, emptied):
         """
