@@ -4,8 +4,9 @@
      "active" al valore di questo file: riaccendeva "Aggiorna Vista
      Inventario" e il watchdog spenti a mano, e SPEGNEVA gli altri otto
      accesi dall'utente (es. Giacenze FBA, Import FNSKU) — trovato il
-     2026-11-04. Le righe <delete> qui sotto vengono eseguite comunque
-     (verificato su odoo/tools/convert.py: _tag_delete non guarda noupdate).
+     2026-11-04. I vecchi cron a turni (*_chunk) li cancella la migrazione
+     19.0.1.27.0 (prima erano <delete> qui, che a ogni -u scrivevano un
+     avviso con traceback perché il record non c'era più).
      Conseguenza da sapere: una modifica futura a un cron di questo file
      (intervallo, codice) non arriva più con un -u — va applicata a mano o
      con uno script di migrazione. -->
@@ -13,10 +14,8 @@
     <!-- Funzione 1 (RIMOSSA): il full import ora gira su thread di background
          continuo (_thread_full_import in amazon_sync_log.py), non più su
          questo cron a tick — vedi progetto-sync-thread-invece-di-cron.md.
-         <delete> invece di togliere semplicemente il <record>: senza,
-         un'installazione già aggiornata terrebbe il record ir.cron orfano
-         nel DB (punterebbe a _cron_full_import_chunk, che non esiste più). -->
-    <delete id="cron_full_import_chunk" model="ir.cron"/>
+         Il record ir.cron rimasto nei DB già aggiornati lo cancella la
+         migrazione 19.0.1.27.0. -->
 
     <!-- Funzione 2: Controllo nuovi prodotti ogni N ore -->
     <record id="cron_check_new_products" model="ir.cron">
@@ -97,7 +96,6 @@
          di background continuo (_thread_import_orders in amazon_sync_log.py),
          non più su questo cron a tick — stesso motivo di cron_full_import_chunk
          sopra, vedi anche progetto-sync-ordini-report.md. -->
-    <delete id="cron_import_orders_chunk" model="ir.cron"/>
 
     <!-- Funzione 6b: Avvio automatico periodico import ordini -->
     <record id="cron_import_orders_store" model="ir.cron">
@@ -126,15 +124,11 @@
     <!-- Funzione 4b (RIMOSSA): l'elaborazione riconciliazione ora gira su
          thread di background continuo (_thread_reconcile in
          amazon_sync_log.py), non più su questo cron a tick — stesso motivo
-         di cron_full_import_chunk sopra. <delete> invece di togliere
-         semplicemente il <record>, per non lasciare un record ir.cron
-         orfano su un'installazione già aggiornata. -->
-    <delete id="cron_reconcile_chunk" model="ir.cron"/>
+         di cron_full_import_chunk sopra. -->
 
     <!-- Funzione 8 (RIMOSSA): l'elaborazione resi ora gira su thread di
          background continuo (_thread_returns in amazon_sync_log.py), non più
          su questo cron a tick — stesso motivo di cron_full_import_chunk sopra. -->
-    <delete id="cron_returns_chunk" model="ir.cron"/>
 
     <!-- Funzione 8b: Avvio automatico periodico download immagini mancanti -->
     <record id="cron_download_images_store" model="ir.cron">
@@ -166,7 +160,6 @@
          di background continuo (_thread_fnsku_import in amazon_sync_log.py),
          non più su questo cron a tick — stesso motivo di cron_full_import_chunk
          sopra. -->
-    <delete id="cron_fnsku_import_chunk" model="ir.cron"/>
 
     <!-- Funzione 9: Aggiorna le colonne (memorizzate) della Vista Inventario:
          giacenza per magazzino e vendite 30gg, non hanno un trigger @api.depends

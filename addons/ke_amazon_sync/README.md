@@ -25,7 +25,7 @@ Scarica l'intero catalogo dallo store Amazon e crea o aggiorna i prodotti in Odo
 
 #### Come funziona l'import per cataloghi grandi (> 1.000 prodotti)
 
-L'import gira in un thread di background continuo (`_thread_full_import`), non più su un cron a tick: crea il report, aspetta che sia pronto con un poll stretto (ogni 20s, non più il tick da 2 minuti), lo scarica ed elabora tutte le righe in batch da 2000, senza attese artificiali tra un batch e l'altro. Un marketplace alla volta, in coda; un watchdog orario (`cron_sync_log_watchdog`) chiude come errore un import rimasto bloccato per un riavvio del server (un thread non sopravvive a un riavvio, a differenza di un vecchio cron a stati).
+L'import gira in un thread di background continuo (`_thread_full_import`), non più su un cron a tick: crea il report, aspetta che sia pronto con un poll stretto (ogni 20s, non più il tick da 2 minuti), lo scarica ed elabora tutte le righe in batch da 2000, senza attese artificiali tra un batch e l'altro. Un marketplace alla volta, in coda; un watchdog orario (`cron_sync_log_watchdog`) chiude come errore un import rimasto bloccato per un riavvio del server (un thread non sopravvive a un riavvio, a differenza di un vecchio cron a stati). I vecchi cron a turni (`cron_*_chunk`) rimasti nei database già aggiornati li cancella la migrazione 19.0.1.27.0, solo se ci sono ancora: prima lo faceva un `<delete>` nei dati, che a ogni aggiornamento scriveva un avviso con traceback.
 
 Per cataloghi con limite ≤ 1.000 prodotti (campo *Limite prodotti* > 0 e ≤ 1.000) viene usata la paginazione diretta della Listings API (avvio più rapido).
 
