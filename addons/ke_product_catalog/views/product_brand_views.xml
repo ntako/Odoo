@@ -6,7 +6,7 @@
         <field name="arch" type="xml">
             <list decoration-warning="to_review">
                 <field name="name"/>
-                <field name="product_count"/>
+                <field name="product_count" string="Prodotti"/>
                 <field name="to_review" widget="boolean_toggle"/>
                 <field name="active" column_invisible="1"/>
             </list>

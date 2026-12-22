@@ -49,7 +49,7 @@ class ProductBrand(models.Model):
     )
     active = fields.Boolean(default=True)
     product_tmpl_ids = fields.One2many('product.template', 'ke_brand_id', string='Prodotti')
-    product_count = fields.Integer('Prodotti', compute='_compute_product_count')
+    product_count = fields.Integer('Numero di prodotti', compute='_compute_product_count')
 
     _key_unique = models.Constraint('UNIQUE(key)', 'Esiste già una marca con questo nome.')
 

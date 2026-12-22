@@ -81,7 +81,7 @@ class ProductSpec(models.Model):
     website_visible = fields.Boolean(related='key_id.website_visible')
     # Nella scheda, al posto del nome intero della variante (2026-12-01): "Ø 0.16 – Cristal – 300mt", non
     # "[MGP-MNO-16300C] Namaka Ocean - Filo da Pesca … (Ø 0.16 …)".
-    variant_label = fields.Char('Variante', compute='_compute_variant_label')
+    variant_label = fields.Char('Variante (breve)', compute='_compute_variant_label')
     scope_label = fields.Char('Vale per', compute='_compute_variant_label')
 
     @api.depends('product_id')

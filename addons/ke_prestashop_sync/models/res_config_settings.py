@@ -148,7 +148,7 @@ class ResConfigSettings(models.TransientModel):
     )
 
     ps_orders_stock_from = fields.Date(
-        string='Scarica il magazzino dagli ordini dal',
+        string='PrestaShop: scarica il magazzino dagli ordini dal',
         compute='_compute_ps_orders_stock_from', inverse='_inverse_ps_orders_stock_from',
         help='Gli ordini con data precedente si importano confermati (contano nelle analisi vendite) ma senza '
              'movimenti di magazzino: la giacenza di oggi ne tiene già conto. Vuota: tutti gli ordini muovono '
@@ -177,12 +177,12 @@ class ResConfigSettings(models.TransientModel):
 
     # --- Opzioni import prodotti ---
     ps_import_update_existing = fields.Boolean(
-        string='Aggiorna prodotti esistenti durante import',
+        string='PrestaShop: aggiorna prodotti esistenti durante import',
         config_parameter='ke_prestashop_sync.import_update_existing',
         default=True,
     )
     ps_import_product_type = fields.Selection(
-        string='Tipo prodotto Odoo',
+        string='PrestaShop: tipo prodotto Odoo',
         selection=[('consu', 'Beni'), ('service', 'Servizio')],
         config_parameter='ke_prestashop_sync.odoo_product_type',
         default='consu',

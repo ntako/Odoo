@@ -43,7 +43,7 @@ class StockLookup(models.TransientModel):
     price = fields.Float('Prezzo di vendita', digits='Product Price')
     line_ids = fields.One2many('ke.stock.lookup.line', 'wizard_id', string='Ubicazioni')
     message = fields.Char(readonly=True)
-    scan_code = fields.Char('Codice', store=False, readonly=False, compute='_compute_scan_code')
+    scan_code = fields.Char('Leggi codice', store=False, readonly=False, compute='_compute_scan_code')
 
     def _compute_scan_code(self):
         self.scan_code = False

@@ -41,7 +41,7 @@
                         <list editable="bottom" decoration-muted="not website_visible">
                             <field name="sequence" column_invisible="True"/>
                             <field name="key_id" options="{'no_create': True}"/>
-                            <field name="variant_label" optional="show"
+                            <field name="variant_label" string="Variante" optional="show"
                                    column_invisible="parent.product_variant_count &lt;= 1"/>
                             <field name="product_id" string="Variante (scheda)" optional="hide"
                                    column_invisible="parent.product_variant_count &lt;= 1"/>
