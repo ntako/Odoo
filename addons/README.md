@@ -13,7 +13,7 @@ tramite la **WebService API** di PrestaShop.
 | Singolo prodotto: "Aggiorna su sito" (export completo del prodotto, con tutte le varianti e sempre con i testi di Odoo) | Odoo → PS | Pulsante, scheda PrestaShop del prodotto o della variante |
 | Sync quantità disponibili | Odoo → PS | Cron + pulsante manuale |
 | Sync prezzi (listino + impatto prezzo combinazioni) | Odoo → PS | Cron + pulsante manuale |
-| Sync immagine principale | Odoo → PS | Cron + pulsante manuale (+ re-upload forzato) |
+| Sync immagini (principale di Odoo, poi galleria caricata, poi indirizzi; sostituite sul sito se cambiate in Odoo) | Odoo → PS | Cron + pulsante manuale (+ re-upload forzato) |
 | Import ordini | PS → Odoo | Cron + pulsante manuale |
 | Disattivazione prodotti archiviati | Odoo → PS | Durante l'export completo |
 

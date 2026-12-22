@@ -47,3 +47,25 @@ class TestProductMedia(TransactionCase):
         media = self.Media.create({'product_id': self.variant.id, 'url': 'https://m/1.jpg'})
         self.assertEqual(media.product_tmpl_id, self.tmpl)
         self.assertEqual(media.source, 'manual')
+
+    def test_upload_stores_images_in_gallery(self):
+        """"Carica immagini" (2026-12-22): file salvati in Odoo, in coda alla galleria della variante."""
+        import base64
+        from odoo.exceptions import ValidationError
+        pixel = base64.b64encode(base64.b64decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='))
+        self.Media.create({'product_tmpl_id': self.tmpl.id, 'product_id': self.variant.id,
+                           'url': 'https://x/a.jpg', 'sequence': 30})
+        files = self.env['ir.attachment'].create([
+            {'name': f'foto{i}.png', 'datas': pixel, 'mimetype': 'image/png'} for i in (1, 2)])
+        wizard = self.env['ke.product.media.upload'].with_context(
+            active_model='product.product', active_id=self.variant.id).create({'attachment_ids': [(6, 0, files.ids)]})
+        self.assertEqual((wizard.product_tmpl_id, wizard.product_id), (self.tmpl, self.variant))
+        wizard.action_upload()
+        stored = self.variant.ke_media_ids.filtered('image_1920')
+        self.assertEqual(stored.mapped('sequence'), [40, 50])
+        self.assertEqual(set(stored.mapped('source')), {'manual'})
+        self.assertTrue(all(stored.mapped('publish_site')))
+        self.assertFalse(files.exists(), 'gli allegati temporanei si tolgono')
+        with self.assertRaises(ValidationError):
+            self.Media.create({'product_tmpl_id': self.tmpl.id})

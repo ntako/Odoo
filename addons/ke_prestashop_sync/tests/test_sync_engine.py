@@ -1,5 +1,6 @@
 """Test del SyncEngine con un client PrestaShop finto (nessuna chiamata di rete)."""
 
+import base64
 import json
 from unittest.mock import patch
 
@@ -924,6 +925,7 @@ class TestPsProductPage(TransactionCase):
         tmpl = self.env['product.template'].create({'name': 'ZZT foto già su PS', 'type': 'consu', 'ps_product_id': 56})
         self.Media.create({'product_tmpl_id': tmpl.id, 'product_id': tmpl.product_variant_id.id,
                            'url': 'https://x/a.jpg', 'role': 'MAIN'})
+        tmpl.ps_image_changed = False
         self.client.get_product_image_ids = lambda ps_id: [901, 902]
         with patch.object(SyncEngine, '_image_bytes', side_effect=lambda kind, value: value.encode()):
             self.assertEqual(self.engine._push_images(tmpl, []), 0)
@@ -1009,6 +1011,7 @@ class TestPsProductPage(TransactionCase):
         tmpl = self.env['product.template'].create({'name': 'ZZT foto rotte', 'type': 'consu', 'ps_product_id': ps_id})
         self.Media.create({'product_tmpl_id': tmpl.id, 'product_id': tmpl.product_variant_id.id,
                            'url': 'https://x/odoo.jpg', 'role': 'MAIN'})
+        tmpl.ps_image_changed = False  # foto del negozio di prima della firma (2026-12-22)
         self.client.get_product_image_ids = lambda pid: list(image_ids) if pid == ps_id else []
         return tmpl
 
@@ -1051,7 +1054,7 @@ class TestPsProductPage(TransactionCase):
             [{'name': f'ZZT foto {i}', 'type': 'consu', 'list_price': 10.0} for i in range(2)])
         log = self.env['ke.prestashop.sync.log'].create({'name': 't', 'sync_type': 'export_products', 'state': 'running'})
 
-        def cut_images(engine, tmpl, lines, force=False):
+        def cut_images(engine, tmpl, lines, force=False, replace_changed=False):
             engine._images_cut = True
             return 1
         with patch.object(SyncEngine, '_push_images', cut_images), \
@@ -1063,6 +1066,88 @@ class TestPsProductPage(TransactionCase):
         import json
         self.assertEqual(sorted(json.loads(follow.job_kwargs)['product_ids']), sorted(tmpls.ids),
                          'il prodotto interrotto si riprende nel turno dopo')
+
+    @staticmethod
+    def _png(color):
+        """PNG 4×4 di un colore: immagini diverse = file diversi."""
+        import io
+        from PIL import Image
+        buf = io.BytesIO()
+        Image.new('RGB', (4, 4), color).save(buf, 'PNG')
+        return base64.b64encode(buf.getvalue())
+
+    @staticmethod
+    def _bytes(kind, ref):
+        """Al posto del download: l'indirizzo, o il colore del primo pixel del file."""
+        if kind == 'url':
+            return ref.encode()
+        import io
+        from PIL import Image
+        record, field = ref
+        return str(Image.open(io.BytesIO(base64.b64decode(record[field]))).getpixel((0, 0))).encode()
+
+    def test_image_order_main_then_uploaded_then_links(self):
+        """Sito (2026-12-22): principale di Odoo, poi le caricate, poi gli indirizzi; MAIN Amazon e righe escluse no."""
+        tmpl = self.env['product.template'].create({'name': 'ZZT ordine foto', 'type': 'consu', 'ps_product_id': 70})
+        variant = tmpl.product_variant_id
+        variant.image_variant_1920 = self._png('red')
+        self.Media.create([
+            {'product_tmpl_id': tmpl.id, 'product_id': variant.id, 'url': 'https://x/main.jpg', 'role': 'MAIN',
+             'source': 'amazon'},
+            {'product_tmpl_id': tmpl.id, 'product_id': variant.id, 'url': 'https://x/pt1.jpg', 'role': 'PT01',
+             'source': 'amazon'},
+            {'product_tmpl_id': tmpl.id, 'url': 'https://x/tutto.jpg', 'source': 'supplier'},
+            {'product_tmpl_id': tmpl.id, 'product_id': variant.id, 'url': 'https://x/brutta.jpg', 'source': 'amazon',
+             'publish_site': False},
+            {'product_tmpl_id': tmpl.id, 'product_id': variant.id, 'image_1920': self._png('blue'), 'source': 'manual'},
+        ])
+        with patch.object(SyncEngine, '_image_bytes', side_effect=self._bytes):
+            self.assertEqual(self.engine._push_images(tmpl, []), 4)
+        self.assertEqual([b for _pid, b in self.client.images],
+                         [b'(255, 0, 0)', b'(0, 0, 255)', b'https://x/pt1.jpg', b'https://x/tutto.jpg'])
+        self.assertTrue(tmpl.ps_image_signature)
+
+    def test_changed_images_replaced_on_site_once(self):
+        """Immagini cambiate in Odoo (2026-12-22): quelle sul sito si sostituiscono; senza cambi non si tocca niente."""
+        tmpl = self.env['product.template'].create({'name': 'ZZT foto cambiate', 'type': 'consu', 'ps_product_id': 71})
+        tmpl.image_1920 = self._png('red')
+        with patch.object(SyncEngine, '_image_bytes', side_effect=self._bytes):
+            self.assertEqual(self.engine._push_images(tmpl, []), 1)
+            self.assertEqual(self.engine._push_images(tmpl, []), 0, 'niente di cambiato: niente da fare')
+            self.assertFalse(getattr(self.client, 'deleted_images', []))
+            self.Media.create({'product_tmpl_id': tmpl.id, 'image_1920': self._png('blue'), 'source': 'manual'})
+            self.assertTrue(tmpl.ps_image_changed)
+            self.assertFalse(tmpl.ps_image_synced, 'la sync immagini lo riprende')
+            lines = []
+            self.assertEqual(self.engine._push_images(tmpl, lines), 2)
+        self.assertEqual(self.client.deleted_images, [901])
+        self.assertIn('sostituite', lines[0])
+        self.assertFalse(tmpl.ps_image_changed)
+
+    def test_site_photos_without_signature_kept_unless_button(self):
+        """Foto già sul sito mai mandate con la firma: restano, salvo "Aggiorna su sito" (replace_changed)."""
+        tmpl = self._with_ps_images(72, [730])
+        with patch.object(SyncEngine, '_image_bytes', side_effect=self._bytes):
+            self.assertEqual(self.engine._push_images(tmpl, []), 0)
+            self.assertEqual(self.engine._push_images(tmpl, [], replace_changed=True), 1)
+        self.assertEqual(self.client.deleted_images, [730])
+
+    def test_family_combination_starts_with_variant_main_image(self):
+        """Sul sito la combinazione mostrava la foto del parent: ora parte dall'immagine principale della variante."""
+        tmpl = self._family()
+        tmpl.ps_product_id = 73
+        tmpl.image_1920 = self._png('white')
+        red, blue = tmpl.product_variant_ids
+        red.ps_combination_id, blue.ps_combination_id = 11, 12
+        red.image_variant_1920 = self._png('red')
+        blue.image_variant_1920 = self._png('blue')
+        self.Media.create([{'product_tmpl_id': tmpl.id, 'product_id': v.id, 'url': 'https://x/parent.jpg',
+                            'role': 'PT01', 'source': 'amazon'} for v in (red, blue)])
+        with patch.object(SyncEngine, '_image_bytes', side_effect=self._bytes):
+            self.engine._push_images(tmpl, [])
+        self.assertEqual([b for _pid, b in self.client.images],
+                         [b'(255, 0, 0)', b'https://x/parent.jpg', b'(0, 0, 255)'])
+        self.assertEqual(self.client.combo_images, {11: [901, 902], 12: [903, 902]})
 
     def test_order_row_goes_to_bought_combination(self):
         tmpl = self._family()

@@ -35,6 +35,7 @@
                             <field name="ps_product_id"/>
                             <field name="ps_sync_enabled"/>
                             <field name="ps_image_synced"/>
+                            <field name="ps_image_changed" invisible="not ps_image_changed"/>
                             <field name="ps_last_sync_date"/>
                         </group>
                         <group string="Categoria sul negozio">

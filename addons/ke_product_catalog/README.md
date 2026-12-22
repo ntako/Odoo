@@ -13,7 +13,9 @@ marche e import della tabella delle corrispondenze.
 
 ### Galleria immagini
 Le immagini come indirizzi (`ke.product.media`), una serie per fonte (Amazon, fornitore,
-manuale); in Odoo resta scaricata solo l'immagine principale.
+manuale); in Odoo resta scaricata solo l'immagine principale. Dal 2026-12-22 anche immagini
+caricate e salvate in Odoo ("Carica immagini", più file insieme, sul prodotto o sulla variante);
+spunta "Sul sito" per escludere una riga dalla pubblicazione.
 
 ### Prezzo per variante
 Se compilato vale al posto del prezzo della famiglia (listini, ordini, canali).

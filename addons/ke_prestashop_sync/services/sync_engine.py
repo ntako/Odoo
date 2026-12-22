@@ -10,6 +10,8 @@ sync_images_to_prestashop  – Odoo image_1920 → PS immagine prodotto (cron + 
 """
 
 import base64
+import hashlib
+import json
 import logging
 import re
 import time
@@ -47,6 +49,10 @@ class SyncEngine:
     # immagine (2026-11-13): un prodotto con molte foto (3-4 s l'una) iniziato
     # a fine turno superava i 120 s e Odoo uccideva il cron, perdendo il job.
     _TURN_HARD_LIMIT_S = 100
+
+    # Opzioni del job di export in corso (export_products_to_ps), False fuori da un export.
+    _job_force_texts = False
+    _job_refresh_images = False
 
     def __init__(self, env, client):
         self.env = env
@@ -940,11 +946,13 @@ class SyncEngine:
 
     def export_products_to_ps(self, log_rec, product_ids=None, full_resync=False,
                               only_in_stock=False, warehouse_id=None, family_mode=None,
-                              categories_checked=False, zero_price_ids=None, force_texts=False):
+                              categories_checked=False, zero_price_ids=None, force_texts=False,
+                              refresh_images=False):
         """
         force_texts: testi (titolo della pagina, titolo su Google, descrizioni, URL) da Odoo anche sui
         prodotti già sul sito, come con "Aggiorna i testi dei prodotti già su PrestaShop" (2026-12-22:
-        "Aggiorna su sito" del singolo prodotto).
+        "Aggiorna su sito" del singolo prodotto). refresh_images: le immagini cambiate in Odoo si sostituiscono
+        sul sito anche sui prodotti mai sincronizzati con la firma (_push_images, "Aggiorna su sito").
         family_mode: 'combinations' | 'separate' scelto nel wizard per questo
         export (2026-11-13); vuoto = quello delle Impostazioni.
         Esporta i prodotti Odoo su PrestaShop.
@@ -962,9 +970,11 @@ class SyncEngine:
         """
         self._family_mode = family_mode or None
         self._job_force_texts = force_texts
+        self._job_refresh_images = refresh_images
         if not categories_checked and self._categories_first(
                 log_rec, product_ids=product_ids, full_resync=full_resync, only_in_stock=only_in_stock,
-                warehouse_id=warehouse_id, family_mode=family_mode, force_texts=force_texts):
+                warehouse_id=warehouse_id, family_mode=family_mode, force_texts=force_texts,
+                refresh_images=refresh_images):
             return 0, 0, 0
         all_candidates = self.export_candidates(
             product_ids, full_resync, only_in_stock, warehouse_id)
@@ -989,7 +999,8 @@ class SyncEngine:
         time_cut = False
         requeue = dict(full_resync=full_resync, only_in_stock=only_in_stock,
                        warehouse_id=warehouse_id, family_mode=family_mode, categories_checked=True,
-                       zero_price_ids=zero_price.ids, force_texts=force_texts)
+                       zero_price_ids=zero_price.ids, force_texts=force_texts,
+                       refresh_images=refresh_images)
 
         for i, tmpl in enumerate(products, 1):
             if i > 1 and time.monotonic() - started > self._EXPORT_TIME_BUDGET_S:
@@ -1127,8 +1138,8 @@ class SyncEngine:
         tmpl.write({'ps_sync_enabled': True, 'ps_last_sync_date': fields.Datetime.now()})
         self._push_features(tmpl, ps_id, lines)
         self._push_stock(tmpl, lines)
-        if not tmpl.ps_image_synced:
-            self._push_images(tmpl, lines)
+        if self._job_refresh_images or not tmpl.ps_image_synced:
+            self._push_images(tmpl, lines, replace_changed=self._job_refresh_images)
         return result
 
     # ------------------------------------------------------------------
@@ -1339,12 +1350,12 @@ class SyncEngine:
             lines.append(f'[IMG] {variant.display_name}: immagini al prossimo turno (tempo del turno finito)')
             return 0
         uploaded = 0
-        for kind, value in self._image_sources(variant)[:self._MAX_IMAGES]:
+        for key, kind, ref in self._image_sources(variant)[:self._MAX_IMAGES]:
             try:
-                if self.client.upload_product_image(ps_id, self._image_bytes(kind, value)):
+                if self.client.upload_product_image(ps_id, self._image_bytes(kind, ref)):
                     uploaded += 1
             except Exception as exc:
-                _log.warning('Immagine %s per %s non caricata: %s', str(value)[:80], variant.display_name, exc)
+                _log.warning('Immagine %s per %s non caricata: %s', key[:80], variant.display_name, exc)
         if uploaded:
             lines.append(f'[IMG] {variant.display_name}: {uploaded} immagini')
         return uploaded
@@ -1454,8 +1465,8 @@ class SyncEngine:
         tag = '[NEW-CONFIG]' if created_parent else '[UPD-CONFIG]'
         lines.append(f'{tag} {tmpl.name} → ps_id={ps_id} | combinazioni: {ok_combos}/{n_tot}')
         self._push_stock(tmpl, lines)
-        if not tmpl.ps_image_synced:
-            self._push_images(tmpl, lines)
+        if self._job_refresh_images or not tmpl.ps_image_synced:
+            self._push_images(tmpl, lines, replace_changed=self._job_refresh_images)
         if err_combos and not ok_combos:
             return 'err'
         return 'created' if created_parent else 'updated'
@@ -1483,15 +1494,52 @@ class SyncEngine:
     _IMAGE_TIMEOUT_S = 20
 
     def _image_sources(self, variant):
-        """Immagini di una variante: galleria (principale prima, poi PT01…) o, senza galleria, l'immagine Odoo."""
-        media = self.env['ke.product.media'].sudo().search(
-            [('product_id', '=', variant.id)]).sorted(lambda m: (m.role != 'MAIN', m.role or '', m.sequence, m.id))
-        sources = [('url', m.url) for m in media if m.url]
-        if not sources:
-            image = variant.image_variant_1920 or variant.product_tmpl_id.image_1920
-            if image:
-                sources.append(('b64', image))
+        """
+        Immagini di una variante per il sito, in ordine [(chiave, tipo, riferimento)] (2026-12-22, scelta
+        dell'utente): prima l'immagine principale di Odoo (della variante, altrimenti del prodotto: è la
+        copertina), poi le immagini caricate in galleria, poi gli indirizzi (fornitore, Amazon); prima le righe
+        della variante, poi quelle dell'intero prodotto; solo quelle con "Sul sito". Prima, con una galleria,
+        l'immagine principale della variante si ignorava: sul sito la combinazione mostrava la foto del parent.
+        Con un'immagine principale in Odoo l'indirizzo MAIN di Amazon si salta: è la stessa foto.
+        La chiave (impronta del file o indirizzo) toglie i doppioni e forma la firma (_image_signature).
+        """
+        tmpl = variant.product_tmpl_id
+        sources, seen = [], set()
+
+        def add(key, kind, ref):
+            if key not in seen:
+                seen.add(key)
+                sources.append((key, kind, ref))
+        main = None
+        if variant.with_context(bin_size=True).image_variant_1920:
+            main = (variant, 'image_variant_1920')
+        elif tmpl.with_context(bin_size=True).image_1920:
+            main = (tmpl, 'image_1920')
+        if main:
+            add(self._attachment_key(*main), 'field', main)
+        media = self.env['ke.product.media'].sudo().search([
+            ('product_tmpl_id', '=', tmpl.id), ('product_id', 'in', [variant.id, False]),
+            ('publish_site', '=', True)])
+        media = media.sorted(lambda m: (bool(m.url), bool(m.product_id) is False, m.role != 'MAIN', m.role or '',
+                                        m.sequence, m.id))
+        for m in media:
+            if m.url:
+                if not (main and m.role == 'MAIN' and m.source == 'amazon'):
+                    add(m.url, 'url', m.url)
+            elif m.with_context(bin_size=True).image_1920:
+                add(self._attachment_key(m, 'image_1920'), 'field', (m, 'image_1920'))
         return sources
+
+    def _attachment_key(self, record, field):
+        """Impronta del file dell'immagine (stessa foto = stessa chiave, anche su varianti diverse)."""
+        att = self.env['ir.attachment'].sudo().search([
+            ('res_model', '=', record._name), ('res_field', '=', field), ('res_id', '=', record.id)], limit=1)
+        return f'file:{att.checksum}' if att.checksum else f'{record._name}:{record.id}:{field}'
+
+    def _image_signature(self, plan):
+        """Firma delle immagini da mandare (variante → chiavi, in ordine): cambia se cambia una foto o l'ordine."""
+        data = [[variant.id, [key for key, _kind, _ref in sources]] for variant, sources in plan]
+        return hashlib.sha1(json.dumps(data).encode()).hexdigest()
 
     # Attributi che cambiano l'aspetto (2026-12-04): le varianti tengono foto proprie. "Variant" (generico di
     # Amazon, a volte colore a volte misura) conta come visivo: nel dubbio una foto in più, non una in meno.
@@ -1507,6 +1555,9 @@ class SyncEngine:
         return False
 
     def _image_bytes(self, kind, value):
+        if kind == 'field':
+            record, field = value
+            return base64.b64decode(record[field])
         if kind == 'b64':
             return base64.b64decode(value)
         import requests
@@ -1514,19 +1565,34 @@ class SyncEngine:
         resp.raise_for_status()
         return resp.content
 
-    def _push_images(self, tmpl, lines, force=False, quiet=False):
+    def _push_images(self, tmpl, lines, force=False, quiet=False, replace_changed=False):
         """
         Immagini del prodotto su PS (2026-11-11, prima solo l'immagine
-        principale e solo dalla sync immagini): tutta la galleria
-        (ke.product.media, principale per prima = copertina); nelle famiglie
-        quella di ogni variante, associata alla sua combinazione (immagini in
+        principale e solo dalla sync immagini): l'immagine principale e la
+        galleria (_image_sources, la prima = copertina); nelle famiglie
+        quelle di ogni variante, associate alla sua combinazione (immagini in
         comune caricate una volta sola). force: cancella prima le immagini già
         su PS. quiet: niente riga di log per i prodotti con le foto già a
         posto (controllo immagini). Ritorna il numero di immagini caricate.
+        Immagini cambiate in Odoo (2026-12-22, scelta dell'utente): la firma di quelle mandate l'ultima volta
+        (ps_image_signature) non torna più; se Odoo le ha già mandate o sono cambiate dopo
+        (ps_image_changed), quelle sul sito si tolgono e si caricano le nuove. replace_changed ("Aggiorna su
+        sito") le sostituisce anche senza firma, se diverse. Firma uguale: sul sito non si tocca niente.
         """
         ps_id = tmpl.ps_product_id
         if not ps_id:
             return 0
+        configurable = self._is_configurable(tmpl)
+        variants = tmpl.product_variant_ids.filtered(lambda v: not configurable or v.ps_combination_id)
+        # Varianti che cambiano solo misura, peso, lunghezza… (2026-12-04, scelta utente): le foto della prima
+        # variante che ne ha, per tutte le combinazioni; con colore/modello/stile ogni variante tiene le sue.
+        shared = configurable and not self._visual_variants(tmpl)
+        plan = [(v, self._image_sources(v)) for v in variants]
+        if shared:
+            plan = next(([p] for p in plan if p[1]), plan[:1])
+        if not any(sources for _v, sources in plan):
+            return 0
+        signature = self._image_signature(plan)
         existing = self.client.get_product_image_ids(ps_id)
         resume = []
         if existing and tmpl.ps_image_incomplete:
@@ -1537,6 +1603,14 @@ class SyncEngine:
         elif force:
             for image_id in existing:
                 self.client.delete_product_image(ps_id, image_id)
+        elif existing and signature != tmpl.ps_image_signature and (
+                tmpl.ps_image_signature or tmpl.ps_image_changed or replace_changed):
+            for image_id in existing:
+                self.client.delete_product_image(ps_id, image_id)
+            lines.append(f'[IMG] {tmpl.name}: immagini cambiate in Odoo, le {len(existing)} sul sito sostituite')
+        elif existing and signature == tmpl.ps_image_signature and not quiet:
+            tmpl.write({'ps_image_synced': True, 'ps_image_changed': False})
+            return 0
         elif existing:
             # Prodotto che sul negozio ha già le sue foto (es. trovato per
             # riferimento nel catalogo di produzione, 2026-11-13): non si
@@ -1558,18 +1632,9 @@ class SyncEngine:
                 self.client.delete_product_image(ps_id, image_id)
             lines.append(f'[IMG] {tmpl.name}: {len(broken)} immagini registrate su PS senza file, '
                          f'tolte; carico quelle di Odoo')
-        configurable = self._is_configurable(tmpl)
-        variants = tmpl.product_variant_ids.filtered(lambda v: not configurable or v.ps_combination_id)
-        # Varianti che cambiano solo misura, peso, lunghezza… (2026-12-04, scelta utente): le foto della prima
-        # variante che ne ha, per tutte le combinazioni; con colore/modello/stile ogni variante tiene le sue.
-        shared = configurable and not self._visual_variants(tmpl)
-        image_variants = variants
-        if shared:
-            image_variants = next((v for v in variants if self._image_sources(v)), variants[:1])
         uploaded, by_combo, errors, cut = {}, {}, 0, False
-        for variant in image_variants:
-            for kind, value in self._image_sources(variant):
-                key = value if kind == 'url' else f'b64:{variant.id}'
+        for variant, sources in plan:
+            for key, kind, ref in sources:
                 if key not in uploaded and len(uploaded) < self._MAX_IMAGES:
                     if resume:
                         uploaded[key] = resume.pop(0)
@@ -1578,7 +1643,7 @@ class SyncEngine:
                         break
                     else:
                         try:
-                            uploaded[key] = self.client.upload_product_image(ps_id, self._image_bytes(kind, value))
+                            uploaded[key] = self.client.upload_product_image(ps_id, self._image_bytes(kind, ref))
                         except PsResourceNotFound:
                             raise
                         except Exception as exc:
@@ -1605,7 +1670,10 @@ class SyncEngine:
                 errors += 1
                 _log.warning('Immagini della combinazione %s non associate: %s', combo_id, exc)
         if uploaded:
-            tmpl.write({'ps_image_synced': True, 'ps_image_incomplete': False})
+            # Firma salvata anche con qualche errore (es. un indirizzo Amazon che non risponde più): rifare tutto
+            # a ogni giro non lo aggiusterebbe e toglierebbe e rimetterebbe le foto ogni volta.
+            tmpl.write({'ps_image_synced': True, 'ps_image_incomplete': False, 'ps_image_changed': False,
+                        'ps_image_signature': signature})
         lines.append(f'[IMG] {tmpl.name}: {len(uploaded)} immagini' + (f', {errors} errori' if errors else ''))
         return len(uploaded)
 

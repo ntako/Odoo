@@ -47,7 +47,8 @@ class TestPsSyncNow(TransactionCase):
                     blocked.action_ps_update_on_site()
             log = Log.browse(tmpl.action_ps_update_on_site()['res_id'])
             self.assertEqual((log.job_method, json.loads(log.job_kwargs)),
-                             ('export_products_to_ps', {'product_ids': tmpl.ids, 'force_texts': True}))
+                             ('export_products_to_ps', {'product_ids': tmpl.ids, 'force_texts': True,
+                                                        'refresh_images': True}))
             self.assertEqual(Log.search([('state', '=', 'queued')], order='id').mapped('sync_type'),
                              ['import_orders', 'export_products'], 'ordini prima della giacenza')
             log = Log.browse(tmpl.action_ps_update_from_site()['res_id'])

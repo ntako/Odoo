@@ -27,6 +27,14 @@ class ProductTemplate(models.Model):
         copy=False,
         help='True se l\'immagine principale è stata caricata su PrestaShop.',
     )
+    ps_image_signature = fields.Char(
+        string='Firma immagini PS', copy=False, readonly=True,
+        help='Impronta delle immagini mandate al sito l\'ultima volta: se le immagini in Odoo cambiano, '
+             'quelle sul sito si sostituiscono.')
+    ps_image_changed = fields.Boolean(
+        string='Immagini cambiate in Odoo', copy=False, readonly=True,
+        help='Immagine principale o galleria cambiate dopo l\'ultimo invio: il prossimo export o la sync '
+             'immagini le sostituiscono sul sito.')
     ps_image_incomplete = fields.Boolean(
         string='Immagini PS da completare',
         default=False,
@@ -93,6 +101,21 @@ class ProductTemplate(models.Model):
     # Pulsanti della scheda "PrestaShop" (2026-12-21): accodano, come i wizard
     # ------------------------------------------------------------------
 
+    def write(self, vals):
+        res = super().write(vals)
+        if 'image_1920' in vals:
+            self._ke_ps_images_changed()
+        return res
+
+    def _ke_ps_images_changed(self):
+        """
+        Immagine principale o galleria cambiate (2026-12-22): il prossimo export o la sync immagini
+        controllano la firma e, se diversa, sostituiscono le foto sul sito (vedi SyncEngine._push_images).
+        """
+        linked = self.filtered('ps_product_id')
+        if linked:
+            linked.sudo().write({'ps_image_synced': False, 'ps_image_changed': True})
+
     def action_ps_update_from_site(self):
         """Rilegge questo prodotto dal negozio; in Odoo compila solo quello che manca."""
         self.ensure_one()
@@ -121,7 +144,7 @@ class ProductTemplate(models.Model):
         Log._cron_import_orders(validate=True)
         return Log.browse(Log.enqueue(
             'export_products', 'export_products_to_ps', label=f'Aggiorna su sito: {self.name}',
-            validate=True, product_ids=self.ids, force_texts=True)).action_open()
+            validate=True, product_ids=self.ids, force_texts=True, refresh_images=True)).action_open()
 
     def _ke_family_after_move(self, variants, sources, emptied):
         """

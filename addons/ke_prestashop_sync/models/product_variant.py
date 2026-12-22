@@ -1,4 +1,4 @@
-from odoo import fields, models
+from odoo import api, fields, models
 
 
 class ProductProduct(models.Model):
@@ -41,3 +41,32 @@ class ProductProduct(models.Model):
     def action_ps_update_on_site(self):
         self.ensure_one()
         return self.product_tmpl_id.action_ps_update_on_site()
+
+    def write(self, vals):
+        res = super().write(vals)
+        if {'image_1920', 'image_variant_1920'} & set(vals):
+            self.product_tmpl_id._ke_ps_images_changed()
+        return res
+
+
+class ProductMedia(models.Model):
+    """Galleria cambiata (2026-12-22): il prodotto va riallineato sul sito."""
+    _inherit = 'ke.product.media'
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        records = super().create(vals_list)
+        records.product_tmpl_id._ke_ps_images_changed()
+        return records
+
+    def write(self, vals):
+        before = self.product_tmpl_id
+        res = super().write(vals)
+        (before | self.product_tmpl_id)._ke_ps_images_changed()
+        return res
+
+    def unlink(self):
+        templates = self.product_tmpl_id
+        res = super().unlink()
+        templates.exists()._ke_ps_images_changed()
+        return res

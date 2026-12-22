@@ -8,6 +8,15 @@ class ProductTemplate(models.Model):
     ke_media_ids = fields.One2many('ke.product.media', 'product_tmpl_id', string='Galleria immagini')
     ke_brand_id = fields.Many2one('ke.product.brand', string='Marca', index=True, ondelete='set null')
 
+    def action_ke_media_upload(self):
+        """"Carica immagini" della scheda Galleria (2026-12-22)."""
+        self.ensure_one()
+        return {
+            'type': 'ir.actions.act_window', 'name': 'Carica immagini', 'res_model': 'ke.product.media.upload',
+            'view_mode': 'form', 'target': 'new',
+            'context': {'active_model': self._name, 'active_id': self.id},
+        }
+
 
 class ProductProduct(models.Model):
     _inherit = 'product.product'
@@ -17,6 +26,15 @@ class ProductProduct(models.Model):
     # template: la stessa scheda "Galleria" mostra qui le sole righe della
     # variante).
     ke_media_ids = fields.One2many('ke.product.media', 'product_id', string='Galleria immagini')
+
+    def action_ke_media_upload(self):
+        """"Carica immagini" dalla scheda della variante: le immagini vanno a questa variante."""
+        self.ensure_one()
+        return {
+            'type': 'ir.actions.act_window', 'name': 'Carica immagini', 'res_model': 'ke.product.media.upload',
+            'view_mode': 'form', 'target': 'new',
+            'context': {'active_model': self._name, 'active_id': self.id},
+        }
 
     # Prezzo di vendita della singola variante (2026-11-05): Odoo ha un solo
     # prezzo per famiglia più i sovrapprezzi sui valori degli attributi, che

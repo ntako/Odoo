@@ -7,7 +7,10 @@
             <list editable="bottom">
                 <field name="sequence" widget="handle"/>
                 <field name="url" widget="image_url" options="{'size': [64, 64]}" string="Anteprima"
-                       readonly="1" nolabel="1"/>
+                       readonly="1" nolabel="1" invisible="not url"/>
+                <field name="image_128" widget="image" options="{'size': [64, 64]}" string="Immagine"
+                       readonly="1" nolabel="1" invisible="url"/>
+                <field name="publish_site" widget="boolean_toggle"/>
                 <field name="product_tmpl_id" optional="hide"/>
                 <field name="product_id" optional="show"/>
                 <field name="source"/>
@@ -16,6 +19,7 @@
                 <field name="height" optional="show"/>
                 <field name="source_ref" optional="hide"/>
                 <field name="url" widget="url"/>
+                <field name="image_1920" column_invisible="1"/>
             </list>
         </field>
     </record>
@@ -31,6 +35,8 @@
                 <filter name="amazon" string="Amazon" domain="[('source', '=', 'amazon')]"/>
                 <filter name="supplier" string="Fornitore" domain="[('source', '=', 'supplier')]"/>
                 <filter name="manual" string="Manuale" domain="[('source', '=', 'manual')]"/>
+                <filter name="stored" string="Salvate in Odoo" domain="[('image_1920', '!=', False)]"/>
+                <filter name="not_site" string="Escluse dal sito" domain="[('publish_site', '=', False)]"/>
                 <group>
                     <filter name="group_source" string="Fonte" context="{'group_by': 'source'}"/>
                     <filter name="group_tmpl" string="Prodotto" context="{'group_by': 'product_tmpl_id'}"/>
@@ -49,13 +55,61 @@
         <field name="arch" type="xml">
             <xpath expr="//notebook" position="inside">
                 <page string="Galleria" name="ke_media">
-                    <p class="text-muted">
-                        Indirizzi delle immagini del prodotto per fonte (Amazon, fornitore,
-                        manuale): non vengono scaricate in Odoo, si usano per la pubblicazione.
-                    </p>
+                    <div class="mb-2">
+                        <button name="action_ke_media_upload" type="object" string="Carica immagini"
+                                class="btn btn-secondary me-2" icon="fa-upload"/>
+                        <span class="text-muted">
+                            Immagini caricate (salvate in Odoo) e indirizzi per fonte (Amazon, fornitore, manuale).
+                            Sul sito: prima l'immagine principale del prodotto, poi le caricate, poi gli indirizzi;
+                            togli "Sul sito" a quelle da non pubblicare.
+                        </span>
+                    </div>
                     <field name="ke_media_ids" context="{'list_view_ref': 'ke_product_catalog.view_ke_product_media_list'}"/>
                 </page>
             </xpath>
+        </field>
+    </record>
+
+    <record id="view_ke_product_media_form" model="ir.ui.view">
+        <field name="name">ke.product.media.form</field>
+        <field name="model">ke.product.media</field>
+        <field name="arch" type="xml">
+            <form string="Immagine">
+                <group>
+                    <group>
+                        <field name="product_tmpl_id" invisible="1"/>
+                        <field name="product_id"/>
+                        <field name="source"/>
+                        <field name="role"/>
+                        <field name="publish_site"/>
+                        <field name="sequence"/>
+                    </group>
+                    <group>
+                        <field name="image_1920" widget="image" options="{'size': [256, 256]}" invisible="url"/>
+                        <field name="url" widget="url" invisible="image_1920"/>
+                        <field name="source_ref"/>
+                    </group>
+                </group>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_ke_product_media_upload_form" model="ir.ui.view">
+        <field name="name">ke.product.media.upload.form</field>
+        <field name="model">ke.product.media.upload</field>
+        <field name="arch" type="xml">
+            <form string="Carica immagini">
+                <group>
+                    <field name="product_tmpl_id"/>
+                    <field name="product_id" options="{'no_create': True}"/>
+                    <field name="attachment_ids" widget="many2many_binary" string="Immagini"/>
+                </group>
+                <p class="text-muted">Le immagini vengono salvate in Odoo, in coda alla galleria.</p>
+                <footer>
+                    <button name="action_upload" type="object" string="Aggiungi alla galleria" class="btn-primary"/>
+                    <button special="cancel" string="Annulla" class="btn-secondary"/>
+                </footer>
+            </form>
         </field>
     </record>
 </odoo>
