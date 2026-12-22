@@ -3,9 +3,40 @@ Logica di "Arrivo merce" (2026-12-21): da un codice letto ai pezzi, registrazion
 quantità contate nel ricevimento. La giacenza è sempre in pezzi: un imballo è un'unità di Odoo (uom.uom,
 "Confezione da N") con il suo EAN per prodotto (product.uom).
 """
+import re
+
 from odoo.exceptions import UserError
 
 from .stock_lookup import _by_sku, _ean_variants, packagings_by_ean
+
+
+OPEN_RECEIPTS = [('picking_type_code', '=', 'incoming'), ('state', 'in', ('confirmed', 'waiting', 'assigned'))]
+MAX_TIMES = 999
+
+# "5x", "5 x", "5*", "5×", da solo o seguito da un EAN ("5x8716851392622"). Non davanti a un codice interno: "2x10"
+# potrebbe essere uno SKU; per quelli si scrive prima "2x" e poi il codice.
+_TIMES = re.compile(r'^(\d{1,4})\s*[xX*×]\s*(\d{8,14})?$')
+
+
+def split_times(code):
+    """Codice letto → (moltiplicatore o None, codice rimasto)."""
+    match = _TIMES.match(code.strip())
+    if not match:
+        return None, code
+    return int(match[1]), match[2] or ''
+
+
+def count_message(how, product, counted, expected):
+    """Riga dell'ultima lettura: verde se va bene, rossa se il prodotto è in più o non è stato ordinato."""
+    text = f'{how} {product.display_name}: {counted:g} di {expected:g}'
+    if not expected:
+        return {'message_ok': False, 'message': f'{how} {product.display_name}: NON è in questo ricevimento'
+                                                f' ({counted:g} contati)'}
+    if counted > expected:
+        return {'message_ok': False, 'message': f'{text} — {counted - expected:g} IN PIÙ'}
+    if counted == expected:
+        return {'message_ok': True, 'message': f'{text} — completo'}
+    return {'message_ok': True, 'message': text}
 
 
 def pieces(uom, product):

@@ -1,6 +1,8 @@
 /** @odoo-module **/
 // Campo "Codice" di Arrivo merce (2026-12-21): Invio (lo mandano anche i lettori) o la fotocamera del telefono
 // chiamano action_scan. Le letture si mettono in coda, così un lettore veloce non ne perde.
+// 2026-12-22: un suono (e la vibrazione sul telefono) per ogni esito, così si legge senza guardare lo schermo;
+// si può togliere con l'altoparlante, e la scelta resta su quel telefono o computer.
 
 import { Component, onMounted, useRef, useState } from "@odoo/owl";
 import * as BarcodeScanner from "@web/core/barcode/barcode_dialog";
@@ -9,6 +11,16 @@ import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
 import { standardFieldProps } from "@web/views/fields/standard_field_props";
 
+// Note per esito di action_scan: [frequenza Hz (0 = pausa), durata s]. Vibrazione in ms.
+const TONES = {
+    ok: [[1400, 0.09]],
+    times: [[1000, 0.05], [0, 0.03], [1000, 0.05]],
+    warn: [[440, 0.18], [0, 0.07], [440, 0.18], [0, 0.07], [440, 0.18]],
+    ask: [[700, 0.12], [0, 0.05], [500, 0.25]],
+};
+const VIBRATE = { warn: [250, 100, 250, 100, 250], ask: [300] };
+const MUTE_KEY = "ke_stock_lookup.scan_mute";
+
 export class ScanCodeField extends Component {
     static template = "ke_stock_lookup.ScanCodeField";
     static props = { ...standardFieldProps, placeholder: { type: String, optional: true } };
@@ -16,7 +28,7 @@ export class ScanCodeField extends Component {
     setup() {
         this.orm = useService("orm");
         this.input = useRef("input");
-        this.state = useState({ busy: false });
+        this.state = useState({ busy: false, mute: localStorage.getItem(MUTE_KEY) === "1" });
         this.queue = [];
         this.canScan = isBarcodeScannerSupported();
         onMounted(() => this.focus());
@@ -36,6 +48,49 @@ export class ScanCodeField extends Component {
             const code = ev.target.value.trim();
             ev.target.value = "";
             this.add(code);
+        }
+    }
+
+    toggleMute() {
+        this.state.mute = !this.state.mute;
+        localStorage.setItem(MUTE_KEY, this.state.mute ? "1" : "0");
+        if (!this.state.mute) {
+            this.signal("ok");
+        }
+        this.focus();
+    }
+
+    /** Suono e vibrazione per un esito. Il suono parte solo dopo un tasto o un tocco: lo vuole il browser. */
+    signal(kind) {
+        if (VIBRATE[kind] && navigator.vibrate) {
+            navigator.vibrate(VIBRATE[kind]);
+        }
+        if (this.state.mute) {
+            return;
+        }
+        try {
+            const Audio = window.AudioContext || window.webkitAudioContext;
+            this.audio ||= new Audio();
+            if (this.audio.state === "suspended") {
+                this.audio.resume();
+            }
+            let at = this.audio.currentTime + 0.01;
+            for (const [freq, length] of TONES[kind] || TONES.ask) {
+                if (freq) {
+                    const osc = this.audio.createOscillator();
+                    const gain = this.audio.createGain();
+                    osc.type = "square";
+                    osc.frequency.value = freq;
+                    gain.gain.setValueAtTime(0.15, at);
+                    gain.gain.exponentialRampToValueAtTime(0.001, at + length);
+                    osc.connect(gain).connect(this.audio.destination);
+                    osc.start(at);
+                    osc.stop(at + length);
+                }
+                at += length;
+            }
+        } catch {
+            // Niente audio su questo browser: restano il messaggio e la vibrazione.
         }
     }
 
@@ -62,16 +117,15 @@ export class ScanCodeField extends Component {
                 return;
             }
             while (this.queue.length) {
-                const ok = await this.orm.call(record.resModel, "action_scan", [
+                const result = await this.orm.call(record.resModel, "action_scan", [
                     [record.resId],
                     this.queue.shift(),
                 ]);
-                if (!ok && navigator.vibrate) {
-                    navigator.vibrate(300);
-                }
+                this.signal(result);
             }
         } catch (error) {
             this.queue = [];
+            this.signal("warn");
             throw error;
         } finally {
             this.state.busy = false;

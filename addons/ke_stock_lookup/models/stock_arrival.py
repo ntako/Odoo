@@ -26,6 +26,8 @@ class StockArrival(models.Model):
     line_ids = fields.One2many('ke.stock.arrival.line', 'arrival_id', string='Merce')
     last_line_id = fields.Many2one('ke.stock.arrival.line', readonly=True, ondelete='set null')
     last_qty = fields.Float(readonly=True)
+    scan_times = fields.Integer('Moltiplicatore', default=1, readonly=True,
+                                help='"5x" e poi il codice: la lettura conta 5 volte (5 pezzi o 5 confezioni).')
 
     # Lettura in sospeso: serve una risposta prima di contarla.
     pending = fields.Selection([('pack', 'Pezzo o confezione?'), ('many', 'Più prodotti con questo codice'),
@@ -76,36 +78,50 @@ class StockArrival(models.Model):
     # ── Letture ──────────────────────────────────────────────────────────────
 
     def action_scan(self, code):
-        """Una lettura (chiamata dal campo "Codice"). True se contata, False se serve una risposta."""
+        """
+        Una lettura (chiamata dal campo "Codice"). Esito, per il suono del telefono:
+          'ok' contata · 'warn' contata, ma in più o non ordinata · 'ask' serve una risposta (o non contata) ·
+          'times' solo il moltiplicatore ("5x"), vale per la lettura successiva.
+        """
         self._check_open()
         code = (code or '').strip()
         if not code:
-            return True
+            return 'ok'
         if self.pending:
             self.write({'message_ok': False,
                         'message': f'{code} non contato: prima rispondi per il codice {self.pending_code}.'})
-            return False
+            return 'ask'
+        times, code = svc.split_times(code)
+        if times is not None:
+            if not 1 <= times <= svc.MAX_TIMES:
+                self.write({'message_ok': False, 'scan_times': 1,
+                            'message': f'Moltiplicatore da 1 a {svc.MAX_TIMES}: scrivi per esempio "5x".'})
+                return 'ask'
+            self.scan_times = times
+            if not code:
+                # Con × N lo dice già il riquadro del moltiplicatore.
+                self.write({'message_ok': True, 'message': False if times > 1 else 'Moltiplicatore tolto.'})
+                return 'times'
         kind, products, qty = svc.resolve(self.env, code, self.line_ids.product_id)
         if kind == 'ok':
-            self._count(products, qty)
-            return True
+            return self._count(products, qty)
         product = products if kind == 'pack' else products.browse()
         self.write({'pending': kind, 'pending_code': code, 'pending_product_id': product.id, 'pending_pieces': 1,
                     'pending_uom_id': svc.packs_without_ean(product)[:1].id, 'message': False})
-        return False
+        return 'ask'
 
     def _count(self, product, qty):
+        """Conta 'qty' pezzi per il moltiplicatore, che poi torna a 1. Restituisce 'ok' o 'warn'."""
+        times = max(self.scan_times, 1)
+        total = qty * times
         line = self.line_ids.filtered(lambda l: l.product_id == product)[:1]
         if not line:
             line = self.env['ke.stock.arrival.line'].create({'arrival_id': self.id, 'product_id': product.id})
-        line.counted += qty
-        extra = '' if line.expected else ' — NON è in questo ricevimento'
-        if line.expected and line.counted > line.expected:
-            extra = ' — più di quanti attesi'
-        self.write({
-            'last_line_id': line.id, 'last_qty': qty, 'message_ok': not extra,
-            'message': f'+{qty:g} {product.display_name}: {line.counted:g} di {line.expected:g}{extra}',
-            **self._no_pending()})
+        line.counted += total
+        how = f'+{total:g} ({times} × {qty:g})' if times > 1 else f'+{total:g}'
+        self.write({'last_line_id': line.id, 'last_qty': total, 'scan_times': 1, **self._no_pending(),
+                    **svc.count_message(how, product, line.counted, line.expected)})
+        return 'ok' if self.message_ok else 'warn'
 
     @api.model
     def _no_pending(self):
@@ -130,7 +146,26 @@ class StockArrival(models.Model):
 
     def action_skip(self):
         self._check_open()
-        self.write({'message': f'{self.pending_code}: non contato.', 'message_ok': False, **self._no_pending()})
+        self.write({'message': f'{self.pending_code}: non contato.', 'message_ok': False, 'scan_times': 1,
+                    **self._no_pending()})
+
+    def action_reset_times(self):
+        self._check_open()
+        self.write({'scan_times': 1, 'message': 'Moltiplicatore tolto.', 'message_ok': True})
+
+    @api.model
+    def action_open_scan(self):
+        """Menu "Arrivo merce": un solo ricevimento aperto → subito la conta; altrimenti si sceglie il ricevimento."""
+        pickings = self.env['stock.picking'].search(svc.OPEN_RECEIPTS, order='scheduled_date, id')
+        if len(pickings) == 1:
+            return pickings.action_ke_arrival()
+        return {
+            'type': 'ir.actions.act_window', 'name': 'Arrivo merce: scegli il ricevimento', 'res_model': 'stock.picking',
+            'view_mode': 'list', 'target': 'current', 'domain': svc.OPEN_RECEIPTS,
+            'views': [(self.env.ref('ke_stock_lookup.view_picking_ke_arrival_choose').id, 'list')],
+            'context': {'create': False},
+            'help': '<p class="o_view_nocontent_smiling_face">Nessun ricevimento da contare</p><p>La merce si conta '
+                    'su un ricevimento: conferma prima l\'ordine d\'acquisto al fornitore.</p>'}
 
     def action_undo(self):
         self._check_open()
@@ -195,6 +230,14 @@ class StockArrivalLine(models.Model):
 
 class StockPicking(models.Model):
     _inherit = 'stock.picking'
+
+    ke_arrival_open = fields.Boolean('In conta', compute='_compute_ke_arrival_open',
+                                     help='C\'è una conta di "Arrivo merce" da finire.')
+
+    def _compute_ke_arrival_open(self):
+        drafts = self.env['ke.stock.arrival'].search([('picking_id', 'in', self.ids), ('state', '=', 'draft')])
+        for picking in self:
+            picking.ke_arrival_open = picking in drafts.picking_id
 
     def action_ke_arrival(self):
         """"Leggi codici" sul ricevimento: riprende la conta aperta o ne comincia una."""

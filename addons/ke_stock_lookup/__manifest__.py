@@ -1,6 +1,6 @@
 {
     'name': 'KE Cerca merce',
-    'version': '19.0.1.4.0',
+    'version': '19.0.1.5.0',
     'category': 'Inventory/Inventory',
     'summary': 'Dal telefono: codice a barre con la fotocamera, dove sta la merce, giacenza e prezzo',
     'description': """
@@ -23,6 +23,12 @@ più prodotti hanno lo stesso codice compaiono tutti, con codice ed EAN.
 la fotocamera o con un lettore. L'EAN del pezzo conta 1, quello di un imballo
 ("Confezione da 10") conta i suoi pezzi; un EAN sconosciuto si registra lì. Alla
 fine le quantità contate passano al ricevimento, che si conferma come sempre.
+
+2026-12-22: "Arrivo merce" apre subito la lettura se c'è un solo ricevimento
+aperto, se no l'elenco dei ricevimenti da contare ("Leggi codici"); le conte
+fatte sono in "Conte arrivo merce". "5x" prima del codice (o "5x" e poi il
+codice) conta 5 volte. Un suono e la vibrazione per ogni lettura: buona, in più
+o non ordinata, da rispondere; si spengono con l'altoparlante.
 
 La fotocamera funziona solo sul telefono, con il sito in https.
 """,

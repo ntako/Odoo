@@ -2,7 +2,7 @@
 from odoo.exceptions import UserError
 from odoo.tests import Form, TransactionCase, tagged
 
-from ..services.stock_arrival import get_pack_uom
+from ..services.stock_arrival import OPEN_RECEIPTS, get_pack_uom
 
 PIECE, PACK, OTHER, NEW = '8054391234563', '8054391234570', '8054391234587', '8054391234594'
 
@@ -44,9 +44,9 @@ class TestStockArrival(TransactionCase):
         arrival = self._arrival(picking)
         self.assertEqual(self._counts(arrival)[self.line], (20, 0, 'missing'), 'ordine in confezioni, conta in pezzi')
         self.assertEqual(self._arrival(picking), arrival, 'la conta aperta si riprende')
-        self.assertTrue(arrival.action_scan(PACK))
+        self.assertEqual(arrival.action_scan(PACK), 'ok')
         for _i in range(3):
-            self.assertTrue(arrival.action_scan(PIECE))
+            self.assertEqual(arrival.action_scan(PIECE), 'ok')
         self.assertEqual(self._counts(arrival)[self.line], (20, 13, 'missing'))
         arrival.action_undo()
         self.assertEqual(self._counts(arrival)[self.line][1], 12)
@@ -88,9 +88,9 @@ class TestStockArrival(TransactionCase):
     def test_unknown_code_is_registered(self):
         picking = self._picking((self.hook, 20, self.hook.uom_id))
         arrival = self._arrival(picking)
-        self.assertFalse(arrival.action_scan(NEW))
+        self.assertEqual(arrival.action_scan(NEW), 'ask')
         self.assertEqual(arrival.pending, 'unknown')
-        self.assertFalse(arrival.action_scan(OTHER), 'prima si risponde')
+        self.assertEqual(arrival.action_scan(OTHER), 'ask', 'prima si risponde')
         self.assertEqual(arrival.line_ids.counted, 0)
         with self.assertRaises(UserError):
             arrival.action_apply()
@@ -103,9 +103,9 @@ class TestStockArrival(TransactionCase):
         arrival.action_register()
         self.assertEqual((arrival.line_ids.counted, arrival.pending), (10, False))
         self.assertEqual(self.hook.product_uom_ids.uom_id, self.pack, 'stessa unità "da 10", non un doppione')
-        self.assertTrue(arrival.action_scan('0' + NEW) is False, 'codice diverso')
+        self.assertEqual(arrival.action_scan('0' + NEW), 'ask', 'codice diverso')
         arrival.action_skip()
-        self.assertTrue(arrival.action_scan(NEW))
+        self.assertEqual(arrival.action_scan(NEW), 'ok')
         self.assertEqual(arrival.line_ids.counted, 20)
         self.assertEqual(self.env['product.product'].with_context(ke_stock_lookup=True).name_search(NEW)[0][0],
                          self.hook.id, 'anche Cerca merce lo trova')
@@ -115,7 +115,7 @@ class TestStockArrival(TransactionCase):
     def test_same_ean_on_pack_and_piece(self):
         self.line.product_uom_ids.unlink()
         arrival = self._arrival(self._picking((self.line, 2, self.pack)))
-        self.assertFalse(arrival.action_scan(PIECE))
+        self.assertEqual(arrival.action_scan(PIECE), 'ask')
         self.assertEqual((arrival.pending, arrival.pending_uom_id), ('pack', self.pack))
         arrival.action_count_pack()
         arrival.action_scan(PIECE)
@@ -167,3 +167,70 @@ class TestStockArrival(TransactionCase):
         form.picking_id = picking
         arrival = form.save()
         self.assertEqual(arrival.line_ids.product_id, self.hook)
+
+    # ── 2026-12-22: moltiplicatore, esiti, apertura dal menu ─────────────────
+
+    def test_times(self):
+        picking = self._picking((self.line, 6, self.pack), (self.hook, 5, self.hook.uom_id))
+        arrival = self._arrival(picking)
+        self.assertEqual(arrival.action_scan('3x'), 'times')
+        self.assertEqual(arrival.scan_times, 3)
+        self.assertEqual(arrival.action_scan(PACK), 'ok')
+        self.assertEqual((self._counts(arrival)[self.line][1], arrival.scan_times), (30, 1), '3 confezioni da 10')
+        self.assertIn('+30 (3 × 10)', arrival.message)
+        arrival.action_undo()
+        self.assertEqual(self._counts(arrival)[self.line][1], 0, 'si annulla tutta la lettura')
+        self.assertEqual(arrival.action_scan('5x' + OTHER), 'ok', 'anche insieme al codice')
+        self.assertEqual(self._counts(arrival)[self.hook][1], 5)
+        self.assertIn('completo', arrival.message)
+        self.assertEqual(arrival.action_scan('2 * ' + OTHER), 'warn')
+        self.assertIn('2 IN PIÙ', arrival.message)
+        self.assertFalse(arrival.message_ok)
+        arrival.action_scan('4x')
+        arrival.action_reset_times()
+        self.assertEqual(arrival.scan_times, 1)
+        self.assertEqual(arrival.action_scan('0x'), 'ask')
+        self.assertEqual(arrival.action_scan('1000x'), 'ask')
+        self.assertEqual(arrival.scan_times, 1)
+        self.assertEqual(arrival.action_scan('2x10'), 'ask', '"2x10" non è un moltiplicatore: potrebbe essere uno SKU')
+        self.assertEqual(arrival.pending, 'unknown')
+        arrival.action_skip()
+
+    def test_times_with_answer(self):
+        """Il moltiplicatore resta finché non si risponde, e vale per la risposta."""
+        picking = self._picking((self.hook, 50, self.hook.uom_id))
+        arrival = self._arrival(picking)
+        arrival.action_scan('4x' + NEW)
+        self.assertEqual((arrival.pending, arrival.scan_times), ('unknown', 4))
+        self.assertEqual(arrival.action_scan('2x'), 'ask', 'prima si risponde')
+        arrival.write({'pending_product_id': self.hook.id, 'pending_pieces': 10})
+        arrival.action_register()
+        self.assertEqual((arrival.line_ids.counted, arrival.scan_times), (40, 1))
+        arrival.action_scan('3x' + NEW + '9')
+        arrival.action_skip()
+        self.assertEqual(arrival.scan_times, 1, '"Non contare" toglie anche il moltiplicatore')
+
+    def test_not_ordered_warns(self):
+        arrival = self._arrival(self._picking((self.hook, 1, self.hook.uom_id)))
+        self.assertEqual(arrival.action_scan(PIECE), 'warn')
+        self.assertIn('NON è in questo ricevimento', arrival.message)
+
+    def test_open_scan(self):
+        Arrival = self.env['ke.stock.arrival']
+        others = self.env['stock.picking'].search(OPEN_RECEIPTS)
+        others.action_cancel()
+        action = Arrival.action_open_scan()
+        self.assertEqual((action['res_model'], action['view_mode']), ('stock.picking', 'list'), 'nessun ricevimento')
+        picking = self._picking((self.hook, 1, self.hook.uom_id))
+        action = Arrival.action_open_scan()
+        self.assertEqual(action['res_model'], 'ke.stock.arrival', 'uno solo: subito la conta')
+        arrival = Arrival.browse(action['res_id'])
+        self.assertEqual(arrival.picking_id, picking)
+        self.assertEqual(Arrival.action_open_scan()['res_id'], arrival.id, 'e la riprende')
+        second = self._picking((self.line, 1, self.line.uom_id))
+        action = Arrival.action_open_scan()
+        self.assertEqual(action['res_model'], 'stock.picking', 'più di uno: si sceglie')
+        listed = self.env['stock.picking'].search(action['domain'])
+        self.assertEqual(listed, picking | second)
+        self.assertEqual({p: p.ke_arrival_open for p in listed}, {picking: True, second: False})
+        self.env['ir.actions.server'].browse(self.env.ref('ke_stock_lookup.action_ke_stock_arrival_open').id).run()

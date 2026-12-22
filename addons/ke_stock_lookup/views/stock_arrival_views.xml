@@ -17,16 +17,24 @@
                     <field name="message_ok" invisible="1"/>
                     <field name="last_line_id" invisible="1"/>
                     <field name="pending" invisible="1"/>
+                    <field name="scan_times" invisible="1"/>
                     <group>
                         <field name="picking_id" readonly="id" options="{'no_create': True}"/>
                         <field name="partner_id" invisible="not partner_id"/>
                         <field name="origin" invisible="not origin"/>
                         <field name="scan_code" widget="ke_scan_code" readonly="state != 'draft'"
                                invisible="not picking_id or state != 'draft'"
-                               placeholder="Leggi o scrivi un codice, poi Invio"/>
+                               placeholder="Leggi o scrivi un codice, poi Invio (5x = conta 5 volte)"/>
                     </group>
-                    <div role="status" invisible="not message"
-                         class="alert alert-info fs-4"><field name="message" nolabel="1"/></div>
+                    <div class="alert alert-primary fs-4 d-flex align-items-center gap-3" role="status"
+                         invisible="scan_times == 1 or state != 'draft'">
+                        <span>Prossima lettura × <field name="scan_times" nolabel="1" class="fw-bold"/></span>
+                        <button name="action_reset_times" type="object" string="Togli" class="btn-secondary"/>
+                    </div>
+                    <div role="status" invisible="not message or not message_ok"
+                         class="alert alert-success fs-4"><field name="message" nolabel="1"/></div>
+                    <div role="alert" invisible="not message or message_ok"
+                         class="alert alert-danger fs-4 fw-bold"><field name="message" nolabel="1"/></div>
                     <div class="alert alert-warning" role="alert" invisible="not pending">
                         <h4><field name="pending" nolabel="1" readonly="1"/> <field name="pending_code" nolabel="1"/></h4>
                         <p invisible="pending != 'unknown'">Scegli il prodotto e scrivi quanti pezzi contiene la
@@ -99,22 +107,51 @@
         </field>
     </record>
 
+    <!-- Elenco delle conte (2026-12-22: "Conte arrivo merce"; "Arrivo merce" apre subito la lettura). -->
     <record id="action_ke_stock_arrival" model="ir.actions.act_window">
-        <field name="name">Arrivo merce</field>
+        <field name="name">Conte arrivo merce</field>
         <field name="res_model">ke.stock.arrival</field>
         <field name="view_mode">list,form</field>
+        <field name="context">{'create': False}</field>
         <field name="help" type="html">
-            <p class="o_view_nocontent_smiling_face">Nessun arrivo in conta</p>
-            <p>Premi "Nuovo", scegli il ricevimento e leggi i codici della merce.</p>
+            <p class="o_view_nocontent_smiling_face">Nessuna conta</p>
+            <p>Le conte si cominciano da "Arrivo merce" o con "Leggi codici" sul ricevimento.</p>
+        </field>
+    </record>
+
+    <!-- "Arrivo merce" (2026-12-22): un solo ricevimento aperto → subito la conta, se no la scelta del ricevimento. -->
+    <record id="action_ke_stock_arrival_open" model="ir.actions.server">
+        <field name="name">Arrivo merce</field>
+        <field name="model_id" ref="model_ke_stock_arrival"/>
+        <field name="state">code</field>
+        <field name="code">action = model.action_open_scan()</field>
+    </record>
+
+    <record id="view_picking_ke_arrival_choose" model="ir.ui.view">
+        <field name="name">stock.picking.list.ke.arrival.choose</field>
+        <field name="model">stock.picking</field>
+        <field name="priority">99</field>
+        <field name="arch" type="xml">
+            <list create="0" delete="0" default_order="scheduled_date, id">
+                <field name="name"/>
+                <field name="partner_id"/>
+                <field name="origin"/>
+                <field name="scheduled_date" widget="date"/>
+                <field name="ke_arrival_open" widget="boolean_toggle" readonly="1" optional="show"/>
+                <button name="action_ke_arrival" type="object" string="Leggi codici" icon="fa-barcode"
+                        class="btn-primary"/>
+            </list>
         </field>
     </record>
 
     <menuitem id="menu_ke_stock_lookup_app" name="Cerca merce" parent="menu_ke_stock_lookup_root"
               action="action_ke_stock_lookup" groups="stock.group_stock_user" sequence="1"/>
     <menuitem id="menu_ke_stock_arrival_app" name="Arrivo merce" parent="menu_ke_stock_lookup_root"
-              action="action_ke_stock_arrival" groups="stock.group_stock_user" sequence="2"/>
+              action="action_ke_stock_arrival_open" groups="stock.group_stock_user" sequence="2"/>
+    <menuitem id="menu_ke_stock_arrival_history" name="Conte arrivo merce" parent="menu_ke_stock_lookup_root"
+              action="action_ke_stock_arrival" groups="stock.group_stock_user" sequence="3"/>
     <menuitem id="menu_ke_stock_arrival" name="Arrivo merce" parent="stock.menu_stock_root"
-              action="action_ke_stock_arrival" groups="stock.group_stock_user" sequence="2"/>
+              action="action_ke_stock_arrival_open" groups="stock.group_stock_user" sequence="2"/>
 
     <record id="view_picking_form_ke_arrival" model="ir.ui.view">
         <field name="name">stock.picking.form.ke.arrival</field>
