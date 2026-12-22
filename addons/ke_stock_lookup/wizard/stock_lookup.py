@@ -43,6 +43,10 @@ class StockLookup(models.TransientModel):
     price = fields.Float('Prezzo di vendita', digits='Product Price')
     line_ids = fields.One2many('ke.stock.lookup.line', 'wizard_id', string='Ubicazioni')
     message = fields.Char(readonly=True)
+    scan_code = fields.Char('Codice', store=False, readonly=False, compute='_compute_scan_code')
+
+    def _compute_scan_code(self):
+        self.scan_code = False
 
     @api.model
     def default_get(self, fields_list):
@@ -116,6 +120,37 @@ class StockLookup(models.TransientModel):
                 product.lst_price = self.price
                 done.append(f'prezzo {old:.2f} → {self.price:.2f}')
         return self._reopen(product, ('Salvato: ' + '; '.join(done)) if done else 'Nessuna modifica.')
+
+    def _has_changes(self):
+        rounding = self.product_id.uom_id.rounding / 2 if self.product_id else 0.0
+        return self.product_id and (
+            any(abs(l.new_quantity - l.quantity) > rounding or l.move_qty > 0 for l in self.line_ids)
+            or abs(self.price - self.product_id.lst_price) > 0.005)
+
+    def action_scan(self, code):
+        """
+        Campo "Codice" (2026-12-22, come nelle schermate di lettura: fotocamera, lettore, suono e vibrazione).
+        Esito: 'ok' trovato · 'ask' più prodotti o modifiche da salvare · 'warn' nessun prodotto.
+        """
+        self.ensure_one()
+        code = (code or '').strip()
+        if not code:
+            return 'ok'
+        if self._has_changes():
+            self.message = f'{code}: prima premi "Salva" (o "Nuova ricerca" per lasciar perdere le modifiche).'
+            return 'ask'
+        products = svc.find_products(self.env, code, self.search_by)
+        if len(products) == 1:
+            self.write({'product_id': products.id, 'message': False,
+                        **self._product_vals(products, self.warehouse_id)})
+            return 'ok'
+        if products:
+            self.message = (f'{len(products)} prodotti con il codice {code}: scrivilo nel campo Prodotto e scegli '
+                            f'quello giusto ({", ".join(products[:5].mapped(lambda p: p.default_code or p.name))}'
+                            f'{"…" if len(products) > 5 else ""}).')
+            return 'ask'
+        self.message = f'Nessun prodotto con il codice {code}.'
+        return 'warn'
 
     def action_open_product(self):
         """Scheda completa del prodotto trovato (2026-12-17, richiesta dell'utente): quella della variante se il prodotto

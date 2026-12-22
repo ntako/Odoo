@@ -19,11 +19,13 @@
                     <div class="alert alert-info" role="status" invisible="not message">
                         <field name="message" nolabel="1"/>
                     </div>
-                    <p class="text-muted" invisible="product_id">Tocca l'icona della fotocamera accanto al campo
-                        e inquadra il codice a barre, oppure scrivi il codice (EAN, codice, codice fornitore,
-                        SKU/FNSKU Amazon) o il nome.</p>
+                    <p class="text-muted" invisible="product_id">Leggi il codice a barre con il lettore o con la
+                        fotocamera, oppure scrivi il codice (EAN, codice, codice fornitore, SKU/FNSKU Amazon) e
+                        premi Invio. Per cercare per nome usa il campo Prodotto.</p>
                     <group>
                         <field name="search_by" widget="radio" options="{'horizontal': true}"/>
+                        <!-- 2026-12-22: lo stesso campo delle schermate di lettura (suono, vibrazione, fotocamera) -->
+                        <field name="scan_code" widget="ke_scan_code" placeholder="Leggi o scrivi un codice, poi Invio"/>
                         <field name="product_id"
                                context="{'ke_stock_lookup': True, 'ke_stock_lookup_by': search_by}"
                                options="{'can_scan_barcode': True, 'no_open': True, 'no_create': True}"/>

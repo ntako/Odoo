@@ -152,3 +152,20 @@ class TestStockLookup(TransactionCase):
         self.assertEqual(again.total_qty, 12)
         again.product_id = self.Product.create({'name': 'ZZL altro', 'is_storable': True})
         self.assertFalse(again.message, 'altro prodotto: messaggio tolto')
+
+    def test_scan_code_field(self):
+        """Campo "Codice" con suono (2026-12-22): trovato, nessuno, più prodotti, modifiche da salvare."""
+        wiz = self.env['ke.stock.lookup'].create({})
+        self.assertEqual(wiz.action_scan('0724049300001'), 'ok')
+        self.assertEqual((wiz.product_id, wiz.line_ids.location_id, wiz.line_ids.quantity),
+                         (self.product, self.shelf_a, 5))
+        self.assertEqual(wiz.action_scan('ZZL-NESSUNO'), 'warn')
+        self.assertEqual(wiz.product_id, self.product, 'il prodotto trovato prima resta')
+        wiz.line_ids.new_quantity = 4
+        self.assertEqual(wiz.action_scan('ZZL-1'), 'ask', 'prima si salva la quantità cambiata')
+        self.assertIn('Salva', wiz.message)
+        wiz.line_ids.new_quantity = 5
+        self.Product.create({'name': 'ZZL Doppio', 'default_code': 'ZZL-2', 'barcode': '724049300002'})
+        self.Product.create({'name': 'ZZL Doppio bis', 'default_code': 'ZZL-3', 'barcode': '0724049300002'})
+        self.assertEqual(wiz.action_scan('724049300002'), 'ask')
+        self.assertIn('2 prodotti', wiz.message)
