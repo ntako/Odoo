@@ -97,4 +97,42 @@
 
     <menuitem id="menu_ke_attribute_proposal" name="Proposte di attributi" parent="stock.menu_product_in_config_stock"
               action="action_ke_attribute_proposal" groups="product.group_product_manager" sequence="41"/>
+
+    <!-- Cambia attributo (2026-12-23): un attributo Amazon (Colore, Taglia, Stile) diventa quello di una specifica. -->
+    <record id="view_ke_attribute_change_wizard_form" model="ir.ui.view">
+        <field name="name">ke.product.attribute.change.wizard.form</field>
+        <field name="model">ke.product.attribute.change.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Cambia attributo">
+                <p class="text-muted">L'attributo di partenza diventa quello di una specifica (es. "Taglia" → "Peso",
+                    "Stile" → "Gusto"): stesse varianti, giacenze e codici, i valori passano dalle regole della
+                    specifica ("150 GR" → "150 g"). Prova prima con "Solo verifica".</p>
+                <group>
+                    <field name="source_id" options="{'no_create': True}"/>
+                    <field name="target_id" options="{'no_create': True}"/>
+                    <field name="scope"/>
+                    <field name="product_count" invisible="scope != 'selected'"/>
+                    <field name="dry_run"/>
+                </group>
+                <field name="result" invisible="not result" nolabel="1"/>
+                <footer>
+                    <button name="action_run" type="object" string="Avvia" class="btn-primary"/>
+                    <button special="cancel" string="Chiudi"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_ke_attribute_change_wizard" model="ir.actions.act_window">
+        <field name="name">Cambia attributo</field>
+        <field name="res_model">ke.product.attribute.change.wizard</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+        <field name="binding_model_id" ref="product.model_product_template"/>
+        <field name="binding_view_types">list</field>
+        <field name="group_ids" eval="[(4, ref('product.group_product_manager'))]"/>
+    </record>
+
+    <menuitem id="menu_ke_attribute_change" name="Cambia attributo" parent="stock.menu_product_in_config_stock"
+              action="action_ke_attribute_change_wizard" groups="product.group_product_manager" sequence="42"/>
 </odoo>

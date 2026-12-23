@@ -122,3 +122,59 @@ class TestFamilyAttributes(TransactionCase):
         self.assertFalse(self.Proposal.search([('product_tmpl_id', '=', self.tmpl.id)]),
                          'stesso articolo due volte: nessuna proposta che poi non si può applicare')
         self.assertIn(self.tmpl.id, skipped)
+
+
+@tagged('post_install', '-at_install')
+class TestAttributeChange(TransactionCase):
+    """Cambia attributo (2026-12-23): un attributo Amazon diventa quello di una specifica."""
+
+    def setUp(self):
+        super().setUp()
+        self.env['res.lang']._activate_lang('it_IT')
+        self.weight_attr = self.env['product.template']._ke_spec_attribute('weight')
+        self.amazon = self.env['product.attribute'].create({'name': 'ZZC Taglia', 'create_variant': 'always'})
+
+    def _family(self, names):
+        values = self.env['product.attribute.value'].create(
+            [{'attribute_id': self.amazon.id, 'name': n} for n in names])
+        return self.env['product.template'].create({
+            'name': 'ZZC Piombo', 'type': 'consu',
+            'attribute_line_ids': [(0, 0, {'attribute_id': self.amazon.id, 'value_ids': [(6, 0, values.ids)]})]})
+
+    def _wizard(self, tmpl, dry_run):
+        return self.env['ke.product.attribute.change.wizard'].with_context(
+            active_model='product.template', active_ids=tmpl.ids).create({
+                'source_id': self.amazon.id, 'target_id': self.weight_attr.id, 'dry_run': dry_run})
+
+    def test_size_becomes_weight(self):
+        tmpl = self._family(['150 GR', '175 Gr'])
+        variants = tmpl.product_variant_ids
+        wizard = self._wizard(tmpl, True)
+        wizard.action_run()
+        self.assertIn('150 GR → 150 g', wizard.result)
+        self.assertEqual(tmpl._ke_variant_attribute_lines().attribute_id, self.amazon, 'solo verifica')
+        wizard = self._wizard(tmpl, False)
+        wizard.action_run()
+        self.assertIn('1 prodotti cambiati', wizard.result)
+        self.assertEqual(tmpl._ke_variant_attribute_lines().attribute_id, self.weight_attr)
+        self.assertEqual(tmpl.product_variant_ids, variants, 'stesse varianti')
+        self.assertEqual(sorted(variants.product_template_attribute_value_ids.with_context(lang='it_IT').mapped('name')),
+                         ['150 g', '175 g'])
+
+    def test_same_value_twice_refused(self):
+        tmpl = self._family(['150 GR', '150 Gr'])
+        wizard = self._wizard(tmpl, False)
+        wizard.action_run()
+        self.assertIn('resterebbero uguali', wizard.result)
+        self.assertEqual(tmpl._ke_variant_attribute_lines().attribute_id, self.amazon)
+
+    def test_pieces_never_an_attribute(self):
+        """Pezzi per confezione (2026-12-23): mai attributo, nemmeno se è l'unica specifica che distingue."""
+        Key = self.env['ke.product.spec.key']
+        pieces = Key._ensure('pieces', SPEC_KEYS['pieces'][1], SPEC_KEYS['pieces'][0])
+        tmpl = self._family(['A', 'B'])
+        for n, variant in enumerate(tmpl.product_variant_ids, 5):
+            tmpl._ke_set_specs({pieces: str(n)}, 'supplier', 'en_US', variant=variant)
+        proposals = self.env['ke.product.attribute.proposal']
+        proposals.propose()
+        self.assertFalse(proposals.search([('product_tmpl_id', '=', tmpl.id), ('state', '=', 'pending')]))

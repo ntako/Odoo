@@ -913,7 +913,14 @@ class PsApiClient:
     # ------------------------------------------------------------------
 
     def get_or_create_product_option(self, attribute_name):
-        """Trova o crea un product_option (gruppo attributo, es. 'Taglia') in PS."""
+        """Trova o crea un product_option (gruppo attributo, es. 'Taglia') in PS. Ricordati per tutto l'export."""
+        cache = self.__dict__.setdefault('_option_ids', {})
+        key = attribute_name.lower()
+        if key not in cache:
+            cache[key] = self._get_or_create_product_option(attribute_name)
+        return cache[key]
+
+    def _get_or_create_product_option(self, attribute_name):
         data = self._get_json('product_options')
         options = data.get('product_options') or [] if isinstance(data, dict) else []
         if not isinstance(options, list):

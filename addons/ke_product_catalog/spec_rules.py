@@ -162,7 +162,8 @@ SPEC_KEYS.update({
                        'fr_FR': 'Épaisseur', 'de_DE': 'Stärke'}),
     'assembly': (61, {'it_IT': 'Montaggio', 'en_GB': 'Assembly', 'en_US': 'Assembly', 'es_ES': 'Montaje',
                       'fr_FR': 'Montage', 'de_DE': 'Montage'}),
-    'scent': (59, {'it_IT': 'Aroma', 'en_GB': 'Scent', 'en_US': 'Scent', 'es_ES': 'Aroma', 'fr_FR': 'Arôme',
+    # "Gusto" in italiano (2026-12-23, utente: per esche e pasture si dice così; "Gusto" c'era già dall'import Amazon).
+    'scent': (59, {'it_IT': 'Gusto', 'en_GB': 'Scent', 'en_US': 'Scent', 'es_ES': 'Sabor', 'fr_FR': 'Arôme',
                    'de_DE': 'Duft'}),
 })
 

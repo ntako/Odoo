@@ -1456,6 +1456,24 @@ class TestPsFamilyModes(TransactionCase):
         self.assertEqual([c['reference'] for c in self.client.created_combinations], ['ZZT-B', 'ZZT-R'])
         self.assertEqual(self.client.option_positions, {'Blu': 1, 'Rosso': 2})
 
+    def test_option_names_in_site_language(self):
+        """Gruppi e valori in italiano anche dal cron in inglese (2026-12-23: sul sito "Color" accanto a "Colore")."""
+        self.env['res.lang']._activate_lang('it_IT')
+        self.params.set_param('ke_prestashop_sync.family_mode', 'combinations')
+        attr = self.red.product_template_attribute_value_ids.attribute_id
+        attr.with_context(lang='en_US').name = 'ZZT Color fam'
+        attr.with_context(lang='it_IT').name = 'ZZT Colore fam'
+        red_value = self.red.product_template_attribute_value_ids.product_attribute_value_id
+        red_value.with_context(lang='en_US').name = 'Red'
+        red_value.with_context(lang='it_IT').name = 'Rosso'
+        groups = []
+        self.client.get_or_create_product_option = lambda name: groups.append(name) or 900
+        self.engine = SyncEngine(self.env(context=dict(self.env.context, lang='en_US')), self.client)
+        self._export()
+        self.assertEqual(set(groups), {'ZZT Colore fam'})
+        self.assertIn('Rosso', self.client.option_positions)
+        self.assertNotIn('Red', self.client.option_positions)
+
     def test_combinations_retire_old_variant_products(self):
         self.params.set_param('ke_prestashop_sync.family_mode', 'combinations')
         self.assertEqual(self._export(), 'created')

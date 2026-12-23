@@ -25,3 +25,4 @@ access_ke_family_move_line,ke.product.family.move.line,model_ke_product_family_m
 access_ke_web_propose_wizard,ke.web.propose.wizard,model_ke_web_propose_wizard,base.group_user,1,1,1,1
 access_ke_web_propose_line,ke.web.propose.line,model_ke_web_propose_line,base.group_user,1,1,1,1
 access_ke_product_media_upload,ke.product.media.upload,model_ke_product_media_upload,base.group_user,1,1,1,1
+access_ke_attribute_change_wizard,ke.product.attribute.change.wizard,model_ke_product_attribute_change_wizard,product.group_product_manager,1,1,1,1

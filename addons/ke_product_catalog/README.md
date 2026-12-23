@@ -283,6 +283,14 @@ su PrestaShop un menu a tendina per attributo.
   tutte le combinazioni incrociate (nel test 7 varianti vere → 20). Aggiungere un valore dalla scheda
   prodotto non crea quindi varianti.
 - Unisci/sposta famiglia verso una famiglia con più attributi resta bloccato ("da sistemare a mano").
+- **Mai attributi** (2026-12-23, utente): Pezzi per confezione e Acqua (`NOT_VARIANT_SPECS`): cambiano con la
+  misura o sono una caratteristica del prodotto; restano specifiche (caratteristiche sul sito).
+- **Gusto** (2026-12-23): la specifica "scent" si chiama Gusto in italiano (Sabor in spagnolo), anche l'attributo.
+- **Cambia attributo** (Magazzino → Configurazione, o dalla lista prodotti): un attributo Amazon ("Colore",
+  "Taglia", "Stile") diventa quello di una specifica (Colore, Peso, Gusto…), con i valori passati dalle sue regole
+  ("150 GR" → "150 g", fonte "Nome della variante") e `ke_apply_variant_attributes`: stesse varianti. Rifiutato se
+  due varianti resterebbero uguali (Jatsui "blu"/"BLU": doppioni da guardare a mano) o se il prodotto ha anche un
+  attributo che non è una specifica. "Solo verifica" prima.
 
 ### Esporta / Importa classificazione
 Per riportare la classificazione da un database all'altro (es. dal locale alla produzione):

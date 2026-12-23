@@ -1411,8 +1411,13 @@ class SyncEngine:
         return tmpl.product_variant_ids.sorted(lambda v: (key(v), v.id))
 
     def _ps_option_value_ids(self, variant):
-        """Id PS dei valori attributo della variante (gruppi e valori creati se mancano)."""
+        """
+        Id PS dei valori attributo della variante (gruppi e valori creati se mancano). Nomi nella lingua del sito
+        (2026-12-23): letti nella lingua di chi lancia l'export, dal cron in inglese erano nati sul sito "Color"
+        accanto a "Colore", "Scent", "Pieces per pack", "Water type", "Variant".
+        """
         ids = []
+        variant = variant.with_context(lang=self._ps_lang())
         for ptav in variant.product_template_attribute_value_ids:
             opt_id = self.client.get_or_create_product_option(ptav.attribute_id.name)
             value = ptav.product_attribute_value_id

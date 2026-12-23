@@ -26,6 +26,16 @@ from ..spec_rules import SPEC_KEYS
 from ..spec_text import value_sort_key
 from .product_family_move import NO_AUTO_VARIANTS, QUIET
 
+# Specifiche che non diventano mai attributi delle varianti (2026-12-23, utente): i pezzi per confezione cambiano con
+# la misura e non servono da scegliere; il tipo di acqua è una caratteristica del prodotto ("Mare"), non una scelta.
+NOT_VARIANT_SPECS = {'pieces', 'water'}
+
+
+def variant_specs(values):
+    """{variante: {codice: valore}} senza le specifiche che non diventano attributi."""
+    return {v: {c: x for c, x in specs.items() if c not in NOT_VARIANT_SPECS} for v, specs in values.items()}
+
+
 # Valore di un attributo che la variante nuova non sa ancora (nessuna specifica): uno per lingua.
 MISSING = {'it_IT': 'n.d.', 'en_US': 'n/a', 'en_GB': 'n/a', 'es_ES': 'n.d.', 'fr_FR': 'n.d.', 'de_DE': 'k.A.'}
 # Codice della specifica dal nome inglese dell'attributo (attributi creati prima di ke_spec_code).
@@ -376,7 +386,7 @@ class ProductAttributeProposal(models.Model):
         try:
             if not tmpl.active:
                 raise UserError('prodotto archiviato')
-            now = tmpl._ke_pick_label_keys(tmpl._ke_variant_spec_values())
+            now = tmpl._ke_pick_label_keys(variant_specs(tmpl._ke_variant_spec_values()))
             if now != codes:
                 raise UserError('le specifiche sono cambiate dal calcolo, premi "Calcola proposte"')
             with self.env.cr.savepoint():
@@ -518,7 +528,7 @@ class ProductAttributeProposal(models.Model):
             values = {vid: {**common.get(tid, {}), **own.get(vid, {})} for vid in vids}
             if not any(values.values()):
                 continue
-            codes = Tmpl._ke_pick_label_keys(values)
+            codes = Tmpl._ke_pick_label_keys(variant_specs(values))
             if not codes:
                 continue
             # Varianti che le specifiche non distinguono: di solito articoli diversi a cui manca la specifica

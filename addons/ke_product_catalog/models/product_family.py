@@ -233,7 +233,8 @@ class ProductFamilyProposal(models.Model):
 
     @api.model
     def _try_spec_attributes(self, target):
-        codes = target._ke_pick_label_keys(target._ke_variant_spec_values())
+        from .product_family_attributes import variant_specs
+        codes = target._ke_pick_label_keys(variant_specs(target._ke_variant_spec_values()))
         if not codes:
             return False
         try:
