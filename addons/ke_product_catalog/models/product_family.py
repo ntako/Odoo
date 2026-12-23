@@ -34,6 +34,7 @@ import json
 from collections import defaultdict
 
 from odoo import api, fields, models
+from odoo.exceptions import UserError
 
 
 class ProductProduct(models.Model):
@@ -194,7 +195,53 @@ class ProductFamilyProposal(models.Model):
         for lang in self.env['res.lang'].search([('active', '=', True)]).mapped('code'):
             if target.with_context(lang=lang).name != name:
                 target.with_context(lang=lang).name = name
+        self._attributes_from_specs(target, {self.env['product.product'].browse(k): v for k, v in labels.items()})
         return target
+
+    @api.model
+    def _attributes_from_specs(self, target, labels=None):
+        """
+        Un attributo per specifica (Peso, Colore…) al posto di "Variante" con la parte del nome (2026-12-23, chiesto
+        dall'utente su Genzai Jig: "grammi e colore si possono separare"), se le specifiche delle varianti le
+        distinguono tutte. Se non bastano, il colore delle varianti che non ce l'hanno si prende dalla parte del nome
+        che cambia, tolte misure e codice colore (Otsune "CM11,50 GR31 C.070 GLOW.YELLOW" → "GLOW.YELLOW"; fonte
+        "Nome della variante", sotto fornitore e manuale), e si riprova. Se ancora no, restano i nomi di prima.
+        """
+        if self._try_spec_attributes(target):
+            return True
+        if not labels:
+            return False
+        from ..family_by_name import color_from_label
+        from ..spec_rules import SPEC_KEYS
+        values = target._ke_variant_spec_values()
+        colors = {v: color_from_label(labels.get(v)) for v in target.product_variant_ids
+                  if not (values.get(v) or {}).get('color')}
+        if not colors or not all(colors.values()):
+            return False
+        try:
+            with self.env.cr.savepoint():
+                key = self.env['ke.product.spec.key'].sudo()._ensure('color', SPEC_KEYS['color'][1], SPEC_KEYS['color'][0])
+                langs = sorted(self.env['res.lang'].search([]).mapped('code'), key=lambda l: (l == 'en_US', l))
+                for variant, color in colors.items():
+                    for lang in langs:
+                        target._ke_set_specs({key: color}, 'name', lang, variant=variant)
+                if not self._try_spec_attributes(target):
+                    raise UserError('colori dal nome: le varianti restano uguali')
+        except UserError:
+            return False
+        return True
+
+    @api.model
+    def _try_spec_attributes(self, target):
+        codes = target._ke_pick_label_keys(target._ke_variant_spec_values())
+        if not codes:
+            return False
+        try:
+            with self.env.cr.savepoint():
+                target.ke_apply_variant_attributes(codes)
+        except UserError:
+            return False
+        return True
 
     def action_discard(self):
         self.filtered(lambda p: p.state == 'pending').write({'state': 'discarded'})

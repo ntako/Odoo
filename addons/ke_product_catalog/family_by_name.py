@@ -79,6 +79,28 @@ def model_text(name, brand):
     return text.rstrip(' -–—|,:(').strip()
 
 
+# Codice del colore del fornitore in mezzo al nome: "C.070", "C070", "COL.526", "COL500", "C726".
+_COLOR_CODE_IN_NAME = re.compile(r'(?<![\w.])(?:COL|C)\.?\s?\d{2,4}(?![\w,.]\d)\b', re.I)
+
+
+# Diametro "D.0,125", pezzi "6pcs", "4 PZ": misure anche loro, non colore.
+_OTHER_MEASURE = re.compile(r'(?<![a-z])D\.?\s?\d+[.,]\d+|\b\d+\s*(?:pcs|pc|pz|pezzi)\b\.?', re.I)
+
+
+def color_from_label(label):
+    """
+    Il colore dalla parte del nome che cambia, tolte misure e codice colore: "CM11,50 GR31 C.070 GLOW.YELLOW" →
+    "GLOW.YELLOW", "20G BLACK/RED/SILVER V2" → "BLACK/RED/SILVER V2". '' se non resta un nome (solo misure).
+    """
+    text = _OTHER_MEASURE.sub(' ', label or '')
+    text = _MEASURE.sub(' ', text)
+    text = _DECIMAL.sub(' ', text)
+    text = _COLOR_CODE_IN_NAME.sub(' ', text)
+    text = re.sub(r'\bcol(?:ore|or|our)?\b\.?:?', ' ', text, flags=re.I)
+    text = ' '.join(text.split()).strip(' -–—|,:;/#*')
+    return text if re.search(r'[A-Za-zÀ-ÿ]{2}', text) else ''
+
+
 def variant_label(name, brand, model):
     """La parte che cambia: "34GR COL TOFU" da "AKAMI WILD 190 LONG JERK MINNOW 34GR COL TOFU". '' se non c'è."""
     text = _strip_brand(_clean(name), brand).lstrip(' -–—|,:')

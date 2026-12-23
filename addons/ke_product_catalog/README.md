@@ -224,6 +224,13 @@ prodotto che contiene modelli diversi come varianti (es. "Berkley PowerBait" con
   codici senza un lungo inizio comune (da controllare), varianti con lo stesso nome (doppioni?), più
   famiglie Amazon, prodotti sul sito che si archivierebbero. Applicata, le varianti prendono il codice
   famiglia della proposta ("N:marca:parole"), così il calcolo dopo non propone di separarle.
+  Poi (19.0.1.62.0) **un attributo per specifica** se le specifiche distinguono le varianti (Genzai Jig: Colore
+  e Peso, non "GR.18 COL500 WHITE STAR"); se non bastano, il colore di chi non ce l'ha si prende dalla parte
+  del nome che cambia, tolte misure, pezzi e codice colore (Otsune "CM11,50 GR31 C.070 GLOW.YELLOW" →
+  "GLOW.YELLOW", fonte "Nome della variante"), e si riprova; se ancora no resta "Variante".
+- **Colori senza codice del fornitore** (19.0.1.62.0): "500 WHITE STAR" → "WHITE STAR", "C726 MIR.GR.SIL" →
+  "MIR.GR.SIL", "ORANGE HEAD##" → "ORANGE HEAD", all'import (`parse_spec`) e con la migrazione sui colori
+  già salvati. "3D Red", "24K Gold" e le sigle Pure Fishing restano.
 - **Applica** (dalla lista, sulle proposte scelte, o dalla scheda): una proposta alla volta, per intero
   o niente. Prima controlla che le varianti della famiglia siano ancora quelle del calcolo (se no:
   "Calcola proposte"). Le varianti si **spostano**, non si ricreano: giacenze, movimenti, ordini,

@@ -108,7 +108,7 @@ class TestFamilyByName(TransactionCase):
         self.assertEqual(variants.product_tmpl_id, family)
         self.assertEqual(family.name, 'ZZN Akami Wild 190 Long Jerk Minnow')
         self.assertEqual(sorted(variants.mapped(lambda v: v.product_template_attribute_value_ids.name)),
-                         ['34GR COL STM', '34GR COL TOFU'])
+                         ['STM', 'TOFU'], 'stesso peso: basta il colore, preso dal nome')
         self.assertFalse((a | b).filtered('active') - family, 'l\'altro prodotto archiviato')
         self.Proposal.propose()
         self.assertFalse(self._by_name(), 'già una famiglia: niente da proporre')
@@ -168,3 +168,69 @@ class TestFamilyByName(TransactionCase):
         prop = self._by_name()
         self.assertEqual(prop.name, 'ZZN DTD Totanara Diamond Glavoc')
         self.assertNotIn('Null', prop.labels_preview)
+
+    def test_specs_become_separate_attributes(self):
+        """Genzai Jig (2026-12-23): peso e colore del fornitore → due attributi, non "GR.18 COL500 WHITE STAR"."""
+        from odoo.addons.ke_product_catalog.spec_rules import SPEC_KEYS
+        self.env['res.lang']._activate_lang('it_IT')
+        Key = self.env['ke.product.spec.key']
+        weight, color = (Key._ensure(c, SPEC_KEYS[c][1], SPEC_KEYS[c][0]) for c in ('weight', 'color'))
+        rows = (('18', '500', 'WHITE STAR'), ('28', '500', 'WHITE STAR'),
+                ('18', '501', 'LAVA ORANGE'), ('28', '501', 'LAVA ORANGE'))
+        for grams, code, name in rows:
+            tmpl = self._p(f'ZZN Akami Genzai Jig GR.{grams} COL{code} {name}', f'LNF-NM4125{code}{grams}')
+            for lang in ('it_IT', 'en_US'):
+                tmpl._ke_set_specs({weight: f'{grams} g', color: name}, 'supplier', lang)
+        self.Proposal.propose()
+        prop = self._by_name()
+        prop.action_apply()
+        self.assertEqual(prop.state, 'applied', prop.apply_error)
+        family = prop.target_tmpl_id
+        lines = family._ke_variant_attribute_lines().sorted('sequence')
+        self.assertEqual(lines.attribute_id.mapped('ke_spec_code'), ['color', 'weight'], 'ordine di LABEL_KEYS')
+        names = sorted(tuple(v.product_template_attribute_value_ids.sorted(
+            lambda p: p.attribute_line_id.sequence).with_context(lang='it_IT').mapped('name'))
+            for v in family.product_variant_ids)
+        self.assertEqual(names, [('LAVA ORANGE', '18 g'), ('LAVA ORANGE', '28 g'),
+                                 ('WHITE STAR', '18 g'), ('WHITE STAR', '28 g')])
+
+    def test_color_code_stripped(self):
+        """Import e migrazione: "500 WHITE STAR" → "WHITE STAR"; "3D Red" e le sigle restano."""
+        import importlib.util
+        from odoo.modules.module import get_module_path
+        from odoo.addons.ke_product_catalog.spec_rules import SPEC_KEYS, parse_spec
+        self.assertEqual(parse_spec('color', ['500 WHITE STAR'])[1], 'WHITE STAR')
+        self.assertEqual(parse_spec('color', ['C726 MIR.GR.SIL'])[1], 'MIR.GR.SIL')
+        self.assertEqual(parse_spec('color', ['3D Red'])[1], '3D Red')
+        self.assertEqual(parse_spec('color', ['526 ORANGE HEAD##'])[1], 'ORANGE HEAD')
+        color = self.env['ke.product.spec.key']._ensure('color', SPEC_KEYS['color'][1], SPEC_KEYS['color'][0])
+        tmpl = self._p('ZZN Akami Colore', 'AKA-COL')
+        tmpl._ke_set_specs({color: '500 WHITE STAR'}, 'supplier', 'en_US')
+        path = f'{get_module_path("ke_product_catalog")}/migrations/19.0.1.62.0/post-migrate.py'
+        spec = importlib.util.spec_from_file_location('ke_color_migration', path)
+        migration = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(migration)
+        self.env.flush_all()
+        self.assertGreaterEqual(migration.strip_codes(self.env.cr), 1)
+        self.env.invalidate_all()
+        self.assertEqual(tmpl.ke_spec_ids.filtered(lambda s: s.key_id == color).with_context(lang='en_US').value,
+                         'WHITE STAR')
+
+    def test_color_from_name_when_specs_are_not_enough(self):
+        """Otsune (2026-12-23): solo peso dal fornitore, il colore dal nome della variante, senza codice."""
+        from odoo.addons.ke_product_catalog.spec_rules import SPEC_KEYS
+        weight = self.env['ke.product.spec.key']._ensure('weight', SPEC_KEYS['weight'][1], SPEC_KEYS['weight'][0])
+        for grams, code, name in (('31', '070', 'GLOW.YELLOW'), ('44', '070', 'GLOW.YELLOW'),
+                                  ('31', '720', 'MIRROR GREEN'), ('44', '720', 'MIRROR GREEN')):
+            tmpl = self._p(f'ZZN Akami Otsune CM10,50 GR{grams} C.{code} {name}', f'LNF-NM488{code}{grams}')
+            tmpl._ke_set_specs({weight: f'{grams} g'}, 'supplier', 'en_US')
+        self.Proposal.propose()
+        prop = self._by_name()
+        prop.action_apply()
+        self.assertEqual(prop.state, 'applied', prop.apply_error)
+        family = prop.target_tmpl_id
+        self.assertEqual(sorted(family._ke_variant_attribute_lines().attribute_id.mapped('ke_spec_code')),
+                         ['color', 'weight'])
+        self.assertEqual(sorted(set(family.product_variant_ids.product_template_attribute_value_ids.filtered(
+            lambda p: p.attribute_id.ke_spec_code == 'color').with_context(lang='en_US').mapped('name'))),
+            ['GLOW.YELLOW', 'MIRROR GREEN'])

@@ -24,6 +24,13 @@ class TestSpecText(TransactionCase):
         self.assertEqual(_flat(specs_from_text('BEAST X SPINNING ROD 2.13M 7-28G 2PCS')),
                          {'length': (2.13, 'm'), 'casting_weight': '7-28 g', 'sections': '2'}, 'canna: 2 sezioni')
 
+    def test_diameter_symbol_after_number(self):
+        """Sbirulino SEKUR (2026-12-23): varianti "0,12 Ø"; "Ø20" delle compresse e "3D" non sono diametri di filo."""
+        self.assertEqual(_flat(specs_from_text('0,12 Ø')), {'diameter': (0.12, 'mm')})
+        self.assertEqual(_flat(specs_from_text('Ø 0,30')), {'diameter': (0.3, 'mm')})
+        self.assertNotIn('diameter', specs_from_text('20 Ø'))
+        self.assertNotIn('diameter', specs_from_text('3D Ø'))
+
     def test_italian_suppliers_unit_before_number(self):
         self.assertEqual(_flat(specs_from_text('FF GT SPINNING MT.2,43 GR.5-20')),
                          {'length': (2.43, 'm'), 'casting_weight': '5-20 g'})

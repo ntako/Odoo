@@ -96,7 +96,10 @@ def _quantities(text):
     for m in _UNIT_RE.finditer(text):
         unit = m.group(1).lower()
         ranked = []
-        before = None if unit in ('d', 'di', 'diam', 'ø') else _BEFORE.search(text[:m.start()])   # "3D" non è un diametro
+        before = None if unit in ('d', 'di', 'diam') else _BEFORE.search(text[:m.start()])   # "3D" non è un diametro
+        # "0,12 Ø" (Sbirulino SEKUR, 2026-12-23): il simbolo dopo il numero solo con un decimale da filo.
+        if before and unit == 'ø' and not re.fullmatch(r'0[.,]\d{1,3}', before.group(2).strip()):
+            before = None
         if before and not before.group(2).startswith('00'):
             glued_to_letters = before.group(1)[-1:].isalpha()
             # Numero attaccato a lettere ("PULSET14CM" sì, "S812M" no: codice modello).

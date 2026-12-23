@@ -307,6 +307,14 @@ def _number_spec(code, text):
 
 
 _ZERO = re.compile(r'0+(?:[.,]0+)?')
+# Codice del colore del fornitore davanti al nome (2026-12-23, Lineaeffe "500 WHITE STAR", "C726 MIR.GR.SIL",
+# "COL.501 LAVA ORANGE"): sul sito serve solo il nome. Solo se dopo il codice c'è un nome.
+COLOR_CODE = re.compile(r'^\s*(?:C(?:OL)?\.?\s*)?\d{2,4}\s*[-.]?\s+(?=[A-Za-zÀ-ÿ])', re.I)
+
+
+def strip_color_code(text):
+    """Senza codice davanti e senza i segni in fondo che alcuni listini aggiungono (Lineaeffe "ORANGE HEAD##")."""
+    return COLOR_CODE.sub('', text or '').strip().rstrip('#* ').strip()
 
 
 def parse_spec(code, values, text_lang='en_GB'):
@@ -344,7 +352,9 @@ def parse_spec(code, values, text_lang='en_GB'):
         elif code in SAME_TEXT_SPECS:
             spec = ('text_all', text[:80])
         else:
-            spec = ('text', text[:80], text_lang)
+            if code == 'color':
+                text = strip_color_code(text)
+            spec = ('text', text[:80], text_lang) if text else None
         if spec:
             return spec
     return None
