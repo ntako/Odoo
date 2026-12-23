@@ -20,6 +20,10 @@
                     <field name="last_line_id" invisible="1"/>
                     <field name="pending" invisible="1"/>
                     <field name="scan_times" invisible="1"/>
+                    <div invisible="not picking_id" class="mb-2">
+                        <span class="text-muted">Metti a posto il ricevimento </span>
+                        <field name="picking_id" readonly="1" class="fw-bold"/>
+                    </div>
                     <div class="alert alert-info fs-4" role="status" invisible="location_id or state != 'draft'">
                         Leggi l'etichetta dell'ubicazione (per esempio S12-01-3R), poi la merce che ci metti.
                     </div>
@@ -67,6 +71,29 @@
                     <div class="alert alert-info" role="status" invisible="not result">
                         <field name="result" nolabel="1"/>
                     </div>
+                    <!-- Metti a posto: cosa è arrivato, dove sta di solito, quanto è già a posto -->
+                    <field name="todo_ids" nolabel="1" readonly="1" invisible="not picking_id">
+                        <list create="0" delete="0" decoration-success="status == 'done'"
+                              decoration-warning="status in ('part', 'over')" decoration-muted="status == 'done'">
+                            <field name="product_id"/>
+                            <field name="barcode" optional="hide"/>
+                            <field name="usual"/>
+                            <field name="received"/>
+                            <field name="placed"/>
+                            <field name="status" widget="badge" decoration-success="status == 'done'"
+                                   decoration-warning="status in ('part', 'over')"/>
+                        </list>
+                        <kanban create="0" delete="0">
+                            <templates>
+                                <t t-name="card">
+                                    <field name="product_id" class="fw-bold"/>
+                                    <div>Di solito in <field name="usual" class="fw-bold"/></div>
+                                    <div>A posto <field name="placed" class="fw-bold"/> di <field name="received"/> ·
+                                        <field name="status"/></div>
+                                </t>
+                            </templates>
+                        </kanban>
+                    </field>
                     <field name="line_ids" nolabel="1" readonly="state != 'draft'" invisible="not line_ids">
                         <list editable="bottom" create="0" decoration-danger="state == 'done' and moved &lt; counted">
                             <field name="state" column_invisible="1"/>
@@ -102,6 +129,7 @@
             <list create="0">
                 <field name="create_date" string="Iniziato"/>
                 <field name="user_id"/>
+                <field name="picking_id" optional="show"/>
                 <field name="state" widget="badge" decoration-success="state == 'done'"/>
             </list>
         </field>
@@ -119,6 +147,20 @@
         <field name="model_id" ref="model_ke_stock_shelving"/>
         <field name="state">code</field>
         <field name="code">action = model.action_open_scan()</field>
+    </record>
+
+    <!-- "Metti a posto" sul ricevimento convalidato (2026-12-22) -->
+    <record id="view_picking_form_ke_put_away" model="ir.ui.view">
+        <field name="name">stock.picking.form.ke.put.away</field>
+        <field name="model">stock.picking</field>
+        <field name="inherit_id" ref="stock.view_picking_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <button name="action_ke_put_away" type="object" string="Metti a posto" icon="fa-barcode"
+                        class="btn-primary" groups="stock.group_stock_user"
+                        invisible="picking_type_code != 'incoming' or state != 'done'"/>
+            </xpath>
+        </field>
     </record>
 
     <menuitem id="menu_ke_stock_shelving_app" name="Sposta su scaffale" parent="menu_ke_stock_lookup_root"

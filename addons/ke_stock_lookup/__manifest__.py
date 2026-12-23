@@ -1,6 +1,6 @@
 {
     'name': 'KE Cerca merce',
-    'version': '19.0.1.7.2',
+    'version': '19.0.1.8.0',
     'category': 'Inventory/Inventory',
     'summary': 'Dal telefono: codice a barre con la fotocamera, dove sta la merce, giacenza e prezzo',
     'description': """
@@ -39,6 +39,10 @@ uno scaffale con codice non si tocca; i pezzi che non si trovano da sistemare re
 ripiano quello che si è letto. I pezzi in più si prendono dalla merce da sistemare (se mancano anche lì,
 rettifica solo per i responsabili); quelli che non ci sono tornano da sistemare in CAV/Arundo, senza
 rettifica. Etichette accettate: solo ubicazioni con codice a barre (non CAV/Arundo e non quelle vecchie).
+
+"Metti a posto" sul ricevimento convalidato: si apre "Sposta su scaffale" con l'elenco di quello che è
+arrivato, dove sta di solito (ubicazioni nuove dove il prodotto c'è già) e quanto è già a posto; i pezzi si
+prendono prima da CAV/Arundo. Si può fare in più volte.
 
 Anche "Cerca merce" ha il campo "Codice" delle schermate di lettura: fotocamera, lettore, suono e vibrazione.
 

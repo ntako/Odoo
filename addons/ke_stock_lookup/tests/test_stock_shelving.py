@@ -168,3 +168,62 @@ class TestShelfCount(ShelfCase):
         self.assertEqual((self._qty(self.hook, self.shelf1), self.hook.qty_available), (2, 2), 'niente rettifica')
         self.assertEqual(c.line_ids.short, 3)
         self.assertIn('da un responsabile', c.result)
+
+
+@tagged('post_install', '-at_install')
+class TestPutAway(ShelfCase):
+    """Metti a posto (2026-12-22): dal ricevimento convalidato."""
+
+    def _receipt(self, *rows):
+        ptype = self.wh.in_type_id
+        supplier = self.env.ref('stock.stock_location_suppliers')
+        picking = self.env['stock.picking'].create({
+            'picking_type_id': ptype.id, 'location_id': supplier.id, 'location_dest_id': self.root.id,
+            'move_ids': [(0, 0, {'product_id': p.id, 'product_uom_qty': qty, 'product_uom': p.uom_id.id,
+                                 'location_id': supplier.id, 'location_dest_id': self.root.id}) for p, qty in rows]})
+        picking.action_confirm()
+        for move in picking.move_ids:
+            move.quantity = move.product_uom_qty
+            move.picked = True
+        picking.button_validate()
+        self.assertEqual(picking.state, 'done')
+        return picking
+
+    def test_put_away(self):
+        picking = self._receipt((self.hook, 4), (self.line, 2))
+        with self.assertRaises(UserError):
+            self.env['ke.stock.shelving'].action_open_picking(self._receipt_draft())
+        s = self.env['ke.stock.shelving'].browse(picking.action_ke_put_away()['res_id'])
+        todo = {t.product_id: (t.received, t.usual) for t in s.todo_ids}
+        self.assertEqual(todo, {self.hook: (4, False), self.line: (2, 'ZZS01-01-2')})
+        s.action_scan('ZZS01-01-1')
+        self.assertEqual(s.action_scan('4x' + OTHER), 'ok')
+        self.assertEqual(s.action_scan('3x' + PIECE), 'warn', 'ne sono arrivati 2')
+        s.action_undo()
+        self.assertEqual(s.action_scan('2x' + PIECE), 'ok')
+        self.assertEqual(set(s.todo_ids.mapped('status')), {'done'})
+        s.action_apply()
+        self.assertEqual((self._qty(self.hook, self.shelf1), self._qty(self.line, self.shelf1)), (4, 2))
+        self.assertEqual((self._qty(self.line, self.root), self._qty(self.line, self.old)), (3, 15),
+                         'presi da CAV/Arundo, dove è arrivata la merce, non dalle ubicazioni vecchie')
+        again = self.env['ke.stock.shelving'].browse(picking.action_ke_put_away()['res_id'])
+        self.assertNotEqual(again, s)
+        self.assertFalse(again.todo_ids)
+        self.assertIn('già tutto a posto', again.message)
+
+    def test_put_away_in_two_times_and_other_product(self):
+        picking = self._receipt((self.hook, 4))
+        s = self.env['ke.stock.shelving'].browse(picking.action_ke_put_away()['res_id'])
+        s.action_scan('ZZS01-01-1')
+        self.assertEqual(s.action_scan(PIECE), 'warn', 'non è in questo ricevimento')
+        s.action_undo()
+        s.action_scan('3x' + OTHER)
+        self.assertEqual(s.todo_ids.status, 'part')
+        s.action_apply()
+        second = self.env['ke.stock.shelving'].browse(picking.action_ke_put_away()['res_id'])
+        self.assertEqual((second.todo_ids.product_id, second.todo_ids.received, second.todo_ids.usual),
+                         (self.hook, 1, 'ZZS01-01-1'))
+
+    def _receipt_draft(self):
+        ptype = self.wh.in_type_id
+        return self.env['stock.picking'].create({'picking_type_id': ptype.id})

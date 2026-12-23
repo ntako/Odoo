@@ -220,13 +220,24 @@ class StockShelving(models.Model):
     state = fields.Selection([('draft', 'In lettura'), ('done', 'Spostato')], 'Stato', default='draft', readonly=True)
     line_ids = fields.One2many('ke.stock.shelving.line', 'shelving_id', string='Merce')
     last_line_id = fields.Many2one('ke.stock.shelving.line', readonly=True, ondelete='set null')
+    # "Metti a posto" (2026-12-22): la lettura parte da un ricevimento convalidato e ne mostra l'elenco.
+    picking_id = fields.Many2one('stock.picking', 'Ricevimento', readonly=True, index=True, ondelete='set null')
+    todo_ids = fields.One2many('ke.stock.shelving.todo', 'shelving_id', string='Da mettere a posto')
 
     def _read_check(self, line):
         product = line.product_id
         wanted = sum(self.line_ids.filtered(lambda l: l.product_id == product).mapped('counted'))
+        if self.picking_id:
+            todo = self.todo_ids.filtered(lambda t: t.product_id == product)
+            if not todo:
+                return False, ' — NON è in questo ricevimento'
+            if wanted > todo.received + 1e-6:
+                return False, f' — da mettere a posto {todo.received:g}: {wanted - todo.received:g} IN PIÙ'
         free = svc.free_to_shelve(self.env, product, self.warehouse_id, self.env['stock.location'])
         if wanted > free + 1e-6:
             return False, f' — da sistemare ce ne sono solo {free:g}'
+        if self.picking_id:
+            return True, f' di {todo.received:g}'
         return True, ''
 
     def action_apply(self):
@@ -238,7 +249,8 @@ class StockShelving(models.Model):
         short = []
         with self.env.cr.savepoint():
             for line in lines:
-                moved, taken = svc.shelve(self.env, line.product_id, line.location_id, line.counted, self.warehouse_id)
+                moved, taken = svc.shelve(self.env, line.product_id, line.location_id, line.counted, self.warehouse_id,
+                                          root_first=bool(self.picking_id))
                 line.write({'moved': moved, 'taken': svc.taken_text(taken)})
                 if moved < line.counted:
                     short.append(f'{line.product_id.display_name} in {line.location_id.name}: '
@@ -248,6 +260,57 @@ class StockShelving(models.Model):
             ('\nDa controllare (merce in più rispetto a Odoo, o già su un altro scaffale):\n' + '\n'.join(short)
              if short else ''))})
         return self._open()
+
+    @api.model
+    def action_open_picking(self, picking):
+        """"Metti a posto" sul ricevimento: riprende la lettura aperta di quel ricevimento o ne comincia una."""
+        picking.ensure_one()
+        if picking.state != 'done' or picking.picking_type_code != 'incoming':
+            raise UserError(f'{picking.name}: si mette a posto un ricevimento convalidato.')
+        rec = self.search([('picking_id', '=', picking.id), ('state', '=', 'draft')], limit=1)
+        if not rec:
+            # Una lettura aperta per utente: quella senza ricevimento (o di un altro) resta, si chiude prima.
+            open_rec = self.search([('user_id', '=', self.env.uid), ('state', '=', 'draft')], limit=1)
+            if open_rec and open_rec.line_ids:
+                raise UserError('Hai una lettura di "Sposta su scaffale" ancora aperta: finiscila con "Sposta" '
+                                '(o togli le righe) prima di mettere a posto un ricevimento.')
+            rec = open_rec or self.create({})
+            # Più volte: quello già spostato con le letture chiuse di questo ricevimento non si rimette.
+            left = svc.received_by_product(picking)
+            for line in self.search([('picking_id', '=', picking.id), ('state', '=', 'done')]).line_ids:
+                left[line.product_id] = left.get(line.product_id, 0.0) - line.moved
+            rec.write({'picking_id': picking.id, 'location_id': False, 'todo_ids': [(5, 0, 0)] + [
+                (0, 0, {'product_id': product.id, 'received': qty, 'usual': ', '.join(
+                    svc.usual_locations(self.env, product, rec.warehouse_id).mapped('name')) or False})
+                for product, qty in left.items() if qty > 1e-6]})
+            if not rec.todo_ids:
+                rec.message = f'{picking.name}: è già tutto a posto.'
+        return rec._open()
+
+
+class StockShelvingTodo(models.Model):
+    _name = 'ke.stock.shelving.todo'
+    _description = 'Metti a posto: prodotto del ricevimento'
+    _order = 'usual, id'
+
+    shelving_id = fields.Many2one('ke.stock.shelving', required=True, ondelete='cascade', index=True)
+    product_id = fields.Many2one('product.product', 'Prodotto', required=True, readonly=True)
+    barcode = fields.Char(related='product_id.barcode', string='EAN')
+    received = fields.Float('Da mettere a posto', digits='Product Unit', readonly=True,
+                            help='Pezzi arrivati con il ricevimento, meno quelli già messi a posto le volte prima.')
+    placed = fields.Float('Messi a posto', digits='Product Unit', compute='_compute_placed')
+    usual = fields.Char('Di solito in', readonly=True,
+                        help='Ubicazioni nuove dove il prodotto c\'era già quando è cominciata la lettura.')
+    status = fields.Selection([('todo', 'Da fare'), ('part', 'In parte'), ('done', 'A posto'), ('over', 'In più')],
+                              'Esito', compute='_compute_placed')
+
+    @api.depends('shelving_id.line_ids.counted', 'received')
+    def _compute_placed(self):
+        for todo in self:
+            todo.placed = sum(todo.shelving_id.line_ids.filtered(
+                lambda l: l.product_id == todo.product_id).mapped('counted'))
+            todo.status = ('todo' if not todo.placed else 'part' if todo.placed < todo.received - 1e-6
+                           else 'over' if todo.placed > todo.received + 1e-6 else 'done')
 
 
 class StockShelvingLine(models.Model):
@@ -263,3 +326,12 @@ class StockShelvingLine(models.Model):
     moved = fields.Float('Spostati', digits='Product Unit', readonly=True)
     taken = fields.Char('Presi da', readonly=True)
     state = fields.Selection(related='shelving_id.state')
+
+
+class StockPicking(models.Model):
+    _inherit = 'stock.picking'
+
+    def action_ke_put_away(self):
+        """"Metti a posto" sul ricevimento convalidato (2026-12-22)."""
+        self.ensure_one()
+        return self.env['ke.stock.shelving'].action_open_picking(self)

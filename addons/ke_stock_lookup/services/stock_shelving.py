@@ -23,12 +23,15 @@ def find_location(env, code, warehouse):
         or Location.search(domain + ['|', ('name', '=ilike', code), ('complete_name', '=ilike', code)], limit=1)
 
 
-def source_locations(env, warehouse, exclude=None):
-    """Ubicazioni "da sistemare", nell'ordine in cui si svuotano: prima quelle vecchie (per nome), poi la principale."""
+def source_locations(env, warehouse, exclude=None, root_first=False):
+    """
+    Ubicazioni "da sistemare", nell'ordine in cui si svuotano: prima quelle vecchie (per nome), poi la principale.
+    root_first: prima la principale (Metti a posto: la merce appena ricevuta è lì).
+    """
     root = stock_root(warehouse)
     old = env['stock.location'].search([('usage', '=', 'internal'), ('location_id', 'child_of', root.id),
                                         ('id', '!=', root.id), ('barcode', '=', False)], order='complete_name')
-    return (old | root) - (exclude or env['stock.location'])
+    return ((root | old) if root_first else (old | root)) - (exclude or env['stock.location'])
 
 
 def free_by_location(env, product, locations):
@@ -45,13 +48,13 @@ def free_to_shelve(env, product, warehouse, destination):
     return sum(free_by_location(env, product, source_locations(env, warehouse, destination)).values())
 
 
-def shelve(env, product, destination, quantity, warehouse):
+def shelve(env, product, destination, quantity, warehouse, root_first=False):
     """
     Sposta 'quantity' pezzi nella destinazione prendendoli dalle ubicazioni da sistemare, nell'ordine di
     source_locations. Restituisce (spostati, [(ubicazione di partenza, pezzi)]): se non bastano, il resto non si
     sposta e non si inventa (lo corregge un responsabile, per esempio con Cerca merce).
     """
-    sources = source_locations(env, warehouse, destination)
+    sources = source_locations(env, warehouse, destination, root_first)
     free = free_by_location(env, product, sources)
     left, taken = quantity, []
     for location in sources:
@@ -63,6 +66,28 @@ def shelve(env, product, destination, quantity, warehouse):
             taken.append((location, qty))
             left -= qty
     return quantity - max(left, 0.0), taken
+
+
+def usual_locations(env, product, warehouse, limit=2):
+    """Dove sta di solito: le ubicazioni nuove (con codice a barre) dove il prodotto c'è già, prima le più piene."""
+    root = stock_root(warehouse)
+    quants = env['stock.quant'].search([('product_id', '=', product.id), ('quantity', '>', 0),
+                                        ('location_id', 'child_of', root.id), ('location_id', '!=', root.id),
+                                        ('location_id.barcode', '!=', False)])
+    by_location = {}
+    for quant in quants:
+        by_location[quant.location_id] = by_location.get(quant.location_id, 0.0) + quant.quantity
+    ordered = [loc.id for loc, _qty in sorted(by_location.items(), key=lambda r: -r[1])][:limit]
+    return env['stock.location'].browse(ordered)
+
+
+def received_by_product(picking):
+    """{prodotto: pezzi} arrivati con il ricevimento convalidato."""
+    out = {}
+    for move in picking.move_ids.filtered(lambda m: m.state == 'done'):
+        qty = move.product_uom._compute_quantity(move.quantity, move.product_id.uom_id, round=False)
+        out[move.product_id] = out.get(move.product_id, 0.0) + qty
+    return out
 
 
 def taken_text(taken):
