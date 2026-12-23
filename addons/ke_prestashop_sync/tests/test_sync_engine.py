@@ -758,6 +758,48 @@ class TestSyncEngine(TransactionCase):
         Log._cron_run_queue()
         self.assertEqual(stale.state, 'error')
 
+    def test_queue_reaps_dead_job_after_ten_minutes(self):
+        """Dopo un riavvio il job morto si chiude in 10 minuti, non più in un'ora (2026-12-23)."""
+        Log = self.env['ke.prestashop.sync.log']
+        dead, alive = Log.create([
+            {'name': 'morto', 'sync_type': 'sync_stock', 'state': 'running'},
+            {'name': 'vivo', 'sync_type': 'sync_prices', 'state': 'running'}])
+        from datetime import timedelta
+        from odoo import fields
+        now = fields.Datetime.now()
+        self.env.flush_all()
+        for rec, minutes in ((dead, 15), (alive, 3)):
+            self.env.cr.execute("UPDATE ke_prestashop_sync_log SET write_date = %s WHERE id = %s",
+                                (now - timedelta(minutes=minutes), rec.id))
+        (dead | alive).invalidate_recordset()
+        Log._cron_run_queue()
+        self.assertEqual(dead.state, 'error')
+        self.assertEqual(alive.state, 'running', 'aggiornato da poco: non si tocca')
+
+    def test_prices_requeue_rest_when_turn_is_over(self):
+        """Sync prezzi a turni (2026-12-23): finito il tempo, il resto in un nuovo job."""
+        tmpls = self.env['product.template'].create([
+            {'name': f'ZZB turno {i}', 'ps_product_id': 101 + i, 'list_price': 20.0 + i, 'type': 'consu'}
+            for i in range(3)])
+        log = self._log('sync_prices')
+        with patch.object(SyncEngine, '_EXPORT_TIME_BUDGET_S', -1):
+            self.engine.sync_prices_to_prestashop(log)
+        self.assertEqual(len(self.client.price_updates), 1, 'un prodotto nel primo turno')
+        follow = self.env['ke.prestashop.sync.log'].search(
+            [('state', '=', 'queued'), ('sync_type', '=', 'sync_prices')], order='id desc', limit=1)
+        self.assertEqual(follow.job_method, 'sync_prices_to_prestashop')
+        rest = json.loads(follow.job_kwargs)['product_ids']
+        self.assertEqual(len(rest), 2)
+        self.assertEqual(sorted(rest), sorted(
+            tmpls.filtered(lambda t: t.ps_product_id != self.client.price_updates[0][0]).ids))
+        self.assertIn('(segue, 2 prodotti)', follow.name)
+        self.assertIn('[CONTINUA]', log.log_lines)
+        # Il turno dopo fa solo il resto.
+        self.client.price_updates.clear()
+        with patch.object(SyncEngine, '_EXPORT_TIME_BUDGET_S', 1000):
+            self.engine.sync_prices_to_prestashop(self._log('sync_prices'), product_ids=rest)
+        self.assertEqual(len(self.client.price_updates), 2)
+
 
 @tagged('post_install', '-at_install')
 class TestPsCatalogExport(TransactionCase):
@@ -860,6 +902,32 @@ class TestPsCatalogExport(TransactionCase):
         self.engine.sync_stock_to_prestashop(log)
         pushed = [u for u in self.client.stock_updates if u['ps_product_id'] == 321]
         self.assertEqual(pushed[-1]['quantity'], 0, 'giacenza solo in un altro magazzino: su PS va a zero')
+
+    def test_stock_sync_requeues_rest_when_turn_is_over(self):
+        """Sync quantità a turni (2026-12-23): finito il tempo, il resto in un nuovo job; il turno dopo fa il resto."""
+        tmpls = self.env['product.template'].create([
+            {'name': f'ZZT stock turno {i}', 'type': 'consu', 'is_storable': True, 'ps_product_id': 400 + i}
+            for i in range(3)])
+        for i in range(3):
+            self.client.stock_by_product[400 + i] = [{'id': 90 + i, 'id_product_attribute': '0', 'quantity': '9'}]
+        Log = self.env['ke.prestashop.sync.log']
+        log = Log.create({'name': 't', 'sync_type': 'sync_stock', 'state': 'running'})
+        with patch.object(SyncEngine, '_EXPORT_TIME_BUDGET_S', -1):
+            self.engine.sync_stock_to_prestashop(log)
+        done = {u['ps_product_id'] for u in self.client.stock_updates if u['ps_product_id'] >= 400}
+        self.assertEqual(len(done), 1, 'un prodotto nel primo turno')
+        follow = Log.search([('state', '=', 'queued'), ('sync_type', '=', 'sync_stock')], order='id desc', limit=1)
+        self.assertEqual(follow.job_method, 'sync_stock_to_prestashop')
+        rest = json.loads(follow.job_kwargs)['product_ids']
+        self.assertEqual(sorted(rest), sorted(tmpls.filtered(lambda t: t.ps_product_id not in done).ids))
+        self.assertIn('[CONTINUA]', log.log_lines)
+        self.client.stock_updates.clear()
+        with patch.object(SyncEngine, '_EXPORT_TIME_BUDGET_S', 1000):
+            self.engine.sync_stock_to_prestashop(
+                Log.create({'name': 't2', 'sync_type': 'sync_stock', 'state': 'running'}), product_ids=rest)
+        again = {u['ps_product_id'] for u in self.client.stock_updates if u['ps_product_id'] >= 400}
+        self.assertEqual(again | done, {400, 401, 402})
+        self.assertFalse(again & done)
 
     def _family_on_ps(self):
         attr = self.env['product.attribute'].create({

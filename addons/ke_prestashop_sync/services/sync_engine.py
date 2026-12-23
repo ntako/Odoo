@@ -464,22 +464,29 @@ class SyncEngine:
     # 1. Sync stock Odoo → PrestaShop
     # ------------------------------------------------------------------
 
-    def sync_stock_to_prestashop(self, log_rec):
+    def sync_stock_to_prestashop(self, log_rec, product_ids=None):
         """
         Per ogni prodotto Odoo già su PS (ps_product_id > 0, Sync PS attiva)
         allinea la giacenza su PS alla disponibilità libera nel magazzino
         PrestaShop, anche quando è zero. Prodotti semplici e combinazioni.
+        A turni come l'export (2026-12-23, _turn_over): il resto (product_ids)
+        va in un nuovo job; i prodotti separati delle varianti nell'ultimo turno.
         """
-        products = self._product_templates([
+        domain = [
             ('ps_product_id', '>', 0),
             ('ps_sync_enabled', '=', True),
             ('type', '=', 'consu'),
-        ])
+        ]
+        if product_ids:
+            domain.append(('id', 'in', product_ids))
+        products = self._product_templates(domain)
         qty_by_variant = self._free_qty_by_variant(products.product_variant_ids)
 
         total = len(products)
         ok = skip = err = 0
         lines = []
+        started = self._start_turn()
+        requeued = False
 
         for i, tmpl in enumerate(products, 1):
             ps_id = tmpl.ps_product_id
@@ -499,9 +506,12 @@ class SyncEngine:
             if self._tick(log_rec, i, total, lines, counters):
                 self._finalize_cancelled(log_rec, lines, counters)
                 return ok, skip, err
+            if self._turn_over(log_rec, products, i, started, lines, 'sync_stock_to_prestashop'):
+                requeued = True
+                break
 
-        # Modalità prodotti separati: le varianti col loro prodotto PS.
-        variants = self.env['product.product'].search([
+        # Modalità prodotti separati: le varianti col loro prodotto PS (nell'ultimo turno).
+        variants = self.env['product.product'] if requeued else self.env['product.product'].search([
             ('ps_variant_product_id', '>', 0), ('product_tmpl_id.ps_sync_enabled', '=', True)]
             + self._published_brand_domain('product_tmpl_id.'))
         if variants:
@@ -550,17 +560,22 @@ class SyncEngine:
             price = float(self.client.get_product(ps_id).get('price', 0) or 0)
         return price
 
-    def sync_prices_to_prestashop(self, log_rec):
+    def sync_prices_to_prestashop(self, log_rec, product_ids=None):
         """
         Per ogni prodotto Odoo con ps_product_id > 0 e ps_sync_enabled=True,
         confronta list_price con il prezzo su PS e aggiorna se diverso.
         Per i prodotti configurabili allinea anche l'impatto prezzo (price_extra)
         di ogni combinazione collegata. I prezzi PS si leggono in blocco all'inizio (_ps_prices).
+        A turni come la sync quantità (2026-12-23): il resto (product_ids) in un nuovo job,
+        i prodotti separati delle varianti nell'ultimo turno.
         """
-        products = self._product_templates([
+        domain = [
             ('ps_product_id', '>', 0),
             ('ps_sync_enabled', '=', True),
-        ])
+        ]
+        if product_ids:
+            domain.append(('id', 'in', product_ids))
+        products = self._product_templates(domain)
         separate = self.env['product.product'].search([
             ('ps_variant_product_id', '>', 0), ('product_tmpl_id.ps_sync_enabled', '=', True)]
             + self._published_brand_domain('product_tmpl_id.'))
@@ -574,6 +589,7 @@ class SyncEngine:
         ok = skip = err = 0
         lines = []
         zero_price = self.env['product.template']
+        started = self._start_turn()
 
         for i, tmpl in enumerate(products, 1):
             ps_id = tmpl.ps_product_id
@@ -637,6 +653,9 @@ class SyncEngine:
             if self._tick(log_rec, i, total, lines, counters):
                 self._finalize_cancelled(log_rec, lines, counters)
                 return ok, skip, err
+            if self._turn_over(log_rec, products, i, started, lines, 'sync_prices_to_prestashop'):
+                separate = separate.browse()
+                break
 
         for variant in separate:
             try:
@@ -892,6 +911,24 @@ class SyncEngine:
         self._deadline = started + self._TURN_HARD_LIMIT_S
         self._images_cut = False
         return started
+
+    def _turn_over(self, log_rec, products, i, started, lines, method):
+        """
+        Fine del turno di una sync quantità o prezzi (2026-12-23): la coda gira dentro un'azione
+        pianificata, e oltre il limite di tempo di Odoo il server riparte e il job si perde. Finito il
+        tempo (_EXPORT_TIME_BUDGET_S), i prodotti dopo l'i-esimo vanno in un nuovo job dello stesso
+        tipo, in fondo alla coda: prima passano gli altri job (import ordini, prezzi). True = turno finito.
+        """
+        if i >= len(products) or time.monotonic() - started <= self._EXPORT_TIME_BUDGET_S:
+            return False
+        rest = products[i:]
+        Log = self.env['ke.prestashop.sync.log']
+        label = dict(Log._fields['sync_type'].selection).get(log_rec.sync_type, log_rec.sync_type)
+        lines.append(f'[CONTINUA] turno finito: restano {len(rest)} prodotti, accodato il turno successivo')
+        Log.enqueue(log_rec.sync_type, method,
+                    label=f'{label} (segue, {len(rest)} prodotti) — {fields.Datetime.now().strftime("%d/%m/%Y %H:%M")}',
+                    product_ids=rest.ids)
+        return True
 
     def _out_of_time(self):
         deadline = getattr(self, '_deadline', None)

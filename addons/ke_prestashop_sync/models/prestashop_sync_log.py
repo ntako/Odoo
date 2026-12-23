@@ -9,7 +9,12 @@ _log = logging.getLogger('ke.prestashop.sync')
 
 # Un job "In corso" che non aggiorna il log da oltre questo tempo è considerato
 # orfano (worker terminato): il cron della coda lo chiude in errore.
-_STALE_AFTER = timedelta(hours=1)
+# 10 minuti, non più un'ora (2026-12-23): i job li esegue solo questo cron, che Odoo
+# non fa mai girare due volte insieme (riga bloccata per tutto il job), e un job vivo
+# aggiorna il log ogni pochi prodotti, con turni sotto i 2 minuti. Con un'ora, dopo un
+# riavvio del server il job morto restava "In corso" e le sync dello stesso tipo
+# venivano saltate (il 22/12 due sync quantità di fila).
+_STALE_AFTER = timedelta(minutes=10)
 
 
 class PrestashopSyncLog(models.Model):

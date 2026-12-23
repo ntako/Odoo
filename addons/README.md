@@ -53,8 +53,17 @@ server Odoo a livello `INFO` (`PS sync <tipo>: N/totale`) — utile con `tail -f
 - **Interrompi** (stato *In coda* o *In corso*): se in coda annulla subito; se in
   corso il worker si ferma entro pochi elementi e il log passa a *Interrotto*.
 - **Forza chiusura**: chiude comunque un job che risulta bloccato (nessun
-  avanzamento). Un job *In corso* senza aggiornamenti da oltre 1 ora viene inoltre
-  chiuso automaticamente in errore dal runner della coda.
+  avanzamento). Un job *In corso* senza aggiornamenti da oltre 10 minuti viene inoltre
+  chiuso automaticamente in errore dal runner della coda (es. dopo un riavvio del server):
+  i job li esegue solo il runner, che Odoo non fa mai girare due volte insieme.
+
+### Turni
+
+La coda gira dentro un'azione pianificata, che ha il limite di tempo di Odoo. Export,
+immagini, quantità e prezzi lavorano quindi a turni di circa 75 secondi: finito il
+tempo, i prodotti che restano vanno in un nuovo job dello stesso tipo ("… (segue, N
+prodotti)"), in fondo alla coda, e intanto passano gli altri job (import ordini). Nella
+sync quantità e prezzi i prodotti separati delle varianti si fanno nell'ultimo turno.
 
 ## Requisiti
 
