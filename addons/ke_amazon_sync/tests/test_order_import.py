@@ -180,3 +180,68 @@ class TestOrderImport(TransactionCase):
         with no_commit(self.env):
             Log._finish_import_orders(self.log)
         self.assertEqual(params.get_param(Log._ORDERS_CURSOR), '2026-12-09T10:00:00Z', 'periodo: cursore fermo')
+
+
+@tagged('post_install', '-at_install')
+class TestOrderImportVat(TransactionCase):
+    """IVA mancante (2026-12-23): prodotto senza "Imposte clienti" → aliquota di Amazon sulla riga; migrazione."""
+
+    def setUp(self):
+        super().setUp()
+        self.marketplace = self.env.ref('ke_amazon_sync.amazon_marketplace_it')
+        self.marketplace.active = True
+        self.vat = self.env['account.tax'].create({
+            'name': 'ZZ 22%', 'amount': 22, 'amount_type': 'percent', 'type_tax_use': 'sale', 'sequence': 1})
+        self.env.company.account_sale_tax_id = self.vat
+        self.product = self.env['product.product'].create({
+            'name': 'ZZ senza IVA', 'type': 'consu', 'x_amazon_sku': 'ZZ-VAT-1', 'taxes_id': [(5, 0, 0)]})
+        self.engine = SyncEngine(self.env, _OrdersClient(self.marketplace.marketplace_id))
+        self.log = self.env['ke.amazon.sync.log'].create({
+            'name': 'test', 'sync_type': 'import_orders', 'state': 'running'})
+        self.items = {'111-0000009-0000009': [{
+            'sku': 'ZZ-VAT-1', 'asin': 'B000VAT', 'product-name': 'ZZ', 'quantity': '1',
+            'item-price': '19.99', 'item-tax': '3.60', 'order-item-id': '9'}]}
+
+    def _run(self):
+        order = {'AmazonOrderId': '111-0000009-0000009', 'OrderStatus': 'Shipped', 'FulfillmentChannel': 'AFN',
+                 'PurchaseDate': '2026-12-01T10:00:00Z', 'BuyerInfo': {},
+                 'ShippingAddress': {'City': 'Roma', 'CountryCode': 'IT'}}
+        with no_commit(self.env):
+            self.engine.import_orders_chunk(self.log, [order], items_by_order_id=self.items)
+        return self.env['sale.order'].search([('x_amazon_order_id', '=', '111-0000009-0000009')])
+
+    def test_product_without_vat_takes_amazon_rate(self):
+        order = self._run()
+        self.assertEqual(order.order_line.tax_ids, self.vat)
+        # Amazon arrotonda l'IVA al centesimo: 16,39 + 22% = 20,00 (pagati 19,99), come con l'IVA sul prodotto.
+        self.assertAlmostEqual(order.amount_total, 19.99, delta=0.011, msg='totale = pagato su Amazon')
+        self.assertIn('IVA ZZ 22% presa da Amazon', self.log.log_lines)
+
+    def test_no_amazon_vat_no_tax(self):
+        """Amazon senza IVA (es. extra UE): netto = lordo, nessuna imposta da aggiungere."""
+        self.items['111-0000009-0000009'][0]['item-tax'] = '0'
+        order = self._run()
+        self.assertFalse(order.order_line.tax_ids)
+        self.assertAlmostEqual(order.amount_total, 19.99, places=2)
+
+    def test_migration_adds_default_vat_and_fixes_lines(self):
+        import importlib.util
+        from odoo.modules.module import get_module_path
+        path = f'{get_module_path("ke_amazon_sync")}/migrations/19.0.1.29.0/post-migrate.py'
+        spec = importlib.util.spec_from_file_location('ke_amazon_vat_migration', path)
+        migration = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(migration)
+
+        self.items['111-0000009-0000009'][0]['item-tax'] = '0'   # riga importata senza IVA, come prima
+        order = self._run()
+        order.order_line.price_unit = 16.39
+        self.assertFalse(order.order_line.tax_ids)
+        service = self.env['product.template'].create({'name': 'ZZ servizio', 'type': 'service', 'taxes_id': [(5, 0, 0)]})
+
+        self.assertGreaterEqual(migration._add_default_taxes(self.env), 1)
+        self.assertEqual(self.product.taxes_id, self.vat)
+        self.assertFalse(service.taxes_id, 'solo i beni')
+        fixed, _found = migration._fix_amazon_lines(self.env)
+        self.assertGreaterEqual(fixed, 1)
+        self.assertEqual(order.order_line.tax_ids, self.vat)
+        self.assertAlmostEqual(order.amount_total, 20.0, places=2)

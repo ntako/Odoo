@@ -5676,7 +5676,7 @@ class SyncEngine:
             return [f'  ATTENZIONE {amazon_id} ({order.name}): Amazon non ha restituito righe, ordine senza righe.']
         warnings = []
         for item in items:
-            if not self._create_amazon_order_line(order, item):
+            if not self._create_amazon_order_line(order, item, warnings):
                 warnings.append(
                     f'  ATTENZIONE {amazon_id} ({order.name}): SKU {item.get("SellerSKU") or "-"} '
                     f'(ASIN {item.get("ASIN") or "-"}) senza prodotto in Odoo, riga "[NON TROVATO]".')
@@ -6173,7 +6173,7 @@ class SyncEngine:
 
         return _resolve(sku)
 
-    def _create_amazon_order_line(self, order, item):
+    def _create_amazon_order_line(self, order, item, warnings=None):
         sku = item.get('SellerSKU', '')
         asin = item.get('ASIN', '')
         title = item.get('Title', '') or sku or asin
@@ -6191,7 +6191,7 @@ class SyncEngine:
         variant = self._find_amazon_product_variant(sku, asin)
 
         if variant:
-            self.env['sale.order.line'].create({
+            line = self.env['sale.order.line'].create({
                 'order_id': order.id,
                 'product_id': variant.id,
                 'name': title,
@@ -6201,6 +6201,8 @@ class SyncEngine:
                 'x_amazon_asin': asin,
                 'x_amazon_order_item_id': item_id,
             })
+            if not line.tax_ids and total_tax_amount > 0 and total_net > 0:
+                self._amazon_tax_fallback(line, total_tax_amount / total_net * 100, warnings)
             return True
         # Prodotto non trovato: riga di testo con dati completi
         self.env['sale.order.line'].create({
@@ -6212,6 +6214,37 @@ class SyncEngine:
             ),
         })
         return False
+
+    def _amazon_tax_fallback(self, line, rate, warnings=None):
+        """
+        Prodotto senza "Imposte clienti" (2026-12-23): il prezzo della riga è già al netto
+        dell'IVA di Amazon e Odoo non la rimetteva sopra, così il totale dell'ordine era più
+        basso di quello pagato (es. 16,39 invece di 19,99). Si mette sulla riga l'imposta di
+        vendita con l'aliquota di Amazon (IVA / netto): prima quella predefinita della società
+        dopo la posizione fiscale dell'ordine, altrimenti una con la stessa aliquota.
+        """
+        company = line.order_id.company_id or self.env.company
+        Tax = self.env['account.tax'].with_company(company)
+        default = company.account_sale_tax_id
+        tax = line.order_id.fiscal_position_id.map_tax(default) if default else Tax
+        if not tax or len(tax) > 1 or abs(tax.amount - rate) > 0.6:
+            tax = Tax.search([
+                ('type_tax_use', '=', 'sale'), ('amount_type', '=', 'percent'), ('price_include', '=', False),
+                ('amount', '>=', rate - 0.6), ('amount', '<=', rate + 0.6),
+                ('company_id', 'parent_of', company.id),
+            ], order='sequence, id', limit=1)
+        order = line.order_id
+        if not tax:
+            if warnings is not None:
+                warnings.append(
+                    f'  ATTENZIONE {order.x_amazon_order_id} ({order.name}): {line.product_id.display_name} '
+                    f'senza Imposte clienti e nessuna imposta al {rate:.0f}%: riga senza IVA.')
+            return
+        line.tax_ids = tax
+        if warnings is not None:
+            warnings.append(
+                f'  IVA {tax.name} presa da Amazon per {line.product_id.display_name} ({order.name}): '
+                f'il prodotto non ha Imposte clienti.')
 
     def process_returns_report_rows(self, log_rec, rows):
         """

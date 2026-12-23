@@ -113,7 +113,7 @@ Importa gli ordini Amazon in `sale.order` di Odoo.
 - **Assegna automaticamente il magazzino** corretto: FBA (AFN) o FBM (MFN)
 - Crea le righe ordine (`sale.order.line`) abbinando i prodotti per SKU poi ASIN
 - I prodotti non trovati vengono registrati come nota testuale con tutti i dettagli
-- **Prezzi corretti**: usa `ItemTax` restituito da Amazon per calcolare il netto esatto (nessuna IVA doppia)
+- **Prezzi corretti**: usa `ItemTax` restituito da Amazon per calcolare il netto esatto (nessuna IVA doppia); l'IVA la rimette l'imposta del prodotto. Prodotto senza "Imposte clienti" (19.0.1.29.0): sulla riga l'imposta con l'aliquota di Amazon (IVA / netto), prima quella predefinita della società dopo la posizione fiscale, con una riga nel log; prima il totale restava al netto. Un centesimo di differenza col pagato è normale (Amazon arrotonda l'IVA)
 - Crea automaticamente il partner se non esiste (deduplicazione per email poi nome+città)
 - Righe ordine (SKU/quantità/prezzo) lette da un report bulk (`GET_FLAT_FILE_ALL_ORDERS_DATA_BY_ORDER_DATE_GENERAL`, un'unica richiesta per tutti i marketplace attivi) invece di una chiamata `getOrderItems` per ordine — elimina il pavimento di 2s/ordine imposto da quell'endpoint. Header ordine/buyer/indirizzo restano da Orders API (`getOrders`, per-marketplace, mai stato il collo di bottiglia)
 - Gira su thread di background continuo, avviabile da **Magazzino → Amazon Sync → Import Ordini Amazon**
