@@ -1751,6 +1751,17 @@ class AmazonSyncLog(models.Model):
             params.set_param(self._ORDERS_CURSOR, params.get_param('ke_amazon_sync.orders_import_started_at'))
         params.set_param('ke_amazon_sync.orders_import_state', 'idle')
         self.env.cr.commit()
+        try:
+            self._after_orders_imported(log_rec)
+        except Exception as exc:
+            self.env.cr.rollback()
+            _log.error('Dopo l\'import ordini Amazon: %s', exc, exc_info=True)
+
+    def _after_orders_imported(self, log_rec):
+        """
+        Punto di aggancio (2026-12-23): import ordini Amazon finito. Qui niente; in
+        ke_amazon_prestashop la sync quantità del sito, se ha creato ordini.
+        """
 
     # ------------------------------------------------------------------
     # Sync Giacenze FBA

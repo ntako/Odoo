@@ -118,6 +118,7 @@ Importa gli ordini Amazon in `sale.order` di Odoo.
 - Righe ordine (SKU/quantità/prezzo) lette da un report bulk (`GET_FLAT_FILE_ALL_ORDERS_DATA_BY_ORDER_DATE_GENERAL`, un'unica richiesta per tutti i marketplace attivi) invece di una chiamata `getOrderItems` per ordine — elimina il pavimento di 2s/ordine imposto da quell'endpoint. Header ordine/buyer/indirizzo restano da Orders API (`getOrders`, per-marketplace, mai stato il collo di bottiglia)
 - Gira su thread di background continuo, avviabile da **Magazzino → Amazon Sync → Import Ordini Amazon**
 - Gli ordini importati sono visibili in **Magazzino → Amazon Sync → Ordini Amazon**
+- A fine import, `_after_orders_imported(log_rec)` (punto di aggancio, 19.0.1.28.0): con `ke_amazon_prestashop` e scorta unica, se l'import ha creato ordini si accoda subito la sync quantità del sito (dopo l'import ordini PrestaShop), così l'ultimo pezzo venduto su Amazon sparisce dal sito senza aspettare il cron. Non se una sync quantità completa è già in coda
 
 ### 9. Stampa etichette FNSKU
 
