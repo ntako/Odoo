@@ -68,3 +68,103 @@ class TestFamilyProposal(TransactionCase):
         warnings = self._by_ref()['F6'].warnings or ''
         self.assertIn('non sono nel file del fornitore', warnings)
         self.assertIn('2 in "ZZF Berkley PowerBait"', warnings)
+
+
+@tagged('post_install', '-at_install')
+class TestFamilyByName(TransactionCase):
+    """Proposte "Stesso nome" (2026-12-23): stessa marca, stesso nome a parte colore o misura."""
+
+    def setUp(self):
+        super().setUp()
+        self.Proposal = self.env['ke.product.family.proposal']
+        # Solo i prodotti del test: gli altri del database non devono formare gruppi.
+        self.env['product.template'].search([('name', 'not like', 'ZZN')]).write({'sale_ok': False})
+        self.brand = self.env['ke.product.brand'].create({'name': 'ZZN Akami'})
+
+    def _p(self, name, code, brand=None):
+        return self.env['product.template'].create({
+            'name': name, 'default_code': code, 'ke_brand_id': (brand or self.brand).id})
+
+    def _by_name(self):
+        return self.Proposal.search([('state', '=', 'pending'), ('source', '=', 'name')])
+
+    def test_same_name_becomes_merge_proposal_and_applies(self):
+        a = self._p('ZZN Akami Wild 190 Long Jerk Minnow 34GR COL TOFU', 'AKA-190001')
+        b = self._p('ZZN Akami Wild 190 Long Jerk Minnow 34GR COL STM', 'AKA-190002')
+        self._p('ZZN Akami Wild 140 Long Jerk Minnow 20GR COL STM', 'AKA-140001')   # altro modello, da solo
+        self.Proposal.propose()
+        prop = self._by_name()
+        self.assertEqual(len(prop), 1)
+        self.assertEqual(prop.kind, 'merge')
+        self.assertEqual(prop.tmpl_ids, a | b)
+        self.assertEqual(prop.name, 'ZZN Akami Wild 190 Long Jerk Minnow')
+        self.assertTrue(prop.certain, prop.warnings)
+        self.assertIn('AKA-190001  →  34GR COL TOFU', prop.labels_preview)
+
+        variants = a.product_variant_ids | b.product_variant_ids
+        prop.action_apply()
+        self.assertEqual(prop.state, 'applied', prop.apply_error)
+        family = prop.target_tmpl_id
+        self.assertEqual(variants.product_tmpl_id, family)
+        self.assertEqual(family.name, 'ZZN Akami Wild 190 Long Jerk Minnow')
+        self.assertEqual(sorted(variants.mapped(lambda v: v.product_template_attribute_value_ids.name)),
+                         ['34GR COL STM', '34GR COL TOFU'])
+        self.assertFalse((a | b).filtered('active') - family, 'l\'altro prodotto archiviato')
+        self.Proposal.propose()
+        self.assertFalse(self._by_name(), 'già una famiglia: niente da proporre')
+        self.assertFalse(self.Proposal.search([('state', '=', 'pending'), ('tmpl_ids', 'in', family.ids)]),
+                         'nemmeno da separare')
+
+    def test_import_name_refs_count_as_no_family(self):
+        """Lineaeffe/Tubertini: l'import scrive un codice "N:<nome>" per articolo, diverso per ogni colore."""
+        a = self._p('ZZN Akami Otsune CM10,50 GR31 C726 MIR', 'LIN-726')
+        b = self._p('ZZN Akami Otsune CM10,50 GR31 C727 PINK', 'LIN-727')
+        a.product_variant_id.ke_supplier_family_ref = 'N:otsune cm10,50 gr31 c726 mir'
+        b.product_variant_id.ke_supplier_family_ref = 'N:otsune cm10,50 gr31 c727 pink'
+        self.Proposal.propose()
+        prop = self._by_name()
+        self.assertEqual(prop.tmpl_ids, a | b)
+        prop.action_apply()
+        self.assertEqual(prop.state, 'applied', prop.apply_error)
+        self.Proposal.propose()
+        self.assertFalse(self.Proposal.search([('state', '=', 'pending'), ('tmpl_ids', 'in', prop.target_tmpl_id.ids)]),
+                         'codice famiglia comune: niente da separare dopo')
+
+    def test_existing_families_untouched(self):
+        attr = self.env['product.attribute'].create({'name': 'ZZN Colore', 'value_ids': [(0, 0, {'name': 'A'}), (0, 0, {'name': 'B'})]})
+        fam = self.env['product.template'].create({
+            'name': 'ZZN Akami Jig 20 g', 'ke_brand_id': self.brand.id,
+            'attribute_line_ids': [(0, 0, {'attribute_id': attr.id, 'value_ids': [(6, 0, attr.value_ids.ids)]})]})
+        self._p('ZZN Akami Jig 30 g', 'AKA-J30')
+        self.Proposal.propose()
+        self.assertFalse(self._by_name(), 'solo prodotti semplici: %s' % fam.name)
+
+    def test_different_codes_warn_and_discard_sticks(self):
+        self._p('ZZN Akami Polpara 150 g', 'AKA-1')
+        self._p('ZZN Akami Polpara 200 g', 'XYZ-99887')
+        self.Proposal.propose()
+        prop = self._by_name()
+        self.assertFalse(prop.certain)
+        self.assertIn('Codici diversi', prop.warnings)
+        prop.action_discard()
+        self.Proposal.propose()
+        self.assertFalse(self._by_name(), 'scartata e niente è cambiato')
+
+    def test_no_brand_or_supplier_family_not_grouped(self):
+        for name in ('ZZN Senza marca 150 g', 'ZZN Senza marca 200 g'):
+            self.env['product.template'].create({'name': name})
+        x = self._p('ZZN Akami Totanara 2.5', 'AKA-25')
+        self._p('ZZN Akami Totanara 3.0', 'AKA-30')
+        x.product_variant_id.ke_supplier_family_ref = 'F-TOT'   # famiglia del fornitore: la decide lei
+        self.Proposal.propose()
+        self.assertFalse(self._by_name())
+
+    def test_amazon_null_ignored(self):
+        """DTD da Amazon: "Null" dove mancava il dato non entra nel nome della famiglia né delle varianti."""
+        dtd = self.env['ke.product.brand'].create({'name': 'ZZN DTD'})
+        self._p('ZZN DTD Totanara Null Diamond Glavoc 7CM Orange', 'SUDP-10614-O', dtd)
+        self._p('ZZN DTD Totanara Diamond Glavoc 8CM Green', 'SUDP-10614-G', dtd)
+        self.Proposal.propose()
+        prop = self._by_name()
+        self.assertEqual(prop.name, 'ZZN DTD Totanara Diamond Glavoc')
+        self.assertNotIn('Null', prop.labels_preview)

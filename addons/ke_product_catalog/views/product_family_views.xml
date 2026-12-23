@@ -16,6 +16,7 @@
                 </header>
                 <field name="brand_id" optional="show"/>
                 <field name="name"/>
+                <field name="source" optional="show"/>
                 <field name="family_ref" optional="hide"/>
                 <field name="kind"/>
                 <field name="summary"/>
@@ -51,6 +52,7 @@
                     <group>
                         <group>
                             <field name="kind"/>
+                            <field name="source"/>
                             <field name="brand_id"/>
                             <field name="family_ref"/>
                         </group>
@@ -62,6 +64,9 @@
                     </group>
                     <group string="Da sapere" invisible="not warnings">
                         <field name="warnings" nolabel="1" colspan="2"/>
+                    </group>
+                    <group string="Come si chiameranno le varianti" invisible="source != 'name'">
+                        <field name="labels_preview" nolabel="1" colspan="2"/>
                     </group>
                     <notebook>
                         <page string="Varianti della famiglia">
@@ -108,10 +113,14 @@
                 <filter name="split" string="Separa" domain="[('kind', '=', 'split')]"/>
                 <filter name="both" string="Riorganizza" domain="[('kind', '=', 'both')]"/>
                 <separator/>
+                <filter name="from_supplier" string="Dal codice del fornitore" domain="[('source', '=', 'supplier')]"/>
+                <filter name="from_name" string="Stesso nome" domain="[('source', '=', 'name')]"/>
+                <separator/>
                 <filter name="discarded" string="Scartate" domain="[('state', '=', 'discarded')]"/>
                 <group>
                     <filter name="group_brand" string="Marca" context="{'group_by': 'brand_id'}"/>
                     <filter name="group_kind" string="Cosa fare" context="{'group_by': 'kind'}"/>
+                    <filter name="group_source" string="Origine" context="{'group_by': 'source'}"/>
                 </group>
             </search>
         </field>
@@ -125,7 +134,9 @@
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Nessuna proposta</p>
             <p>Le famiglie vengono dal catalogo del fornitore: importalo con l'arricchimento (colonne
-               "Codice famiglia fornitore" e "Nome famiglia fornitore"), poi premi "Calcola proposte".</p>
+               "Codice famiglia fornitore" e "Nome famiglia fornitore"), poi premi "Calcola proposte".
+               Dove il fornitore non dice la famiglia, "Calcola proposte" riunisce i prodotti della stessa
+               marca con lo stesso nome a parte colore, peso o misura (origine "Stesso nome").</p>
         </field>
     </record>
 

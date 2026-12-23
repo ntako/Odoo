@@ -212,6 +212,18 @@ prodotto che contiene modelli diversi come varianti (es. "Berkley PowerBait" con
   un prodotto va a una sola famiglia, vuoto = prodotto nuovo. "Da sapere": varianti non nel
   file (restano dove sono), più famiglie Amazon coinvolte, prodotti già su PrestaShop che si
   svuoterebbero. Una proposta scartata non ricompare finché le sue varianti non cambiano.
+- **Stesso nome** (2026-12-23, origine "Stesso nome"): dove il fornitore non dice la famiglia (inserzioni
+  Amazon singole, listini Lineaeffe, Tubertini, Seika, Trabucco, Pure Fishing senza "Master code") ogni
+  colore o misura è un prodotto. "Calcola proposte" prende anche i prodotti **semplici** in vendita senza
+  famiglia del fornitore (o con quella "N:"/"L:" che l'import dei listini ricava dal nome di ogni articolo;
+  le famiglie che ci sono già, anche Amazon, non si toccano) e unisce quelli della stessa marca con lo stesso nome a parte colore, peso, lunghezza,
+  diametro, misura (`family_by_name.py`; numeri senza unità restano: "Wild 140" e "Wild 190" sono due
+  modelli; senza marca niente). Famiglia = la parte del nome che non cambia (scritta in ogni lingua sul
+  prodotto di destinazione); ogni variante = la parte che cambia ("34GR COL TOFU"), visibile nella scheda
+  prima di applicare. Destinazione: il prodotto già sul sito, poi quello con più varianti. "Da sapere":
+  codici senza un lungo inizio comune (da controllare), varianti con lo stesso nome (doppioni?), più
+  famiglie Amazon, prodotti sul sito che si archivierebbero. Applicata, le varianti prendono il codice
+  famiglia della proposta ("N:marca:parole"), così il calcolo dopo non propone di separarle.
 - **Applica** (dalla lista, sulle proposte scelte, o dalla scheda): una proposta alla volta, per intero
   o niente. Prima controlla che le varianti della famiglia siano ancora quelle del calcolo (se no:
   "Calcola proposte"). Le varianti si **spostano**, non si ricreano: giacenze, movimenti, ordini,

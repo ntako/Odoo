@@ -23,7 +23,14 @@ una sola famiglia, le altre ne avranno uno nuovo.
 
 "Applica" sposta le varianti (models/product_family_move.py), una proposta
 alla volta e per intero o niente.
+
+Stesso nome (2026-12-23): dove il fornitore non dice la famiglia (Amazon, listini Lineaeffe, Tubertini,
+Seika, Trabucco; Pure Fishing senza "Master code") ogni colore o misura è un prodotto. Tra i prodotti in
+vendita senza famiglia del fornitore, quelli della stessa marca con lo stesso nome a parte colore, peso,
+misura (family_by_name.py) diventano una proposta "Unisci" con origine "Stesso nome": il nome della
+famiglia è la parte che non cambia, ogni variante prende la parte che cambia ("34GR COL TOFU").
 """
+import json
 from collections import defaultdict
 
 from odoo import api, fields, models
@@ -49,6 +56,7 @@ class ProductProduct(models.Model):
 
 
 KINDS = [('merge', 'Unisci'), ('split', 'Separa'), ('both', 'Riorganizza')]
+SOURCES = [('supplier', 'Codice del fornitore'), ('name', 'Stesso nome')]
 
 
 class ProductFamilyProposal(models.Model):
@@ -56,8 +64,15 @@ class ProductFamilyProposal(models.Model):
     _description = 'Proposta di famiglia'
     _order = 'certain, brand_id, name, id'
 
-    name = fields.Char('Famiglia del fornitore', readonly=True)
+    name = fields.Char('Famiglia', readonly=True)
     family_ref = fields.Char('Codice famiglia', readonly=True, index=True)
+    source = fields.Selection(SOURCES, string='Origine', default='supplier', required=True, readonly=True,
+                              index=True, help='Codice del fornitore: la famiglia del catalogo del fornitore. '
+                                               'Stesso nome: prodotti della stessa marca con lo stesso nome a '
+                                               'parte colore, peso o misura (da controllare).')
+    # Stesso nome: {id variante: nome della variante nella famiglia}, la parte del nome che cambia.
+    variant_labels = fields.Text('Nomi delle varianti', readonly=True)
+    labels_preview = fields.Text('Come si chiameranno le varianti', compute='_compute_labels_preview')
     brand_id = fields.Many2one('ke.product.brand', 'Marca', readonly=True)
     kind = fields.Selection(KINDS, string='Cosa fare', readonly=True)
     variant_ids = fields.Many2many(
@@ -79,6 +94,14 @@ class ProductFamilyProposal(models.Model):
                              string='Stato', default='pending', required=True, index=True)
     apply_error = fields.Char('Errore', readonly=True, help='Motivo per cui "Applica" non è riuscito.')
 
+    @api.depends('variant_labels', 'variant_ids')
+    def _compute_labels_preview(self):
+        for rec in self:
+            labels = json.loads(rec.variant_labels or '{}')
+            rec.labels_preview = '\n'.join(
+                f'{v.default_code or v.display_name}  →  {labels[str(v.id)]}'
+                for v in rec.variant_ids if str(v.id) in labels) or False
+
     def action_apply(self):
         """
         Applica le proposte scelte, una per volta e ognuna per intero o niente (savepoint). Prima controlla che
@@ -98,8 +121,13 @@ class ProductFamilyProposal(models.Model):
             rec = self.browse(rec_id)
             Tmpl = self.env['product.template']
             label = rec.name or rec.family_ref
-            current = self.env['product.product'].search([('ke_supplier_family_ref', '=', rec.family_ref),
-                                                         ('product_tmpl_id.active', '=', True)])
+            if rec.source == 'name':
+                # Stesso nome: i prodotti ci sono ancora tutti e hanno le stesse varianti.
+                alive = rec.tmpl_ids.filtered('active')
+                current = alive.product_variant_ids if alive == rec.tmpl_ids else self.env['product.product']
+            else:
+                current = self.env['product.product'].search([('ke_supplier_family_ref', '=', rec.family_ref),
+                                                             ('product_tmpl_id.active', '=', True)])
             if current != rec.variant_ids or (rec.target_tmpl_id and not rec.target_tmpl_id.active):
                 errors.append(f'{label}: le varianti sono cambiate dal calcolo, premi "Calcola proposte"')
                 continue
@@ -107,9 +135,12 @@ class ProductFamilyProposal(models.Model):
             name = rec.name if not brand or rec.name.lower().startswith(brand.lower()) else f'{brand} {rec.name}'
             try:
                 with self.env.cr.savepoint():
-                    target = Tmpl.ke_family_move(rec.variant_ids, rec.target_tmpl_id, name=name,
-                                                 family_name=rec.name)
-                    target.ke_apply_supplier_names()
+                    if rec.source == 'name':
+                        target = rec._apply_by_name(name)
+                    else:
+                        target = Tmpl.ke_family_move(rec.variant_ids, rec.target_tmpl_id, name=name,
+                                                     family_name=rec.name)
+                        target.ke_apply_supplier_names()
                     rec.write({'state': 'applied', 'target_tmpl_id': target.id})
                 done += 1
             except Exception as exc:   # noqa: BLE001 — una proposta che fallisce non ferma le altre
@@ -151,6 +182,19 @@ class ProductFamilyProposal(models.Model):
                            'message': f'{len(ids)} proposte in applicazione in background (circa un secondo l\'una). '
                                       'Ricarica la lista per vedere quelle già "Applicate"; eventuali errori nella '
                                       'colonna "Errore".'}}
+
+    def _apply_by_name(self, name):
+        """Stesso nome: varianti con la parte del nome che cambia; la famiglia prende il nome comune in ogni lingua."""
+        labels = {int(k): v for k, v in json.loads(self.variant_labels or '{}').items()}
+        Tmpl = self.env['product.template']
+        target = Tmpl.ke_family_move(self.variant_ids, self.target_tmpl_id, name=name, chosen_labels=labels)
+        # Un codice famiglia comune: con i codici diversi ricavati dall'import il calcolo dopo proporrebbe di separarle.
+        self.variant_ids.filtered(lambda v: not v.ke_supplier_family_ref or v.ke_supplier_family_ref.startswith(
+            self._NAME_REFS)).write({'ke_supplier_family_ref': self.family_ref})
+        for lang in self.env['res.lang'].search([('active', '=', True)]).mapped('code'):
+            if target.with_context(lang=lang).name != name:
+                target.with_context(lang=lang).name = name
+        return target
 
     def action_discard(self):
         self.filtered(lambda p: p.state == 'pending').write({'state': 'discarded'})
@@ -239,8 +283,125 @@ class ProductFamilyProposal(models.Model):
                 'summary': self._summary(kind, len(variant_ids), tids, mixed, tmpl_fams, ref),
                 'warnings': '\n'.join(warnings) or False, 'certain': not warnings,
             })
+        vals += self._propose_by_name(decided)
         self.create(vals)
         return len(vals)
+
+    # Codici famiglia che l'import dei listini ricava dal nome (catalog_create): non sono una famiglia del fornitore.
+    _NAME_REFS = ('N:', 'L:')
+
+    @api.model
+    def _load_by_name(self):
+        """
+        Prodotti semplici in vendita senza famiglia del fornitore (o con una ricavata dal nome dall'import):
+        [(id, nome, marca, codice)] e {prodotto: [variante]}. Solo semplici (deciso con l'utente il 2026-12-23):
+        le famiglie che ci sono già, anche quelle di Amazon, non si toccano.
+        """
+        self.env.flush_all()
+        cr = self.env.cr
+        lang = self.env.lang or 'en_US'
+        cr.execute("""
+            SELECT pt.id, COALESCE(pt.name->>%s, pt.name->>'en_US'), b.name,
+                   (SELECT min(pp.default_code) FROM product_product pp
+                     WHERE pp.product_tmpl_id = pt.id AND pp.active)
+              FROM product_template pt
+              LEFT JOIN ke_product_brand b ON b.id = pt.ke_brand_id
+             WHERE pt.active AND pt.sale_ok
+               AND pt.id IN (
+                    SELECT p2.product_tmpl_id FROM product_product p2 WHERE p2.active GROUP BY 1
+                    HAVING count(*) = 1 AND NOT bool_or(COALESCE(p2.ke_supplier_family_ref, '') != ''
+                           AND p2.ke_supplier_family_ref NOT LIKE 'N:%%' AND p2.ke_supplier_family_ref NOT LIKE 'L:%%'))
+        """, [lang])
+        products = cr.fetchall()
+        cr.execute("""
+            SELECT pp.id, pp.product_tmpl_id FROM product_product pp
+              JOIN product_template pt ON pt.id = pp.product_tmpl_id
+             WHERE pp.active AND pt.active AND pt.sale_ok ORDER BY pp.id
+        """)
+        variants = defaultdict(list)
+        for vid, tid in cr.fetchall():
+            variants[tid].append(vid)
+        return products, variants
+
+    @api.model
+    def _propose_by_name(self, decided):
+        """Proposte "Stesso nome" (valori da creare). decided: (codice, varianti) scartate."""
+        from ..family_by_name import group_by_name
+        products, variants = self._load_by_name()
+        items = [{'id': tid, 'name': name, 'brand': brand, 'code': code}
+                 for tid, name, brand, code in products if variants.get(tid)]
+        Tmpl = self.env['product.template'].with_context(active_test=False)
+        brands = {b.name: b.id for b in self.env['ke.product.brand'].with_context(active_test=False).search([])}
+        vals = []
+        for group in group_by_name(items):
+            tids = sorted(group['ids'])
+            variant_ids = [vid for tid in tids for vid in variants[tid]]
+            ref = f"N:{group['brand'].casefold()}:{group['key']}"
+            if (ref, frozenset(variant_ids)) in decided:
+                continue
+            templates = Tmpl.browse(tids)
+            target = self._name_target(templates)
+            labels = self._name_labels(templates, group['labels'])
+            warnings = self._name_warnings(group, templates, target, labels)
+            vals.append({
+                'name': group['name'], 'family_ref': ref, 'kind': 'merge', 'source': 'name',
+                'brand_id': brands.get(group['brand'], False),
+                'variant_ids': [(6, 0, variant_ids)], 'tmpl_ids': [(6, 0, tids)],
+                'target_tmpl_id': target.id, 'variant_count': len(variant_ids), 'tmpl_count': len(tids),
+                'summary': f'{len(tids)} prodotti con lo stesso nome a parte colore o misura: unirli in uno',
+                'variant_labels': json.dumps({str(k): v for k, v in labels.items()}, ensure_ascii=False),
+                'warnings': '\n'.join(warnings) or False, 'certain': not warnings,
+            })
+        return vals
+
+    @api.model
+    def _name_target(self, templates):
+        """Il prodotto che diventa la famiglia: già sul sito, poi con più varianti, poi il più vecchio."""
+        Tmpl = self.env['product.template']
+        usable = templates.filtered(lambda t: len(Tmpl._ke_variant_lines(t)) <= 1 and not t.has_dynamic_attributes())
+        if not usable:
+            return Tmpl
+        on_site = 'ps_product_id' in templates._fields
+        return max(usable, key=lambda t: (bool(on_site and t.ps_product_id), len(t.product_variant_ids), -t.id))
+
+    @api.model
+    def _name_labels(self, templates, by_tmpl):
+        """Nome di ogni variante: la parte del nome del prodotto che cambia, più la sua variante se ne ha più d'una."""
+        Tmpl = self.env['product.template']
+        out = {}
+        for tmpl in templates:
+            label = by_tmpl.get(tmpl.id) or ''
+            for variant in tmpl.product_variant_ids:
+                if len(tmpl.product_variant_ids) > 1:
+                    own = Tmpl._ke_variant_label(variant)
+                    out[variant.id] = f'{label} – {own}' if label else own
+                else:
+                    out[variant.id] = label or variant.default_code or f'#{variant.id}'
+        return out
+
+    @api.model
+    def _name_warnings(self, group, templates, target, labels):
+        out = []
+        if not group['codes_alike']:
+            out.append('Codici diversi tra loro: controlla che sia davvero lo stesso modello')
+        names = defaultdict(int)
+        for label in labels.values():
+            names[label.casefold()] += 1
+        twins = [label for label in dict.fromkeys(labels.values()) if names[label.casefold()] > 1]
+        if twins:
+            out.append('Stesso nome di variante, forse doppioni: ' + ', '.join(f'"{t}"' for t in twins[:5]))
+        if 'x_amazon_parent_asin' in templates._fields:
+            parents = sorted({t.x_amazon_parent_asin for t in templates if t.x_amazon_parent_asin})
+            if len(parents) > 1:
+                out.append(f'Su Amazon sono {len(parents)} famiglie diverse ({", ".join(parents[:5])}): '
+                           'le inserzioni restano come sono, cambia solo Odoo')
+        if 'ps_product_id' in templates._fields:
+            gone = [t for t in templates if t != target and t.ps_product_id]
+            if gone:
+                out.append('Già su PrestaShop, verrebbero archiviati: ' + ', '.join(f'"{t.name}"' for t in gone[:5]))
+        if not target:
+            out.append('Nessun prodotto attuale può fare da famiglia: diventerebbe un prodotto nuovo')
+        return out
 
     @api.model
     def _summary(self, kind, n_variants, tids, mixed, tmpl_fams, ref):
