@@ -83,9 +83,32 @@ def remainders(labels):
     return out
 
 
-def remainder_specs(categ, labels):
+# Galleggiamento dei Trabucco R.PRO nella parte che cambia: "HRH F", "S PRH", "BLUE SARDINE S" (2026-12-23).
+_LURE_CATEG = re.compile(r'/ Esche artificiali\b', re.I)
+_BUOYANCY_TOKENS = {'F': 'Floating', 'S': 'Sinking', 'SS': 'Slow sinking', 'SP': 'Suspending'}
+
+
+def buoyancy_split(parts):
+    """
+    ([galleggiamento], [resto]) se ogni parte ha una sola sigla di galleggiamento (F, S, SS, SP, maiuscola)
+    accanto ad altre parole e le sigle non sono tutte uguali; altrimenti None. Una sigla da sola resta il
+    colore: "S" tra "HSP", "BLK" è il codice colore del Blaster F.
+    """
+    buoys, rests = [], []
+    for part in parts:
+        tokens = part.split()
+        found = [t for t in tokens if t in _BUOYANCY_TOKENS]
+        if len(found) != 1 or len(tokens) < 2:
+            return None
+        tokens.remove(found[0])
+        buoys.append(_BUOYANCY_TOKENS[found[0]])
+        rests.append(' '.join(tokens))
+    return (buoys, rests) if len(set(buoys)) > 1 else None
+
+
+def remainder_specs(categ, labels, parts=None):
     """[codice, [valore per etichetta]] della parte che cambia, se la regola vale per tutte; altrimenti None."""
-    parts = remainders(labels)
+    parts = remainders(labels) if parts is None else parts
     if not parts or not all(parts) or len(set(p.casefold() for p in parts)) < 2:
         return None
     # Prima le taglie (S/M/L sono anche parole: "Seika Mangianza S, M, L" non sono colori).
@@ -146,9 +169,16 @@ class ProductTemplate(models.Model):
             if _FEET.search(label):
                 specs.pop('length', None)
             found[variant] = specs
-        extra = remainder_specs(categ, list(labels.values()))
+        extras = []
+        parts = remainders(list(labels.values()))
+        split = buoyancy_split(parts) if _LURE_CATEG.search(categ) else None
+        if split:
+            buoys, parts = split
+            extras.append(('buoyancy', buoys))
+        extra = remainder_specs(categ, None, parts=parts)
         if extra:
-            code, values = extra
+            extras.append(extra)
+        for code, values in extras:
             for variant, value in zip(labels, values):
                 if code not in found[variant]:
                     spec = parse_spec(code, [value], 'en_GB')

@@ -285,6 +285,10 @@ su PrestaShop un menu a tendina per attributo.
 - Unisci/sposta famiglia verso una famiglia con più attributi resta bloccato ("da sistemare a mano").
 - **Mai attributi** (2026-12-23, utente): Pezzi per confezione e Acqua (`NOT_VARIANT_SPECS`): cambiano con la
   misura o sono una caratteristica del prodotto; restano specifiche (caratteristiche sul sito).
+- **Galleggiamento fuori dal colore** (2026-12-23, 19.0.1.64.0): nelle esche artificiali, se ogni parte che cambia
+  ha una sigla F, S, SS o SP accanto al colore e le sigle non sono tutte uguali (Trabucco R.PRO Assassin "HRH F" /
+  "S PRH", Acciuga "BLUE SARDINE S" / "IWASHI F"), la sigla diventa Galleggiamento e il colore resta "HRH". Una
+  sigla da sola resta il colore ("S" tra "HSP", "BLK" nel Blaster F).
 - **Gusto** (2026-12-23): la specifica "scent" si chiama Gusto in italiano (Sabor in spagnolo), anche l'attributo.
 - **Cambia attributo** (Magazzino → Configurazione, o dalla lista prodotti): un attributo Amazon ("Colore",
   "Taglia", "Stile") diventa quello di una specifica (Colore, Peso, Gusto…), con i valori passati dalle sue regole

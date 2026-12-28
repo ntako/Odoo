@@ -133,6 +133,21 @@ class TestSpecsFromVariantNames(TransactionCase):
         self.assertIsNone(remainder_specs('Pesca / Mulinelli', ['4500', '4500 SPARE SPOOL', '5500']),
                           'mulinelli e bobine mescolati: niente')
 
+    def test_buoyancy_out_of_color(self):
+        """Trabucco R.PRO (2026-12-23): "HRH F", "S PRH" → colore HRH/PRH e galleggiamento a parte."""
+        from odoo.addons.ke_product_catalog.models.product_family_spec_names import (
+            buoyancy_split, remainder_specs, remainders)
+        parts = remainders(['HRH F 21.5g/135mm 5pcs', 'CEF F 21.5g/135mm 5pcs', 'S PRH 21.5g/135mm 5pcs'])
+        buoys, rests = buoyancy_split(parts)
+        self.assertEqual(buoys, ['Floating', 'Floating', 'Sinking'])
+        self.assertEqual(remainder_specs('Pesca / Esche artificiali / Hard baits', None, parts=rests),
+                         ('color', ['HRH', 'CEF', 'PRH']))
+        self.assertEqual(buoyancy_split(remainders(['BLUE SARDINE S 30g', 'IWASHI F 30g']))[1],
+                         ['BLUE SARDINE', 'IWASHI'])
+        # "S" da sola è il codice colore (Blaster F); tutte F: niente da separare.
+        self.assertIsNone(buoyancy_split(['S', 'HSP', 'BLK']))
+        self.assertIsNone(buoyancy_split(['HRH F', 'CEF F']))
+
     def test_weight_sets_keep_every_weight(self):
         """Set di 4 piombi (2026-12-18): "50g-60g-75g-100g" non è "50 g"."""
         from odoo.addons.ke_product_catalog.models.product_family_spec_names import weight_set
