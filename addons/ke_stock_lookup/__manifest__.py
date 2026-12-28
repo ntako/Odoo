@@ -1,6 +1,6 @@
 {
     'name': 'KE Cerca merce',
-    'version': '19.0.1.8.0',
+    'version': '19.0.1.9.0',
     'category': 'Inventory/Inventory',
     'summary': 'Dal telefono: codice a barre con la fotocamera, dove sta la merce, giacenza e prezzo',
     'description': """
@@ -45,6 +45,11 @@ arrivato, dove sta di solito (ubicazioni nuove dove il prodotto c'è già) e qua
 prendono prima da CAV/Arundo. Si può fare in più volte.
 
 Anche "Cerca merce" ha il campo "Codice" delle schermate di lettura: fotocamera, lettore, suono e vibrazione.
+
+2026-12-28: in "Arrivo merce", quando la scatola ha lo stesso EAN del pezzo (Tubertini), basta rispondere
+"Conta la confezione" la prima volta: le letture seguenti di quel prodotto contano la confezione senza
+chiedere (colonna "Si legge come"). "Era un pezzo" corregge l'ultima lettura e si torna a chiedere. Con
+confezioni diverse sullo stesso modello si propone quella che divide esatti i pezzi che mancano.
 
 La fotocamera funziona solo sul telefono, con il sito in https.
 """,

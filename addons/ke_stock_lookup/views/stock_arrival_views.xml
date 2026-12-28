@@ -16,6 +16,7 @@
                 <sheet>
                     <field name="message_ok" invisible="1"/>
                     <field name="last_line_id" invisible="1"/>
+                    <field name="last_pack" invisible="1"/>
                     <field name="pending" invisible="1"/>
                     <field name="scan_times" invisible="1"/>
                     <group>
@@ -35,6 +36,8 @@
                          class="alert alert-success fs-4"><field name="message" nolabel="1"/></div>
                     <div role="alert" invisible="not message or message_ok"
                          class="alert alert-danger fs-4 fw-bold"><field name="message" nolabel="1"/></div>
+                    <button name="action_was_piece" type="object" string="Era un pezzo" icon="fa-undo"
+                            class="btn-warning btn-lg mb-3" invisible="not last_pack or state != 'draft' or pending"/>
                     <div class="alert alert-warning" role="alert" invisible="not pending">
                         <h4><field name="pending" nolabel="1" readonly="1"/> <field name="pending_code" nolabel="1"/></h4>
                         <p invisible="pending != 'unknown'">Scegli il prodotto e scrivi quanti pezzi contiene la
@@ -67,6 +70,7 @@
                             <field name="barcode" optional="hide"/>
                             <field name="expected"/>
                             <field name="counted"/>
+                            <field name="pack_uom_id" optional="show"/>
                             <field name="status" widget="badge" decoration-success="status == 'ok'"
                                    decoration-warning="status == 'over'" decoration-danger="status == 'extra'"/>
                         </list>
@@ -76,6 +80,7 @@
                                     <field name="product_id" class="fw-bold"/>
                                     <div>Contati <field name="counted" class="fw-bold"/> di <field name="expected"/> ·
                                         <field name="status"/></div>
+                                    <div invisible="not pack_uom_id">Si legge come <field name="pack_uom_id"/></div>
                                 </t>
                             </templates>
                         </kanban>

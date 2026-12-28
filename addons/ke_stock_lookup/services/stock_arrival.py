@@ -49,6 +49,18 @@ def packs_without_ean(product):
     return product.uom_ids - product.product_uom_ids.uom_id
 
 
+def guess_pack(product, left):
+    """
+    Confezione da proporre per "Pezzo o confezione?" (2026-12-28): la più grande che divide esatti i pezzi ancora da
+    contare (una famiglia Tubertini può avere varianti in scatole da 5 e da 10, tutte sul modello); se nessuna, la
+    più piccola.
+    """
+    packs = packs_without_ean(product).sorted(lambda u: pieces(u, product))
+    fits = packs.filtered(lambda u: 0 < pieces(u, product) <= left and abs(left / pieces(u, product)
+                                                                          - round(left / pieces(u, product))) < 1e-6)
+    return (fits[-1:] or packs[:1])
+
+
 def resolve(env, code, expected):
     """
     Codice letto → (tipo, prodotto, pezzi):

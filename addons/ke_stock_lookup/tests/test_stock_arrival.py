@@ -118,9 +118,51 @@ class TestStockArrival(TransactionCase):
         self.assertEqual(arrival.action_scan(PIECE), 'ask')
         self.assertEqual((arrival.pending, arrival.pending_uom_id), ('pack', self.pack))
         arrival.action_count_pack()
-        arrival.action_scan(PIECE)
+        self.assertEqual(arrival.line_ids.pack_uom_id, self.pack, 'la scelta si ricorda')
+        self.assertEqual(arrival.action_scan(PIECE), 'ok', 'non si richiede: conta la confezione')
+        self.assertEqual(arrival.line_ids.counted, 20)
+        self.assertIn('come confezione da 10', arrival.message)
+        arrival.action_was_piece()
+        self.assertEqual((arrival.line_ids.counted, arrival.line_ids.pack_uom_id, arrival.last_pack),
+                         (11, self.pack.browse(), False), '"Era un pezzo": 10 + 1, e si torna a chiedere')
+        self.assertEqual(arrival.action_scan(PIECE), 'ask')
         arrival.action_count_piece()
-        self.assertEqual(arrival.line_ids.counted, 11)
+        self.assertEqual(arrival.line_ids.counted, 12)
+        self.assertFalse(arrival.line_ids.pack_uom_id, 'il pezzo non si ricorda')
+        with self.assertRaises(UserError):
+            arrival.action_was_piece()
+
+    def test_remembered_pack_with_times_and_undo(self):
+        """2026-12-28: "3x" sull'EAN del pezzo con la confezione ricordata = 3 confezioni; "Era un pezzo" = 3 pezzi."""
+        self.line.product_uom_ids.unlink()
+        arrival = self._arrival(self._picking((self.line, 60, self.line.uom_id)))
+        arrival.action_scan(PIECE)
+        arrival.action_count_pack()
+        arrival.action_scan('3x' + PIECE)
+        self.assertEqual(arrival.line_ids.counted, 40)
+        arrival.action_was_piece()
+        self.assertEqual(arrival.line_ids.counted, 13)
+        arrival.action_undo()
+        self.assertEqual(arrival.line_ids.counted, 10, 'Annulla toglie i 3 pezzi corretti')
+        self.assertFalse(arrival.last_pack)
+
+    def test_guess_pack_for_the_variant(self):
+        """Confezioni da 5 e da 10 sul modello (varianti diverse): si propone la più grande che divide esatti i pezzi
+        che mancano."""
+        self.line.product_uom_ids.unlink()
+        five = get_pack_uom(self.env, self.line, 5)
+        self.line.product_tmpl_id.uom_ids |= five
+        arrival = self._arrival(self._picking((self.line, 15, self.line.uom_id)))
+        arrival.action_scan(PIECE)
+        self.assertEqual(arrival.pending_uom_id, five, 'ne mancano 15: da 5')
+        arrival.action_skip()
+        arrival.line_ids.counted = 5
+        arrival.action_scan(PIECE)
+        self.assertEqual(arrival.pending_uom_id, self.pack, 'ne mancano 10: da 10')
+        arrival.action_skip()
+        arrival.line_ids.counted = 12
+        arrival.action_scan(PIECE)
+        self.assertEqual(arrival.pending_uom_id, five, 'ne mancano 3: nessuna divide, la più piccola')
 
     def test_second_count_continues(self):
         picking = self._picking((self.line, 2, self.pack), (self.hook, 5, self.hook.uom_id))

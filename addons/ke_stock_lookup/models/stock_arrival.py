@@ -26,6 +26,8 @@ class StockArrival(models.Model):
     line_ids = fields.One2many('ke.stock.arrival.line', 'arrival_id', string='Merce')
     last_line_id = fields.Many2one('ke.stock.arrival.line', readonly=True, ondelete='set null')
     last_qty = fields.Float(readonly=True)
+    last_times = fields.Integer(readonly=True, default=1)
+    last_pack = fields.Boolean(readonly=True, help='L\'ultima lettura è un EAN del pezzo contato come confezione.')
     scan_times = fields.Integer('Moltiplicatore', default=1, readonly=True,
                                 help='"5x" e poi il codice: la lettura conta 5 volte (5 pezzi o 5 confezioni).')
 
@@ -105,21 +107,37 @@ class StockArrival(models.Model):
         kind, products, qty = svc.resolve(self.env, code, self.line_ids.product_id)
         if kind == 'ok':
             return self._count(products, qty)
+        line = self._line(products) if kind == 'pack' else self.line_ids.browse()
+        if line.pack_uom_id and line.pack_uom_id in svc.packs_without_ean(products):
+            # Già detto "confezione" per questo prodotto in questa conta (2026-12-28): non si richiede.
+            return self._count(products, svc.pieces(line.pack_uom_id, products), pack=line.pack_uom_id)
         product = products if kind == 'pack' else products.browse()
+        left = max(line.expected - line.counted, 0.0) or line.expected
         self.write({'pending': kind, 'pending_code': code, 'pending_product_id': product.id, 'pending_pieces': 1,
-                    'pending_uom_id': svc.packs_without_ean(product)[:1].id, 'message': False})
+                    'pending_uom_id': svc.guess_pack(product, left).id, 'message': False})
         return 'ask'
 
-    def _count(self, product, qty):
-        """Conta 'qty' pezzi per il moltiplicatore, che poi torna a 1. Restituisce 'ok' o 'warn'."""
+    def _line(self, product):
+        return self.line_ids.filtered(lambda l: l.product_id == product)[:1]
+
+    def _count(self, product, qty, pack=None):
+        """
+        Conta 'qty' pezzi per il moltiplicatore, che poi torna a 1. Restituisce 'ok' o 'warn'. 'pack': l'EAN del
+        pezzo contato come quella confezione, che la riga ricorda per le letture successive.
+        """
         times = max(self.scan_times, 1)
         total = qty * times
-        line = self.line_ids.filtered(lambda l: l.product_id == product)[:1]
+        line = self._line(product)
         if not line:
             line = self.env['ke.stock.arrival.line'].create({'arrival_id': self.id, 'product_id': product.id})
         line.counted += total
+        if pack:
+            line.pack_uom_id = pack
         how = f'+{total:g} ({times} × {qty:g})' if times > 1 else f'+{total:g}'
-        self.write({'last_line_id': line.id, 'last_qty': total, 'scan_times': 1, **self._no_pending(),
+        if pack:
+            how += f' come {pack.name.lower()}'
+        self.write({'last_line_id': line.id, 'last_qty': total, 'last_times': times, 'last_pack': bool(pack),
+                    'scan_times': 1, **self._no_pending(),
                     **svc.count_message(how, product, line.counted, line.expected)})
         return 'ok' if self.message_ok else 'warn'
 
@@ -136,7 +154,23 @@ class StockArrival(models.Model):
         self._check_pending(('pack',))
         if not self.pending_uom_id:
             raise UserError('Scegli la confezione.')
-        self._count(self.pending_product_id, svc.pieces(self.pending_uom_id, self.pending_product_id))
+        self._count(self.pending_product_id, svc.pieces(self.pending_uom_id, self.pending_product_id),
+                    pack=self.pending_uom_id)
+
+    def action_was_piece(self):
+        """
+        "Era un pezzo" (2026-12-28): l'ultima lettura contata come confezione diventa un pezzo (per il moltiplicatore)
+        e il prodotto torna a chiedere "Pezzo o confezione?".
+        """
+        self._check_open()
+        line = self.last_line_id
+        if not line or not self.last_pack:
+            raise UserError('L\'ultima lettura non è stata contata come confezione.')
+        pieces = float(max(self.last_times, 1))
+        line.write({'counted': max(0.0, line.counted - self.last_qty) + pieces, 'pack_uom_id': False})
+        how = f'Corretta: {pieces:g} pezz{"o" if pieces == 1 else "i"} invece di {self.last_qty:g}.'
+        self.write({'last_qty': pieces, 'last_pack': False,
+                    **svc.count_message(how, line.product_id, line.counted, line.expected)})
 
     def action_register(self):
         self._check_pending(('unknown',))
@@ -174,7 +208,7 @@ class StockArrival(models.Model):
             raise UserError('Nessuna lettura da annullare.')
         line.counted = max(0.0, line.counted - self.last_qty)
         self.write({'message': f'Annullata: {line.product_id.display_name}, ora {line.counted:g}.',
-                    'message_ok': True, 'last_line_id': False, 'last_qty': 0.0})
+                    'message_ok': True, 'last_line_id': False, 'last_qty': 0.0, 'last_pack': False})
         if not line.expected and not line.counted:
             line.unlink()
 
@@ -214,6 +248,10 @@ class StockArrivalLine(models.Model):
     barcode = fields.Char(related='product_id.barcode', string='EAN')
     expected = fields.Float('Attesi', digits='Product Unit', readonly=True)
     counted = fields.Float('Contati', digits='Product Unit', help='In pezzi. Si può correggere a mano.')
+    pack_uom_id = fields.Many2one(
+        'uom.uom', 'Si legge come', readonly=True, ondelete='set null',
+        help='Detto "confezione" per l\'EAN del pezzo: le letture seguenti di questo prodotto contano questa '
+             'confezione, senza chiedere. "Era un pezzo" lo toglie.')
     status = fields.Selection([('missing', 'Mancano'), ('ok', 'Completo'), ('over', 'In più'),
                                ('extra', 'Non ordinato')], 'Esito', compute='_compute_status')
 
