@@ -438,7 +438,8 @@ class ProductAttributeProposal(models.Model):
         codes = ', '.join(f'{SPEC_KEYS[c][1]["it_IT"] if c in SPEC_KEYS else c} {n}'
                           for c, n in sorted(stats['by_code'].items(), key=lambda x: -x[1]))
         action['name'] += (f' — dai nomi delle varianti: {stats["values"]} valori in {stats["families"]} famiglie'
-                           + (f' ({codes})' if codes else ''))
+                           + (f' ({codes})' if codes else '')
+                           + (f'; tolti {stats["removed"]} valori vecchi' if stats.get('removed') else ''))
         return action
 
     def action_propose_all(self):

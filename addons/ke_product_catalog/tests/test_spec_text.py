@@ -161,6 +161,37 @@ class TestSpecsFromVariantNames(TransactionCase):
         self.assertIsNone(buoyancy_split(['S', 'HSP', 'BLK']))
         self.assertIsNone(buoyancy_split(['HRH F', 'CEF F']))
 
+    def test_old_name_specs_removed(self):
+        """2026-12-28: "Misura 5" della regola di prima va via quando i nomi danno "Diametro 5 mm"; manuali restano."""
+        Categ = self.env['product.category']
+        pesca = Categ.create({'name': 'Pesca'})
+        ring = Categ.create({'name': 'Split ring', 'parent_id': Categ.create({'name': 'Minuteria', 'parent_id': pesca.id}).id})
+        attr = self.env['product.attribute'].create({'name': 'ZZ Variante', 'value_ids': [
+            (0, 0, {'name': '5'}), (0, 0, {'name': '6'}), (0, 0, {'name': '10'})]})
+        tmpl = self.env['product.template'].create({'name': 'ZZ ANELLINE INOX DIAM.MM', 'categ_id': ring.id, 'attribute_line_ids': [
+            (0, 0, {'attribute_id': attr.id, 'value_ids': [(6, 0, attr.value_ids.ids)]})]})
+        Key = self.env['ke.product.spec.key'].sudo()
+        size = Key._ensure('size', {'it_IT': 'Misura', 'en_US': 'Size'}, 50)
+        color = Key._ensure('color', {'it_IT': 'Colore', 'en_US': 'Color'}, 60)
+        Spec = self.env['ke.product.spec']
+        for variant in tmpl.product_variant_ids:
+            Spec.create({'product_tmpl_id': tmpl.id, 'product_id': variant.id, 'key_id': size.id, 'source': 'name',
+                         'value': variant.product_template_attribute_value_ids.name})
+        manual = Spec.create({'product_tmpl_id': tmpl.id, 'product_id': tmpl.product_variant_ids[0].id,
+                              'key_id': color.id, 'source': 'manual', 'value': 'Inox'})
+        stats = tmpl.ke_specs_from_variant_names()
+        self.assertEqual(stats['removed'], 3)
+        codes = Spec.search([('product_tmpl_id', '=', tmpl.id)]).mapped('key_id.code')
+        self.assertNotIn('size', codes)
+        self.assertEqual(Spec.search_count([('product_tmpl_id', '=', tmpl.id), ('key_id.code', '=', 'diameter')]), 3)
+        self.assertTrue(manual.exists(), 'i valori manuali non si toccano')
+        # Famiglia con attributi delle specifiche: le righe "Nome della variante" restano (colore dopo un'unione).
+        tmpl.ke_apply_variant_attributes(['diameter'])
+        colors = Spec.create([{'product_tmpl_id': tmpl.id, 'product_id': v.id, 'key_id': color.id, 'source': 'name',
+                               'value': 'BLU'} for v in tmpl.product_variant_ids[1:]])
+        self.assertEqual(tmpl.ke_specs_from_variant_names()['removed'], 0)
+        self.assertTrue(all(colors.exists()))
+
     def test_weight_sets_keep_every_weight(self):
         """Set di 4 piombi (2026-12-18): "50g-60g-75g-100g" non è "50 g"."""
         from odoo.addons.ke_product_catalog.models.product_family_spec_names import weight_set

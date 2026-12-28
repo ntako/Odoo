@@ -17,7 +17,7 @@ variante non ha già un valore del fornitore o manuale. Poi le uguali vanno sul 
 attributi le usano come quelle del fornitore.
 """
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 
 from odoo import api, models
 
@@ -152,6 +152,14 @@ def remainder_specs(categ, labels, parts=None, name=''):
     return None
 
 
+def still_found(row, found, variants):
+    """La riga "Nome della variante" è ancora letta dai nomi: sulla variante, o (riga del prodotto) su tutte."""
+    code = row.key_id.code
+    if row.product_id:
+        return code in found.get(row.product_id, {})
+    return bool(variants) and all(code in found.get(v, {}) for v in variants)
+
+
 class ProductTemplate(models.Model):
     _inherit = 'product.template'
 
@@ -228,7 +236,9 @@ class ProductTemplate(models.Model):
     def ke_specs_from_variant_names(self, dry_run=False):
         """
         Scrive le specifiche lette dai nomi delle varianti (fonte "Nome della variante") dove la variante non ha
-        già un valore del fornitore o manuale. Ritorna {'families', 'values', 'by_code': {codice: n}}.
+        già un valore del fornitore o manuale, e toglie quelle di questa fonte che la regola non trova più
+        (2026-12-28: anelli e perline avevano ancora "Misura 5" accanto al nuovo "Diametro 5 mm"). Ritorna
+        {'families', 'values', 'removed', 'by_code': {codice: n}}.
         """
         Key = self.env['ke.product.spec.key'].sudo()
         keys = {}
@@ -241,9 +251,16 @@ class ProductTemplate(models.Model):
         strong_tmpl, strong_var = set(), set()
         for tid, vid, code in self.env.cr.fetchall():
             (strong_var.add((vid, code)) if vid else strong_tmpl.add((tid, code)))
-        families, written, by_code = 0, 0, Counter()
+        stale = self._ke_stale_name_specs()
+        families, written, removed, by_code = 0, 0, 0, Counter()
         for tmpl in self:
             found = tmpl._ke_specs_from_names()
+            old = stale.get(tmpl.id)
+            if old:
+                drop = old.filtered(lambda r: not still_found(r, found, tmpl.product_variant_ids))
+                removed += len(drop)
+                if drop and not dry_run:
+                    drop.unlink()
             todo = {v: {c: s for c, s in specs.items()
                         if (v.id, c) not in strong_var and (tmpl.id, c) not in strong_tmpl}
                     for v, specs in found.items()}
@@ -265,4 +282,25 @@ class ProductTemplate(models.Model):
                     tmpl._ke_set_specs({k: v for k, v in values.items() if v}, 'name', lang, variant=variant)
         if not dry_run and families:
             self._ke_merge_common_specs()
-        return {'families': families, 'values': written, 'by_code': dict(by_code)}
+        return {'families': families, 'values': written, 'removed': removed, 'by_code': dict(by_code)}
+
+    def _ke_stale_name_specs(self):
+        """
+        {id prodotto: righe "Nome della variante"} delle famiglie che hanno ancora solo attributi generici
+        ("Variante"): le sole dove queste righe vengono tutte da qui. Nelle famiglie con attributi delle
+        specifiche la stessa fonte la scrivono anche "Cambia attributo" e il colore dopo un'unione: non si toccano.
+        """
+        self.env.flush_all()
+        self.env.cr.execute("""
+            SELECT s.id, s.product_tmpl_id FROM ke_product_spec s
+             WHERE s.source = 'name' AND s.product_tmpl_id = ANY(%s)
+               AND s.product_tmpl_id NOT IN (
+                   SELECT ptal.product_tmpl_id FROM product_template_attribute_line ptal
+                     JOIN product_attribute pa ON pa.id = ptal.attribute_id
+                    WHERE pa.create_variant != 'no_variant' AND COALESCE(pa.ke_spec_code, '') != ''
+                      AND ptal.product_tmpl_id = ANY(%s))""", (self.ids, self.ids))
+        rows = defaultdict(list)
+        for rid, tid in self.env.cr.fetchall():
+            rows[tid].append(rid)
+        Spec = self.env['ke.product.spec']
+        return {tid: Spec.browse(ids) for tid, ids in rows.items()}

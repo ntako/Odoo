@@ -292,6 +292,10 @@ su PrestaShop un menu a tendina per attributo.
 - **Anelli, perline, egi** (2026-12-28, 19.0.1.65.0): nella minuteria, se il nome dice "DIAM"/"Ø"/perline o la
   categoria è Perline, il numero che cambia è il **Diametro** in mm (Lineaeffe Anelline "DIAM.MM" 5–10 → "5 mm").
   Le misure delle egi sempre con un decimale, come le scrivono marche e fornitori: "3" → "3,0", "3.5" → "3,5".
+- **Valori vecchi dai nomi** (2026-12-28, 19.0.1.66.0): "Specifiche dai nomi delle varianti" toglie anche i valori
+  "Nome della variante" che la regola non trova più (anelli e perline: "Misura 5" accanto al nuovo "Diametro
+  5 mm"), solo nelle famiglie che hanno ancora attributi generici ("Variante"). Dove ci sono già attributi delle
+  specifiche la stessa fonte la scrivono anche "Cambia attributo" e il colore dopo un'unione: lì non si toccano.
 - **Gusto** (2026-12-23): la specifica "scent" si chiama Gusto in italiano (Sabor in spagnolo), anche l'attributo.
 - **Cambia attributo** (Magazzino → Configurazione, o dalla lista prodotti): un attributo Amazon ("Colore",
   "Taglia", "Stile") diventa quello di una specifica (Colore, Peso, Gusto…), con i valori passati dalle sue regole
