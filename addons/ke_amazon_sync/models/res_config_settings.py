@@ -485,7 +485,7 @@ class ResConfigSettings(models.TransientModel):
             'params': {
                 'title': 'Categorie', 'type': 'success', 'sticky': False,
                 'message': f'Prodotti spostati: {moved}. Categorie Amazon da mappare: {unmapped} '
-                           f'(Amazon Sync → Corrispondenze categorie).',
+                           f'(Amazon → Catalogo e prezzi → Corrispondenze categorie).',
             },
         }
 
@@ -549,7 +549,7 @@ class ResConfigSettings(models.TransientModel):
         if not marketplace:
             raise UserError(
                 f'Nessun marketplace configurato con Marketplace ID "{mp_code}" '
-                f'(Magazzino → Amazon Sync → Marketplace). Aggiungilo prima di migrare.'
+                f'(Amazon → Configurazione → Marketplace). Aggiungilo prima di migrare.'
             )
 
         Listing = self.env['ke.amazon.listing']
@@ -688,7 +688,7 @@ class ResConfigSettings(models.TransientModel):
         sync_type, _method, label = self._PER_MARKETPLACE_JOBS[kind]
         marketplaces = self._recover_texts_marketplaces()
         if not marketplaces:
-            raise UserError('Nessun marketplace con lingua attiva e inserzioni (Amazon → Marketplace, campo Lingua).')
+            raise UserError('Nessun marketplace con lingua attiva e inserzioni (Amazon → Configurazione → Marketplace, campo Lingua).')
         params = self.env['ir.config_parameter'].sudo()
         if params.get_param(f'ke_amazon_sync.{sync_type}_state') == 'running':
             raise UserError(f'{label}: un giro è già in corso.')

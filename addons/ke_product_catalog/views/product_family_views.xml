@@ -140,8 +140,8 @@
         </field>
     </record>
 
-    <menuitem id="menu_ke_family_proposal" name="Proposte di famiglia" parent="stock.menu_product_in_config_stock"
-              action="action_ke_family_proposal" groups="product.group_product_manager" sequence="39"/>
+    <menuitem id="menu_ke_family_proposal" name="Proposte di famiglia" parent="menu_ke_catalog_families"
+              action="action_ke_family_proposal" groups="product.group_product_manager" sequence="10"/>
 
     <!-- Nomi di famiglie e varianti dal catalogo del fornitore. -->
     <record id="view_ke_family_names_wizard_form" model="ir.ui.view">
@@ -179,8 +179,8 @@
         <field name="group_ids" eval="[(4, ref('product.group_product_manager'))]"/>
     </record>
 
-    <menuitem id="menu_ke_family_names" name="Nomi dal catalogo fornitore" parent="stock.menu_product_in_config_stock"
-              action="action_ke_family_names_wizard" groups="product.group_product_manager" sequence="40"/>
+    <menuitem id="menu_ke_family_names" name="Nomi dal catalogo fornitore" parent="menu_ke_catalog_families"
+              action="action_ke_family_names_wizard" groups="product.group_product_manager" sequence="20"/>
 
     <!-- Sposta nella famiglia (2026-12-11): prodotti selezionati dentro un'altra famiglia, a mano. -->
     <record id="view_ke_family_move_form" model="ir.ui.view">

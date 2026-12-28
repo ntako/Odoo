@@ -52,13 +52,13 @@ variante a variante), tradotti, con la fonte: Amazon, Fornitore, Manuale.
 - Elenco delle specifiche e nomi in 5 lingue, unità uniformate (g/kg, mm, m), valori fissi
   riconosciuti in qualsiasi lingua e tradotti (tecnica, mano, tipo di filo, acqua,
   galleggiamento…): `spec_rules.py`, usato da Amazon e dai cataloghi fornitore.
-- Inventario → Configurazione → Prodotti → **Specifiche tecniche**: ordine, nome tradotto e
+- Catalogo → **Specifiche tecniche**: ordine, nome tradotto e
   "Mostra sul sito" (per nascondere una specifica senza cancellarla).
 
 ### Classificazione dei prodotti in Odoo
 Per mettere i prodotti nella categoria giusta (il menu del sito ricalca le categorie Odoo).
 
-1. **Regole di classificazione** (Inventario → Configurazione → Prodotti), modificabili:
+1. **Regole di classificazione** (Catalogo → Classificazione), modificabili:
    - *Guarda*: categoria del fornitore ("Categoria / Sottocategoria"), tecnica (dalle
      specifiche), categoria Amazon o parole nel nome;
    - *Testo da trovare*: espressione regolare, senza maiuscole/minuscole (alternative con `|`);
@@ -173,9 +173,9 @@ Per mettere i prodotti nella categoria giusta (il menu del sito ricalca le categ
 
    Gli ami sciolti che il nome non distingue (Hisashi senza "SW", Shinken, Lineaeffe LF) restano
    in Ami, da sistemare a mano o con una regola nuova.
-2. **Proponi categorie** (Inventario → Configurazione → Prodotti, o dalla lista prodotti: Azioni): applica le
+2. **Proponi categorie** (Catalogo → Classificazione, o dalla lista prodotti: Azioni): applica le
    regole ai prodotti di alcune categorie o a quelli selezionati.
-3. **Proposte di categoria** (Inventario → Configurazione → Prodotti): categoria attuale, **categoria proposta
+3. **Proposte di categoria** (Catalogo → Classificazione): categoria attuale, **categoria proposta
    (modificabile)**, motivo, *Sicura*, *Sul sito*, *Nome come categoria Amazon*. Filtri
    "Da verificare" / "Sicure", raggruppamento per categoria; **Applica** o **Scarta** sulle
    righe selezionate. Applicare cambia solo la categoria Odoo del prodotto.

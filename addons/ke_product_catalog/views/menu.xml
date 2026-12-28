@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- App "Catalogo" (2026-12-28, deciso con l'utente): prima queste voci stavano in
+         Magazzino → Configurazione → Prodotti, mescolate con quelle di Odoo. Stessi permessi:
+         chi vedeva la configurazione del magazzino o gestisce i prodotti; le singole voci
+         tengono i loro gruppi. Le sezioni senza voci visibili Odoo le nasconde da solo. -->
+    <menuitem id="menu_ke_catalog_root"
+              name="Catalogo"
+              web_icon="product,static/description/icon.png"
+              groups="stock.group_stock_manager,product.group_product_manager"
+              sequence="45"/>
+
+    <menuitem id="menu_ke_catalog_products"
+              name="Prodotti"
+              parent="menu_ke_catalog_root"
+              action="stock.product_template_action_product"
+              sequence="10"/>
+
+    <menuitem id="menu_ke_catalog_brands" name="Marche" parent="menu_ke_catalog_root" sequence="20"/>
+    <menuitem id="menu_ke_catalog_classification" name="Classificazione" parent="menu_ke_catalog_root" sequence="40"/>
+    <menuitem id="menu_ke_catalog_families" name="Famiglie e attributi" parent="menu_ke_catalog_root" sequence="50"/>
+    <menuitem id="menu_ke_catalog_texts" name="Testi" parent="menu_ke_catalog_root" sequence="60"/>
+</odoo>

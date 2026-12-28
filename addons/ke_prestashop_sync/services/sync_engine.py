@@ -1888,7 +1888,7 @@ class SyncEngine:
         PsCat._sync_from_prestashop(self.client)
         roots, categories = self._site_categories()
         if not roots:
-            raise ValueError('Nessuna categoria con "Pubblica sul sito" (Inventario → PrestaShop → Mappatura categorie).')
+            raise ValueError('Nessuna categoria con "Pubblica sul sito" (PrestaShop → Categorie del sito).')
         home = PsCat.search([('level', '=', 1)], limit=1)
         home_id = home.ps_id or 2
         lang_map = self._ps_lang_map()

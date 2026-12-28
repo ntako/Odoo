@@ -20,7 +20,7 @@
                                 help="Solo gli SKU che indichi, senza aspettare il report: pochi secondi."/>
                     </setting>
                     <setting string="Report Amazon"
-                             help="Chiede ad Amazon un nuovo report (annunci, inventario…). I report scaricati sono in Amazon Sync → Registri → Report Amazon scaricati.">
+                             help="Chiede ad Amazon un nuovo report (annunci, inventario…). I report scaricati sono in Amazon → Registri → Report Amazon scaricati.">
                         <button name="%(ke_amazon_sync.action_amazon_report_request_wizard)d"
                                 string="Richiedi nuovo report" type="action" class="btn btn-secondary"/>
                     </setting>

@@ -56,7 +56,7 @@
                             <field name="ps_shop_id"/>
                         </setting>
                         <setting string="Categoria PS di default"
-                                 help="ID della categoria PS per i prodotti la cui categoria Odoo non è mappata (Inventario → PrestaShop → Mappatura categorie)">
+                                 help="ID della categoria PS per i prodotti la cui categoria Odoo non è mappata (PrestaShop → Categorie del sito)">
                             <field name="ps_category_id"/>
                             <div class="mt8">
                                 <button name="action_refresh_ps_categories" type="object"

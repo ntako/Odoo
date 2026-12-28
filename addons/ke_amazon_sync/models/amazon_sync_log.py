@@ -542,7 +542,7 @@ class AmazonSyncLog(models.Model):
             raise UserError(
                 'Nessun marketplace attivo. Usa "Rileva marketplace attivi" '
                 '(Impostazioni → Amazon) per attivarli automaticamente, oppure '
-                'attivali a mano da Magazzino → Amazon Sync → Marketplace.'
+                'attivali a mano da Amazon → Configurazione → Marketplace.'
             )
 
         # Il limite (per le prove) legge i primi N annunci dello store: non vale per un import parziale.
@@ -1558,7 +1558,7 @@ class AmazonSyncLog(models.Model):
     def action_start_import_orders(self, name_prefix='Import Ordini Amazon', date_from=None, date_to=None,
                                    incremental=False):
         """
-        Avvia l'import degli ordini Amazon su tutti i marketplace attivi (Magazzino → Amazon Sync →
+        Avvia l'import degli ordini Amazon su tutti i marketplace attivi (Amazon →
         Marketplace), un marketplace alla volta, in coda (vedi _thread_import_orders). Finestra: vedi
         _orders_window. Un solo import alla volta; gli ordini già in Odoo si aggiornano (mai doppioni,
         indice univoco su x_amazon_order_id).
@@ -1589,7 +1589,7 @@ class AmazonSyncLog(models.Model):
             raise UserError(
                 'Nessun marketplace attivo. Usa "Rileva marketplace attivi" '
                 '(Impostazioni → Amazon) per attivarli automaticamente, oppure '
-                'attivali a mano da Magazzino → Amazon Sync → Marketplace.'
+                'attivali a mano da Amazon → Configurazione → Marketplace.'
             )
 
         log_rec = self.create({

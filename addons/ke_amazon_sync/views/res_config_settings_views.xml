@@ -86,7 +86,7 @@
                                     class="btn btn-secondary"/>
                         </setting>
                         <setting string="Categorie"
-                                 help="Categoria Odoo dalla categoria Amazon del prodotto, in qualunque lingua (Amazon Sync → Corrispondenze categorie). Il Full Import non crea categorie: i prodotti senza corrispondenza vanno nella categoria predefinita. Gira anche da solo a fine Full Import. Nessuna chiamata Amazon.">
+                                 help="Categoria Odoo dalla categoria Amazon del prodotto, in qualunque lingua (Amazon → Catalogo e prezzi → Corrispondenze categorie). Il Full Import non crea categorie: i prodotti senza corrispondenza vanno nella categoria predefinita. Gira anche da solo a fine Full Import. Nessuna chiamata Amazon.">
                             <field name="amazon_default_categ_id" options="{'no_create': True}"/>
                             <div class="mt-2">
                                 <button name="%(ke_amazon_sync.action_amazon_category_map_import)d"
@@ -271,7 +271,7 @@
                                     confirm="Imposta la giacenza di tutti i prodotti FBM nel magazzino FBM configurato usando la quantità dichiarata su Amazon. Operazione da fare una sola volta, solo se la sync automatica quantità non è mai stata attiva su questi prodotti. Continuare?"/>
                         </setting>
                         <setting string="Magazzino FBA esplicito per marketplace pooled"
-                                 help="Operazione una tantum: imposta il Magazzino FBA qui sopra come Magazzino FBA esplicito su ogni marketplace attivo che ne è ancora privo (Magazzino → Amazon Sync → Marketplace). Non cambia il comportamento attuale (i marketplace vuoti già ricadevano su questo stesso magazzino) — rende solo esplicito chi appartiene al pool, cosa che decide se un marketplace entra/esce in futuro (basta cambiargli il magazzino, senza toccare codice). Salta i marketplace che hanno già un magazzino proprio, sicura da rilanciare più volte.">
+                                 help="Operazione una tantum: imposta il Magazzino FBA qui sopra come Magazzino FBA esplicito su ogni marketplace attivo che ne è ancora privo (Amazon → Configurazione → Marketplace). Non cambia il comportamento attuale (i marketplace vuoti già ricadevano su questo stesso magazzino) — rende solo esplicito chi appartiene al pool, cosa che decide se un marketplace entra/esce in futuro (basta cambiargli il magazzino, senza toccare codice). Salta i marketplace che hanno già un magazzino proprio, sicura da rilanciare più volte.">
                             <button name="action_set_pooled_fba_warehouse_on_marketplaces"
                                     string="Imposta magazzino pooled ora"
                                     type="object"
@@ -290,7 +290,7 @@
                             <field name="amazon_zpl_printing_enabled"/>
                         </setting>
                         <setting string="Postazione di stampa predefinita"
-                                 help="Obbligatoria se 'Usa stampa di rete' è attivo — vedi Magazzino → Amazon Sync → Postazioni agente di stampa per crearne una e generare la sua chiave API.">
+                                 help="Obbligatoria se 'Usa stampa di rete' è attivo — vedi Amazon → Configurazione → Postazioni agente di stampa per crearne una e generare la sua chiave API.">
                             <field name="amazon_zpl_default_station_id"
                                    invisible="not amazon_zpl_printing_enabled"/>
                         </setting>

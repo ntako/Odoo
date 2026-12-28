@@ -1,12 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
 
-    <!-- Menu principale PrestaShop sotto Inventario -->
+    <!-- App "PrestaShop" (2026-12-28, deciso con l'utente): prima dentro Magazzino. Un'app per
+         integrazione (un domani WordPress o Magento avranno la loro): si vede solo con il modulo
+         installato. Stessi permessi di prima (amministratori di magazzino). -->
     <menuitem id="menu_prestashop_root"
               name="PrestaShop"
-              parent="stock.menu_stock_root"
-              sequence="90"
-              groups="stock.group_stock_manager"/>
+              web_icon="ke_prestashop_sync,static/description/icon.png"
+              groups="stock.group_stock_manager"
+              sequence="47"/>
 
     <menuitem id="menu_ps_sync_now"
               name="Sincronizza ora"

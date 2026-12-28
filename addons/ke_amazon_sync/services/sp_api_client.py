@@ -71,7 +71,7 @@ def _amazon_write(fn):
             _log.warning('Modalità sicura: bloccata la scrittura su Amazon %s', fn.__name__)
             raise UserError(
                 f'Modalità sicura attiva: nessuna modifica su Amazon ({fn.__name__}). '
-                'Si disattiva in Inventario → Amazon Sync → Configurazione Amazon → "Modalità sicura".')
+                'Si disattiva in Amazon → Configurazione → Configurazione Amazon → "Modalità sicura".')
         return fn(self, *args, **kwargs)
     wrapper._amazon_write = True
     return wrapper

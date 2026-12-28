@@ -3,6 +3,13 @@
 Modulo Odoo 19 per la sincronizzazione bidirezionale tra Odoo e PrestaShop
 tramite la **WebService API** di PrestaShop.
 
+
+## Menu (2026-12-28)
+
+App **PrestaShop** a sé (prima dentro Magazzino), con gli stessi permessi (amministratori di
+magazzino). Un'integrazione futura con un altro negozio (WordPress, Magento) avrà la sua app, che
+compare solo con il suo modulo installato. Amazon e Catalogo sono app anche loro.
+
 ## Funzionalità
 
 | Flusso | Direzione | Attivazione |
