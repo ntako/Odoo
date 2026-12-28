@@ -3,9 +3,11 @@
 
     <!-- App "PrestaShop" (2026-12-28, deciso con l'utente): prima dentro Magazzino. Un'app per
          integrazione (un domani WordPress o Magento avranno la loro): si vede solo con il modulo
-         installato. Stessi permessi di prima (amministratori di magazzino). -->
+         installato. Stessi permessi di prima (amministratori di magazzino). L'app apre il registro:
+         senza un'azione sua Odoo apriva la prima voce, "Sincronizza ora", che è una finestra. -->
     <menuitem id="menu_prestashop_root"
               name="PrestaShop"
+              action="action_ps_sync_log"
               web_icon="ke_prestashop_sync,static/description/icon.png"
               groups="stock.group_stock_manager"
               sequence="47"/>
