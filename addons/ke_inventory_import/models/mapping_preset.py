@@ -233,6 +233,34 @@ class InventoryMappingPreset(models.Model):
             'spec_text_lang': 'en_GB', 'weight_unit': 'kg', 'volume_unit': 'cm', 'line_ids': lines,
         })
 
+    # Confezioni Tubertini (2026-12-28): "Confezione Q.ty" = pezzi nella scatola (Egi Black Widow 5, galleggianti 10), che
+    # ha lo stesso EAN del pezzo; il prezzo del listino resta al pezzo (galleggiante 2,50 €). Senza, "Arrivo merce" contava
+    # 1 a ogni scatola letta. Con la confezione chiede "pezzo o confezione?".
+    _TUB_PACK_FIELDS = [('Codice', 'default_code'), ('Barcode EAN13', 'barcode'), ('Confezione Q.ty', '_pack_content')]
+
+    @api.model
+    def _ke_create_tubertini_pack_preset(self):
+        """
+        Confezioni Tubertini (2026-12-28), dal listino del catalogo: un preset a parte, così si caricano senza riscrivere
+        nomi, specifiche e prezzi (come "Pure Fishing EMEA (confezioni)"). Solo articoli già in Odoo. La colonna va anche
+        nel preset del catalogo già creato, se non c'è. Creato una volta, poi modificabile.
+        """
+        catalog = self.search([('name', '=', 'Tubertini (catalogo)')], limit=1)
+        if catalog and not catalog.line_ids.filtered(lambda l: l.target == '_pack_content'):
+            seq = max(catalog.line_ids.mapped('sequence') or [0]) + 10
+            self.env['inventory.mapping.preset.line'].create(
+                {'preset_id': catalog.id, 'csv_column': 'Confezione Q.ty', 'target': '_pack_content', 'sequence': seq})
+        name = 'Tubertini (confezioni)'
+        if self.search([('name', '=', name)], limit=1):
+            return
+        self.create({
+            'name': name, 'delimiter': ';', 'enrich_only': True, 'match_ean': True,
+            # Senza marca: nel file cambia da riga a riga (Tubertini, Seika, Ryobi…) e qui non si tocca.
+            'code_prefix': 'TUB-', 'code_suffix': 'XX',
+            'line_ids': [(0, 0, {'csv_column': c, 'target': t, 'sequence': 10 * i})
+                         for i, (c, t) in enumerate(self._TUB_PACK_FIELDS, 1)],
+        })
+
     # Altri fornitori (2026-11-20, file in docs/Fornitori): nessun codice famiglia tranne C4 (righe di
     # intestazione "Modello"); niente specifiche né testi in più lingue. Costo = prezzo di listino.
     _SUPPLIER_PRESETS = [
@@ -245,7 +273,7 @@ class InventoryMappingPreset(models.Model):
          'family_from_name': True,
          'fields': [('Codice', 'default_code'), ('Descrizione', 'name'), ('Descrizione', '_spec_text'), ('Brand', '_brand'),
                     ('Barcode EAN13', 'barcode'), ('Gruppo', '_supplier_category'),
-                    ('Prezzo Listino', 'standard_price')]},
+                    ('Prezzo Listino', 'standard_price'), ('Confezione Q.ty', '_pack_content')]},
         {'name': 'Lineaeffe (catalogo)', 'code_prefix': 'LNF-', 'brand_name': 'Lineaeffe', 'family_from_name': True,
          'family_code_regex': r'^(\d{4})\d{3}$',
          'fields': [('CODE', 'default_code'), ('CODICE A BARRE', 'barcode'), ('DESCRIZIONE', 'name'),

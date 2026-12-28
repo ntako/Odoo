@@ -553,6 +553,31 @@ class TestEnrichVendorPricelist(TransactionCase):
         Preset._ke_create_purefishing_pack_preset()
         self.assertEqual([(l.csv_column, l.target) for l in preset.line_ids], changed)
 
+    def test_tubertini_packs(self):
+        """Tubertini (2026-12-28): "Confezione Q.ty" = pezzi della scatola, con lo stesso EAN del pezzo; codice "…XX"."""
+        Preset = self.env['inventory.mapping.preset']
+        preset = Preset.search([('name', '=', 'Tubertini (confezioni)')])
+        self.assertEqual([(l.csv_column, l.target) for l in preset.line_ids.sorted('sequence')], Preset._TUB_PACK_FIELDS)
+        self.assertFalse(preset.brand_name, 'la marca non si tocca')
+        catalog = Preset.search([('name', '=', 'Tubertini (catalogo)')])
+        self.assertIn(('Confezione Q.ty', '_pack_content'), [(l.csv_column, l.target) for l in catalog.line_ids])
+
+        self.new.barcode = '8053831480369'
+        cost, name = self.new.standard_price, self.new.name
+        job = self.env['inventory.import.job'].create({'enrich_only': True, 'delimiter': ';'})
+        text = ('Codice;Descrizione;Barcode EAN13;Confezione Q.ty\n'
+                '1XX;Galleggiante;8053831480369;10\n2;Canna;;1\n3;Strano;;-1\n')
+        do_enrich(job, self.env, text, dict(
+            delimiter=';', enrich_only=True, dry_run=False, match_ean=True, code_prefix='ZZV-', code_suffix='XX',
+            enrich_mapping=[{'column': l.csv_column, 'target': l.target, 'default': '', 'spec': '', 'lang': ''}
+                            for l in preset.line_ids]), self.env.cr)
+        pack = self.new.uom_ids
+        self.assertEqual((pack.name, pack.relative_factor), ('Confezione da 10', 10))
+        self.assertFalse(self.new.product_uom_ids, 'stesso EAN del pezzo: nessun EAN di confezione')
+        self.assertFalse(self.listed.uom_ids | self.manual.uom_ids, 'da 1 o -1: nessuna confezione')
+        self.assertEqual((self.new.standard_price, self.new.name), (cost, name), 'solo confezioni')
+        self.assertIn('Confezioni aggiunte ai prodotti: 1', job.error_log)
+
     def test_symbol_codes_are_skipped(self):
         """Fotolistino C4 (2026-11-27): "-" al posto del codice non abbina un articolo "ZZV--"."""
         dash = self.env['product.template'].create({'name': 'ZZV trattino', 'default_code': 'ZZV--'}).product_variant_id

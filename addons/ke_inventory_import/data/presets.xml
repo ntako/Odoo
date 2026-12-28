@@ -8,6 +8,8 @@
     <function model="inventory.mapping.preset" name="_ke_create_purefishing_pack_preset"/>
     <!-- Trabucco, Tubertini, Lineaeffe, C4 (2026-11-20): creati una volta, poi modificabili. -->
     <function model="inventory.mapping.preset" name="_ke_create_supplier_presets"/>
+    <!-- Confezioni Tubertini (2026-12-28): dopo i preset dei fornitori, che crea "Tubertini (catalogo)". -->
+    <function model="inventory.mapping.preset" name="_ke_create_tubertini_pack_preset"/>
     <!-- Specifiche dalla descrizione (2026-11-28): anche nei preset già esistenti. -->
     <function model="inventory.mapping.preset" name="_ke_add_spec_text_lines"/>
     <!-- C4 (2026-12-01): "MODELLO" sulle righe = durezza o spessore della variante. -->

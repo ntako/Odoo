@@ -324,6 +324,11 @@ Il preset "Pure Fishing EMEA (confezioni)" carica solo queste dal file dell'arri
 "UPC for Case Pack") e cartone ("Carton Quantity", "UPC for Carton"), quantità in pezzi. "Trade Pack Qty" è il
 multiplo d'ordine, non la scatola: il preset del 2026-12-21 la usava e si aggiorna da solo, se non è stato cambiato.
 
+Tubertini (2026-12-28): "Confezione Q.ty" è la scatola in pezzi, con lo stesso EAN del pezzo (il prezzo resta al
+pezzo). Il preset "Tubertini (confezioni)" carica solo le confezioni (codice con "XX" in fondo, riconoscimento anche
+per EAN, marca non toccata); la colonna è anche nel preset "Tubertini (catalogo)" (aggiunta all'update se manca).
+Senza EAN di confezione, in "Arrivo merce" il codice del pezzo chiede "Pezzo o confezione?".
+
 ## Giacenze e costi dal magazzino (2026-11-24)
 
 Modalità **"Giacenze e costi dal magazzino"** (`models/stock_cost.py`), per il file del magazzino
