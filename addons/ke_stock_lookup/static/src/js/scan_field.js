@@ -23,7 +23,12 @@ const MUTE_KEY = "ke_stock_lookup.scan_mute";
 
 export class ScanCodeField extends Component {
     static template = "ke_stock_lookup.ScanCodeField";
-    static props = { ...standardFieldProps, placeholder: { type: String, optional: true } };
+    static props = {
+        ...standardFieldProps,
+        placeholder: { type: String, optional: true },
+        times: { type: Array, optional: true },
+    };
+    static defaultProps = { times: [] };
 
     setup() {
         this.orm = useService("orm");
@@ -49,6 +54,16 @@ export class ScanCodeField extends Component {
             ev.target.value = "";
             this.add(code);
         }
+    }
+
+    /** Moltiplicatore della prossima lettura (campo scan_times della schermata, se c'è). */
+    get currentTimes() {
+        return this.props.record.data.scan_times || 1;
+    }
+
+    /** Pulsante ×N: come scrivere "Nx"; sullo stesso già attivo, "1x" lo toglie. */
+    setTimes(n) {
+        this.add(this.currentTimes === n ? "1x" : `${n}x`);
     }
 
     toggleMute() {
@@ -140,5 +155,6 @@ export class ScanCodeField extends Component {
 registry.category("fields").add("ke_scan_code", {
     component: ScanCodeField,
     supportedTypes: ["char"],
-    extractProps: ({ placeholder }) => ({ placeholder }),
+    // options="{'times': [2, 3, 5, 10]}": pulsanti dei moltiplicatori (solo dove action_scan capisce "5x").
+    extractProps: ({ placeholder, options }) => ({ placeholder, times: options.times || [] }),
 });

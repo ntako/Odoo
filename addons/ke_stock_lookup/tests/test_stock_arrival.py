@@ -238,6 +238,17 @@ class TestStockArrival(TransactionCase):
         self.assertEqual(arrival.pending, 'unknown')
         arrival.action_skip()
 
+    def test_times_buttons(self):
+        """Pulsanti ×N (2026-12-28): mandano "Nx"; toccato di nuovo, "1x" toglie il moltiplicatore."""
+        arrival = self._arrival(self._picking((self.hook, 50, self.hook.uom_id)))
+        self.assertEqual(arrival.action_scan('5x'), 'times')
+        self.assertEqual(arrival.scan_times, 5)
+        self.assertEqual(arrival.action_scan('1x'), 'times')
+        self.assertEqual((arrival.scan_times, arrival.message), (1, 'Moltiplicatore tolto.'))
+        arrival.action_scan('10x')
+        arrival.action_scan(OTHER)
+        self.assertEqual(arrival.line_ids.counted, 10)
+
     def test_times_with_answer(self):
         """Il moltiplicatore resta finché non si risponde, e vale per la risposta."""
         picking = self._picking((self.hook, 50, self.hook.uom_id))

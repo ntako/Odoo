@@ -31,7 +31,8 @@
                     </h1>
                     <group invisible="state != 'draft'">
                         <field name="scan_code" widget="ke_scan_code" nolabel="1" colspan="2"
-                               placeholder="Etichetta del ripiano o codice della merce, poi Invio (5x = 5 volte)"/>
+                               placeholder="Etichetta del ripiano o codice della merce, poi Invio (5x = 5 volte)"
+                               options="{'times': [2, 3, 5, 10]}"/>
                     </group>
                     <div class="alert alert-primary fs-4 d-flex align-items-center gap-3" role="status"
                          invisible="scan_times == 1 or state != 'draft'">

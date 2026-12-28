@@ -1,6 +1,6 @@
 {
     'name': 'KE Cerca merce',
-    'version': '19.0.1.9.0',
+    'version': '19.0.1.10.0',
     'category': 'Inventory/Inventory',
     'summary': 'Dal telefono: codice a barre con la fotocamera, dove sta la merce, giacenza e prezzo',
     'description': """
@@ -50,6 +50,9 @@ Anche "Cerca merce" ha il campo "Codice" delle schermate di lettura: fotocamera,
 "Conta la confezione" la prima volta: le letture seguenti di quel prodotto contano la confezione senza
 chiedere (colonna "Si legge come"). "Era un pezzo" corregge l'ultima lettura e si torna a chiedere. Con
 confezioni diverse sullo stesso modello si propone quella che divide esatti i pezzi che mancano.
+
+Sotto il campo "Codice" di Arrivo merce, Sposta su scaffale e Inventario a scaffale: pulsanti ×2 ×3 ×5 ×10,
+come scrivere "5x" (la prossima lettura conta 5 volte); toccato di nuovo, il moltiplicatore si toglie.
 
 La fotocamera funziona solo sul telefono, con il sito in https.
 """,

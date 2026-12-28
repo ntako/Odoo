@@ -25,7 +25,8 @@
                         <field name="origin" invisible="not origin"/>
                         <field name="scan_code" widget="ke_scan_code" readonly="state != 'draft'"
                                invisible="not picking_id or state != 'draft'"
-                               placeholder="Leggi o scrivi un codice, poi Invio (5x = conta 5 volte)"/>
+                               placeholder="Leggi o scrivi un codice, poi Invio (5x = conta 5 volte)"
+                               options="{'times': [2, 3, 5, 10]}"/>
                     </group>
                     <div class="alert alert-primary fs-4 d-flex align-items-center gap-3" role="status"
                          invisible="scan_times == 1 or state != 'draft'">
