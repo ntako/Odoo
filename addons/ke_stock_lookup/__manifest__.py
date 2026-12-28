@@ -1,6 +1,6 @@
 {
     'name': 'KE Cerca merce',
-    'version': '19.0.1.10.0',
+    'version': '19.0.1.10.1',
     'category': 'Inventory/Inventory',
     'summary': 'Dal telefono: codice a barre con la fotocamera, dove sta la merce, giacenza e prezzo',
     'description': """

@@ -6,7 +6,7 @@
          tengono i loro gruppi. Le sezioni senza voci visibili Odoo le nasconde da solo. -->
     <menuitem id="menu_ke_catalog_root"
               name="Catalogo"
-              web_icon="product,static/description/icon.png"
+              web_icon="ke_product_catalog,static/description/icon.png"
               groups="stock.group_stock_manager,product.group_product_manager"
               sequence="45"/>
 
