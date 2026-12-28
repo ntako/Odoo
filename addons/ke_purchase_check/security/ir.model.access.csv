@@ -1,0 +1,3 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_ke_purchase_check,ke.purchase.check,model_ke_purchase_check,purchase.group_purchase_user,1,1,1,1
+access_ke_purchase_check_line,ke.purchase.check.line,model_ke_purchase_check_line,purchase.group_purchase_user,1,1,1,1

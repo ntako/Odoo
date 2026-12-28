@@ -1,0 +1,151 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Controllo fattura fornitore (2026-12-28). -->
+    <record id="view_ke_purchase_check_form" model="ir.ui.view">
+        <field name="name">ke.purchase.check.form</field>
+        <field name="model">ke.purchase.check</field>
+        <field name="arch" type="xml">
+            <form string="Controllo fattura fornitore">
+                <header>
+                    <button name="action_check" type="object" string="Controlla" class="btn-primary"
+                            invisible="state != 'draft'"/>
+                    <button name="action_check" type="object" string="Rifai il controllo"
+                            invisible="state == 'draft' or bill_state not in (False, 'draft')"/>
+                    <button name="action_create_bill" type="object" string="Crea fattura in bozza" class="btn-primary"
+                            invisible="state != 'checked'"/>
+                    <button name="action_create_bill" type="object" string="Rifai la bozza"
+                            invisible="state != 'billed' or bill_state != 'draft'"/>
+                    <field name="state" widget="statusbar"/>
+                </header>
+                <sheet>
+                    <div class="oe_button_box" name="button_box">
+                        <button name="action_open_bill" type="object" class="oe_stat_button" icon="fa-file-text-o"
+                                invisible="not bill_id">
+                            <div class="o_stat_info">
+                                <span class="o_stat_text">Fattura</span>
+                                <field name="bill_state" class="o_stat_value"/>
+                            </div>
+                        </button>
+                    </div>
+                    <div class="oe_title"><h1><field name="name" readonly="1"/></h1></div>
+                    <group>
+                        <group string="Fattura">
+                            <field name="purchase_id" options="{'no_create': True}" readonly="state != 'draft'"/>
+                            <field name="partner_id"/>
+                            <field name="file" filename="file_name"/>
+                            <field name="file_name" invisible="1"/>
+                            <field name="invoice_ref"/>
+                            <field name="invoice_date"/>
+                        </group>
+                        <group string="Piede della fattura" name="footer">
+                            <field name="currency_id" invisible="1"/>
+                            <field name="amount_lines"/>
+                            <field name="financial_discount_pct"/>
+                            <field name="financial_discount"/>
+                            <field name="transport_cost"/>
+                            <field name="amount_untaxed_expected"/>
+                            <field name="document_untaxed"/>
+                            <field name="document_total"/>
+                            <field name="bill_id" invisible="1"/>
+                            <field name="bill_untaxed" invisible="not bill_id"/>
+                            <field name="bill_total" invisible="not bill_id"/>
+                            <field name="total_difference" invisible="not bill_id or not document_total"
+                                   decoration-danger="total_difference != 0" decoration-success="total_difference == 0"/>
+                        </group>
+                    </group>
+                    <div class="alert alert-info" role="status" invisible="not summary">
+                        <field name="summary" nolabel="1"/>
+                    </div>
+                    <notebook>
+                        <page string="Righe" name="lines">
+                            <field name="line_ids" nolabel="1" readonly="1">
+                                <list decoration-danger="status in ('unknown', 'missing')"
+                                      decoration-warning="status in ('extra', 'not_ordered', 'price')"
+                                      decoration-muted="status in ('pending', 'free')"
+                                      decoration-success="status == 'ok'">
+                                    <field name="currency_id" column_invisible="1"/>
+                                    <field name="status" widget="badge"
+                                           decoration-danger="status in ('unknown', 'missing')"
+                                           decoration-warning="status in ('extra', 'not_ordered', 'price')"
+                                           decoration-success="status == 'ok'"/>
+                                    <field name="code"/>
+                                    <field name="description"/>
+                                    <field name="product_id" optional="show"/>
+                                    <field name="ean" optional="hide"/>
+                                    <field name="match" optional="hide"/>
+                                    <field name="qty_invoice"/>
+                                    <field name="qty_arrived"/>
+                                    <field name="qty_ordered" optional="show"/>
+                                    <field name="price_invoice" optional="show"/>
+                                    <field name="discount_text" optional="show"/>
+                                    <field name="discount_order" optional="show"/>
+                                    <field name="amount_invoice" sum="Totale"/>
+                                    <field name="note"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Impostazioni del file" name="settings">
+                            <group>
+                                <field name="file_format" readonly="state != 'draft'"/>
+                                <field name="code_prefix"/>
+                                <field name="code_suffix"/>
+                            </group>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_ke_purchase_check_list" model="ir.ui.view">
+        <field name="name">ke.purchase.check.list</field>
+        <field name="model">ke.purchase.check</field>
+        <field name="arch" type="xml">
+            <list>
+                <field name="partner_id"/>
+                <field name="invoice_ref"/>
+                <field name="invoice_date"/>
+                <field name="purchase_id"/>
+                <field name="currency_id" column_invisible="1"/>
+                <field name="document_total"/>
+                <field name="problem_count"/>
+                <field name="state" widget="badge" decoration-success="state == 'billed'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="action_ke_purchase_check" model="ir.actions.act_window">
+        <field name="name">Controllo fatture fornitore</field>
+        <field name="res_model">ke.purchase.check</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Nessun controllo</p>
+            <p>Scegli l'ordine d'acquisto, carica il file della fattura e premi "Controlla": vedi cosa manca, cosa è
+                in più e i prezzi diversi; poi crea la fattura in bozza.</p>
+        </field>
+    </record>
+
+    <menuitem id="menu_ke_purchase_check" name="Controllo fatture fornitore"
+              parent="purchase.menu_procurement_management" action="action_ke_purchase_check"
+              groups="purchase.group_purchase_user" sequence="25"/>
+
+    <!-- Sull'ordine d'acquisto: "Controlla fattura" e quanti controlli ha. -->
+    <record id="purchase_order_form_ke_check" model="ir.ui.view">
+        <field name="name">purchase.order.form.ke.check</field>
+        <field name="model">purchase.order</field>
+        <field name="inherit_id" ref="purchase.purchase_order_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <button name="action_ke_invoice_check" type="object" string="Controlla fattura"
+                        invisible="state not in ('purchase', 'done')" groups="purchase.group_purchase_user"/>
+            </xpath>
+            <xpath expr="//div[@name='button_box']" position="inside">
+                <button name="action_ke_invoice_check" type="object" class="oe_stat_button" icon="fa-check-square-o"
+                        invisible="not ke_check_count">
+                    <field name="ke_check_count" widget="statinfo" string="Controlli fattura"/>
+                </button>
+            </xpath>
+        </field>
+    </record>
+</odoo>
