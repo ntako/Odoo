@@ -25,14 +25,15 @@ from ..spec_rules import SPEC_KEYS, parse_spec, render, render_own
 from ..spec_text import specs_from_text
 
 _SIZE = r'(?:XXS|XS|S|M|L|XL|XXL|XXXL|[2-5]XL)'
+# Misura delle egi: sempre con un decimale, come la scrivono marche e fornitori ("#3.0", "S.3,0"; 2026-12-28).
+_EGI_SIZE = re.compile(r'(?:#|N\.?\s*|S\.?\s*)?(\d(?:[.,]\d)?)', re.I)
 # (categoria del sito, specifica, valore ammesso per la parte che cambia, pulizia del valore)
 REMAINDER_RULES = [
     (re.compile(r'/ Ami\b', re.I), 'hook_size',
      re.compile(r'(?:N\.?\s*|#\s*)?(\d{1,2}(?:/0)?)', re.I)),
     (re.compile(r'/ Mulinelli\b', re.I), 'size',
      re.compile(r'(?:S\.?\s*|SIZE\s*|MISURA\s*)?(\d{1,2}[.,]\d{3}|\d{2,5})', re.I)),
-    (re.compile(r'/ Esche artificiali / Egi\b', re.I), 'size',
-     re.compile(r'(?:#|N\.?\s*|S\.?\s*)?(\d(?:[.,]\d)?)', re.I)),
+    (re.compile(r'/ Esche artificiali / Egi\b', re.I), 'size', _EGI_SIZE),
     (re.compile(r'/ Minuteria\b', re.I), 'size',
      re.compile(r'(?:N\.?\s*|#\s*|SZ\.?\s*)?(\d{1,2}(?:/0)?)', re.I)),
     (re.compile(r'Abbigliamento|Guanti|calzature|Subacquea', re.I), 'size',
@@ -106,13 +107,29 @@ def buoyancy_split(parts):
     return (buoys, rests) if len(set(buoys)) > 1 else None
 
 
-def remainder_specs(categ, labels, parts=None):
+# Anelli e perline (2026-12-28): il numero è il diametro in mm ("ANELLINE TAGL. INOX DIAM.MM" 5–10, perline
+# luminose 5–12), non una misura. Solo nella minuteria, se lo dice il nome o la categoria è Perline.
+_MM_NAME = re.compile(r'\bdiam\b|\bdiam\.|ø|\bperlin[ae]\b|\bbeads?\b', re.I)
+_MM_VALUE = re.compile(r'(\d{1,2}(?:[.,]\d)?)\s*(?:mm)?', re.I)
+_MINUTERIA = re.compile(r'/ Minuteria\b', re.I)
+_PERLINE = re.compile(r'/ Perline\b', re.I)
+
+
+def bead_diameter(value):
+    """Spec del diametro di anelli e perline (da 1 a 30 mm): oltre il limite dei fili (3 mm)."""
+    number = float(value.replace(',', '.'))
+    return ('num', number, 'mm', 1) if 1 <= number <= 30 else None
+
+
+def remainder_specs(categ, labels, parts=None, name=''):
     """[codice, [valore per etichetta]] della parte che cambia, se la regola vale per tutte; altrimenti None."""
     parts = remainders(labels) if parts is None else parts
     if not parts or not all(parts) or len(set(p.casefold() for p in parts)) < 2:
         return None
     # Prima le taglie (S/M/L sono anche parole: "Seika Mangianza S, M, L" non sono colori).
     rules = [('size', _SIZE_ANYWHERE)]
+    if _MINUTERIA.search(categ or '') and (_PERLINE.search(categ or '') or _MM_NAME.search(name or '')):
+        rules.append(('diameter', _MM_VALUE))
     rules += [(code, rx) for categ_rx, code, rx in REMAINDER_RULES if categ_rx.search(categ or '')]
     for code, rx in rules:
         values = []
@@ -122,7 +139,14 @@ def remainder_specs(categ, labels, parts=None):
                 break
             value = m.group(1).strip()
             # "01" → "1" (ami, girelle); "1/0" e "0,5" restano.
-            values.append(value.lstrip('0') if re.fullmatch(r'0+\d+', value) else value)
+            value = value.lstrip('0') if re.fullmatch(r'0+\d+', value) else value
+            if rx is _EGI_SIZE:
+                # "3" → "3,0", "3.5" → "3,5": altrimenti "3" e "3,0" sono due valori nel filtro del sito.
+                whole, _, dec = value.replace('.', ',').partition(',')
+                value = f'{whole},{dec or 0}'
+            elif code == 'diameter':
+                value = re.sub(r'^(\d+)[.,]0$', r'\1', value)
+            values.append(value)
         else:
             return code, values
     return None
@@ -175,13 +199,13 @@ class ProductTemplate(models.Model):
         if split:
             buoys, parts = split
             extras.append(('buoyancy', buoys))
-        extra = remainder_specs(categ, None, parts=parts)
+        extra = remainder_specs(categ, None, parts=parts, name=self.name)
         if extra:
             extras.append(extra)
         for code, values in extras:
             for variant, value in zip(labels, values):
                 if code not in found[variant]:
-                    spec = parse_spec(code, [value], 'en_GB')
+                    spec = bead_diameter(value) if code == 'diameter' else parse_spec(code, [value], 'en_GB')
                     if spec:
                         found[variant][code] = spec
         return {v: s for v, s in found.items() if s}

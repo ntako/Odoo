@@ -133,6 +133,19 @@ class TestSpecsFromVariantNames(TransactionCase):
         self.assertIsNone(remainder_specs('Pesca / Mulinelli', ['4500', '4500 SPARE SPOOL', '5500']),
                           'mulinelli e bobine mescolati: niente')
 
+    def test_rings_and_beads_diameter(self):
+        """Anelli e perline (2026-12-28): il numero è il diametro in mm; egi sempre "3,0"."""
+        from odoo.addons.ke_product_catalog.models.product_family_spec_names import bead_diameter, remainder_specs
+        self.assertEqual(remainder_specs('Pesca / Minuteria / Split ring', ['5', '6', '10'],
+                                         name='Lineaeffe ANELLINE TAGL. INOX DIAM.MM'), ('diameter', ['5', '6', '10']))
+        self.assertEqual(remainder_specs('Pesca / Minuteria / Perline', ['10', '12', '7']), ('diameter', ['10', '12', '7']))
+        self.assertEqual(remainder_specs('Pesca / Minuteria / Girelle', ['4', '6', '2/0'], name='LF SC.X144P.GIR.'),
+                         ('size', ['4', '6', '2/0']), 'girelle: misura')
+        self.assertEqual(bead_diameter('5'), ('num', 5.0, 'mm', 1))
+        self.assertEqual(remainder_specs('Pesca / Esche artificiali / Egi', ['2,5', '3', '3.5']),
+                         ('size', ['2,5', '3,0', '3,5']), 'egi sempre con un decimale')
+        self.assertEqual(remainder_specs('Pesca / Esche artificiali / Egi', ['S.2,5', 'S.3,0']), ('size', ['2,5', '3,0']))
+
     def test_buoyancy_out_of_color(self):
         """Trabucco R.PRO (2026-12-23): "HRH F", "S PRH" → colore HRH/PRH e galleggiamento a parte."""
         from odoo.addons.ke_product_catalog.models.product_family_spec_names import (

@@ -289,6 +289,9 @@ su PrestaShop un menu a tendina per attributo.
   ha una sigla F, S, SS o SP accanto al colore e le sigle non sono tutte uguali (Trabucco R.PRO Assassin "HRH F" /
   "S PRH", Acciuga "BLUE SARDINE S" / "IWASHI F"), la sigla diventa Galleggiamento e il colore resta "HRH". Una
   sigla da sola resta il colore ("S" tra "HSP", "BLK" nel Blaster F).
+- **Anelli, perline, egi** (2026-12-28, 19.0.1.65.0): nella minuteria, se il nome dice "DIAM"/"Ø"/perline o la
+  categoria è Perline, il numero che cambia è il **Diametro** in mm (Lineaeffe Anelline "DIAM.MM" 5–10 → "5 mm").
+  Le misure delle egi sempre con un decimale, come le scrivono marche e fornitori: "3" → "3,0", "3.5" → "3,5".
 - **Gusto** (2026-12-23): la specifica "scent" si chiama Gusto in italiano (Sabor in spagnolo), anche l'attributo.
 - **Cambia attributo** (Magazzino → Configurazione, o dalla lista prodotti): un attributo Amazon ("Colore",
   "Taglia", "Stile") diventa quello di una specifica (Colore, Peso, Gusto…), con i valori passati dalle sue regole
