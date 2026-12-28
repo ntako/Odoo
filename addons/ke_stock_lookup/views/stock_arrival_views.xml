@@ -19,6 +19,7 @@
                     <field name="last_pack" invisible="1"/>
                     <field name="pending" invisible="1"/>
                     <field name="scan_times" invisible="1"/>
+                    <field name="read_as" invisible="1"/>
                     <group>
                         <field name="picking_id" readonly="id" options="{'no_create': True}"/>
                         <field name="partner_id" invisible="not partner_id"/>
@@ -26,11 +27,11 @@
                         <field name="scan_code" widget="ke_scan_code" readonly="state != 'draft'"
                                invisible="not picking_id or state != 'draft'"
                                placeholder="Leggi o scrivi un codice, poi Invio (5x = conta 5 volte)"
-                               options="{'times': [2, 3, 5, 10]}"/>
+                               options="{'times': [2, 3, 5, 10], 'read_as': true}"/>
                     </group>
                     <div class="alert alert-primary fs-4 d-flex align-items-center gap-3" role="status"
                          invisible="scan_times == 1 or state != 'draft'">
-                        <span>Prossima lettura × <field name="scan_times" nolabel="1" class="fw-bold"/></span>
+                        <span>Ogni lettura × <field name="scan_times" nolabel="1" class="fw-bold"/></span>
                         <button name="action_reset_times" type="object" string="Togli" class="btn-secondary"/>
                     </div>
                     <div role="status" invisible="not message or not message_ok"

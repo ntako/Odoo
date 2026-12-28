@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Etichetta EAN 40x30 mm (2026-12-28): stesso rotolo delle etichette FNSKU (GK420t, ZD411). Formato carta
+         copiato da ke_amazon_sync.paperformat_amazon_fba_label (questo modulo non dipende da Amazon), con le stesse
+         impostazioni trovate sulle Zebra vere: Portrait (Landscape ruota le misure), margini a zero, smart
+         shrinking spento (1 mm di CSS = 1 mm stampato), dpi scritto a 0 (con 203 il contenuto restava piccolo). -->
+    <record id="paperformat_ean_label" model="report.paperformat">
+        <field name="name">Etichetta EAN (40x30mm)</field>
+        <field name="default" eval="False"/>
+        <field name="format">custom</field>
+        <field name="page_height">30</field>
+        <field name="page_width">40</field>
+        <field name="orientation">Portrait</field>
+        <field name="margin_top">0</field>
+        <field name="margin_bottom">0</field>
+        <field name="margin_left">0</field>
+        <field name="margin_right">0</field>
+        <field name="disable_shrinking" eval="True"/>
+        <field name="header_line" eval="False"/>
+        <field name="header_spacing">0</field>
+        <field name="dpi">0</field>
+    </record>
+
+    <!-- Contenuto di un'etichetta, 40x29,8 mm (29,8: alta esattamente come la pagina può dare una pagina vuota in
+         più). Usato dal PDF e dall'anteprima della finestra. Niente flex: il WebKit di wkhtmltopdf è vecchio. -->
+    <template id="ean_label_body">
+        <div style="width:40mm;height:29.8mm;padding:1.5mm 1.5mm 1mm;-webkit-box-sizing:border-box;box-sizing:border-box;font-family:Arial,sans-serif;color:#000;background:#fff;overflow:hidden;">
+            <div style="font-size:2.9mm;font-weight:bold;line-height:1.15;height:6.6mm;margin-bottom:0.1mm;overflow:hidden;">
+                <t t-esc="label['name']"/>
+            </div>
+            <div style="font-size:2.6mm;line-height:1.2;height:3.1mm;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                <t t-esc="' · '.join(x for x in (label['variant'], label['pack']) if x)"/>
+            </div>
+            <div style="font-size:2.8mm;line-height:1.2;height:3.4mm;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                <t t-if="label['code']">Cod. <b t-esc="label['code']"/></t>
+            </div>
+            <div style="height:9mm;margin-top:0.6mm;">
+                <t t-out="label['svg']"/>
+            </div>
+            <div style="text-align:center;font-size:2.8mm;letter-spacing:0.3mm;line-height:1.2;">
+                <t t-esc="label['barcode']"/>
+            </div>
+        </div>
+    </template>
+
+    <!-- Documento scritto a mano, non con web.html_container: quello carica fogli di stile per URL, e quando
+         wkhtmltopdf non raggiunge il server il testo esce corrotto ("Sbirulino®" → "SbirulinoÂ®"), come trovato
+         sull'etichetta FNSKU. Serve solo il tag <main>. -->
+    <template id="report_ean_label_document">&lt;!DOCTYPE html&gt;
+        <html>
+            <head>
+                <meta charset="utf-8"/>
+            </head>
+            <body>
+                <main>
+                    <style>html, body { margin: 0; padding: 0; }</style>
+                    <t t-foreach="docs" t-as="o">
+                        <t t-set="labels" t-value="o._labels()"/>
+                        <t t-foreach="labels" t-as="label">
+                            <!-- Un'etichetta per pagina, senza pagina vuota in coda. -->
+                            <div t-attf-style="page-break-inside:avoid;#{'page-break-after:always;' if not (label_last and o_last) else ''}">
+                                <t t-call="ke_stock_lookup.ean_label_body"/>
+                            </div>
+                        </t>
+                    </t>
+                </main>
+            </body>
+        </html>
+    </template>
+
+    <record id="action_report_ean_label" model="ir.actions.report">
+        <field name="name">Etichetta EAN</field>
+        <field name="model">ke.stock.ean.label</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">ke_stock_lookup.report_ean_label_document</field>
+        <field name="report_file">ean_label</field>
+        <field name="paperformat_id" ref="paperformat_ean_label"/>
+        <field name="binding_model_id" eval="False"/>
+        <field name="print_report_name">'Etichetta EAN - %s' % (object.product_id.default_code or object.product_id.name)</field>
+    </record>
+</odoo>

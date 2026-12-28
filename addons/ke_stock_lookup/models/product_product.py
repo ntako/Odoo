@@ -3,8 +3,22 @@ from odoo import api, models
 from ..services.stock_lookup import find_products
 
 
+class ProductTemplate(models.Model):
+    _inherit = 'product.template'
+
+    def action_ke_ean_label(self):
+        """"Etichetta EAN" sulla scheda del prodotto (2026-12-28)."""
+        self.ensure_one()
+        return self.env['ke.stock.ean.label']._open(self)
+
+
 class ProductProduct(models.Model):
     _inherit = 'product.product'
+
+    def action_ke_ean_label(self):
+        """"Etichetta EAN" sulla scheda della variante (2026-12-28)."""
+        self.ensure_one()
+        return self.env['ke.stock.ean.label']._open(self.product_tmpl_id, self)
 
     @api.model
     def name_search(self, name='', domain=None, operator='ilike', limit=100):

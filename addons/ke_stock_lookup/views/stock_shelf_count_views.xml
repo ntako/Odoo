@@ -21,6 +21,7 @@
                     <field name="last_line_id" invisible="1"/>
                     <field name="pending" invisible="1"/>
                     <field name="scan_times" invisible="1"/>
+                    <field name="read_as" invisible="1"/>
                     <field name="location_ids" invisible="1"/>
                     <div class="alert alert-info fs-4" role="status" invisible="location_id or state != 'draft'">
                         Leggi l'etichetta del ripiano (per esempio S12-01-3R), poi tutta la merce che c'è.
@@ -32,11 +33,11 @@
                     <group invisible="state != 'draft'">
                         <field name="scan_code" widget="ke_scan_code" nolabel="1" colspan="2"
                                placeholder="Etichetta del ripiano o codice della merce, poi Invio (5x = 5 volte)"
-                               options="{'times': [2, 3, 5, 10]}"/>
+                               options="{'times': [2, 3, 5, 10], 'read_as': true}"/>
                     </group>
                     <div class="alert alert-primary fs-4 d-flex align-items-center gap-3" role="status"
                          invisible="scan_times == 1 or state != 'draft'">
-                        <span>Prossima lettura × <field name="scan_times" nolabel="1" class="fw-bold"/></span>
+                        <span>Ogni lettura × <field name="scan_times" nolabel="1" class="fw-bold"/></span>
                         <button name="action_reset_times" type="object" string="Togli" class="btn-secondary"/>
                     </div>
                     <div role="status" invisible="not message or not message_ok"

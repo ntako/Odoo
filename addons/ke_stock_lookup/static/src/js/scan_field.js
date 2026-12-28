@@ -27,8 +27,15 @@ export class ScanCodeField extends Component {
         ...standardFieldProps,
         placeholder: { type: String, optional: true },
         times: { type: Array, optional: true },
+        readAs: { type: Boolean, optional: true },
     };
-    static defaultProps = { times: [] };
+    static defaultProps = { times: [], readAs: false };
+    // "Leggo" (2026-12-28): pezzo o confezione detto prima, per tutte le letture (campo read_as della schermata).
+    static READ_AS = [
+        ["ask", "Chiedi", "Pezzo o confezione? lo chiede a ogni lettura"],
+        ["piece", "Pezzi", "L'EAN del pezzo conta sempre 1 pezzo"],
+        ["pack", "Confezioni", "L'EAN del pezzo conta sempre la confezione"],
+    ];
 
     setup() {
         this.orm = useService("orm");
@@ -61,7 +68,21 @@ export class ScanCodeField extends Component {
         return this.props.record.data.scan_times || 1;
     }
 
-    /** Pulsante ×N: come scrivere "Nx"; sullo stesso già attivo, "1x" lo toglie. */
+    get readAsChoices() {
+        return ScanCodeField.READ_AS;
+    }
+
+    get currentReadAs() {
+        return this.props.record.data.read_as || "ask";
+    }
+
+    /** Pulsante "Leggo": si salva con la lettura seguente; il fuoco torna al campo per il lettore. */
+    async setReadAs(value) {
+        await this.props.record.update({ read_as: value });
+        this.focus();
+    }
+
+    /** Pulsante ×N: come scrivere "Nx" (resta per tutte le letture); sullo stesso già attivo, "1x" lo toglie. */
     setTimes(n) {
         this.add(this.currentTimes === n ? "1x" : `${n}x`);
     }
@@ -156,5 +177,10 @@ registry.category("fields").add("ke_scan_code", {
     component: ScanCodeField,
     supportedTypes: ["char"],
     // options="{'times': [2, 3, 5, 10]}": pulsanti dei moltiplicatori (solo dove action_scan capisce "5x").
-    extractProps: ({ placeholder, options }) => ({ placeholder, times: options.times || [] }),
+    // options="{'read_as': true}": pulsanti "Leggo: Chiedi / Pezzi / Confezioni" (campo read_as nella schermata).
+    extractProps: ({ placeholder, options }) => ({
+        placeholder,
+        times: options.times || [],
+        readAs: Boolean(options.read_as),
+    }),
 });

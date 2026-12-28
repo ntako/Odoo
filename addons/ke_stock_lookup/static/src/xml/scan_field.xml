@@ -12,12 +12,23 @@
                 <i t-att-class="state.mute ? 'fa fa-volume-off' : 'fa fa-volume-up'" role="img" aria-label="Suoni"/>
             </button>
         </div>
-        <!-- Moltiplicatori rapidi (2026-12-28): come scrivere "5x"; toccato di nuovo, si toglie. -->
+        <!-- "Leggo" (2026-12-28): che cosa conta l'EAN del pezzo che è anche quello della confezione. -->
+        <div t-if="props.readAs" class="d-flex gap-2 mt-2 align-items-center">
+            <span class="text-muted">Leggo</span>
+            <t t-foreach="readAsChoices" t-as="choice" t-key="choice[0]">
+                <button type="button" t-on-click="() => this.setReadAs(choice[0])" t-att-title="choice[2]"
+                        t-att-class="'btn btn-lg flex-fill ' + (currentReadAs === choice[0] ? 'btn-primary' : 'btn-outline-primary')">
+                    <t t-esc="choice[1]"/>
+                </button>
+            </t>
+        </div>
+        <!-- Moltiplicatori rapidi (2026-12-28): come scrivere "5x", restano per tutte le letture; toccato di nuovo,
+             si toglie. -->
         <div t-if="props.times.length" class="d-flex gap-2 mt-2">
             <t t-foreach="props.times" t-as="n" t-key="n">
                 <button type="button" t-on-click="() => this.setTimes(n)"
                         t-att-class="'btn btn-lg flex-fill ' + (currentTimes === n ? 'btn-primary' : 'btn-outline-primary')"
-                        t-att-title="currentTimes === n ? 'Togli il moltiplicatore' : 'La prossima lettura conta ' + n + ' volte'">
+                        t-att-title="currentTimes === n ? 'Togli il moltiplicatore' : 'Ogni lettura conta ' + n + ' volte, finché non lo togli'">
                     ×<t t-esc="n"/>
                 </button>
             </t>

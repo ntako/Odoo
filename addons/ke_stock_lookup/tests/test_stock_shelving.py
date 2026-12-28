@@ -62,6 +62,8 @@ class TestStockShelving(ShelfCase):
         s.action_undo()
         self.assertEqual(s.line_ids.counted, 18)
         self.assertEqual(s.action_scan('ZZS01-01-2'), 'times')
+        self.assertEqual(s.scan_times, 5, 'il moltiplicatore resta anche cambiando ubicazione (2026-12-28)')
+        s.action_reset_times()
         self.assertEqual(s.action_scan(OTHER), 'ok')
         s.line_ids.filtered(lambda l: l.product_id == self.hook).counted = 5
         self.assertEqual(self.shelving.action_open_scan()['res_id'], s.id, 'la lettura aperta si riprende')
@@ -78,6 +80,20 @@ class TestStockShelving(ShelfCase):
         with self.assertRaises(UserError):
             s.action_scan(PIECE)
         self.assertNotEqual(self.env['ke.stock.shelving'].action_open_scan()['res_id'], s.id)
+
+    def test_read_as(self):
+        """"Leggo" (2026-12-28): con Confezioni l'EAN del pezzo conta la confezione, con Pezzi un pezzo."""
+        self.line.product_uom_ids.unlink()
+        s = self.shelving
+        s.action_scan('ZZS01-01-1')
+        self.assertEqual(s.action_scan(PIECE), 'ask')
+        s.action_skip()
+        s.read_as = 'pack'
+        self.assertEqual(s.action_scan(PIECE), 'ok')
+        self.assertIn('come confezione da 10', s.message)
+        s.read_as = 'piece'
+        self.assertEqual(s.action_scan(PIECE), 'ok')
+        self.assertEqual(s.line_ids.counted, 11)
 
     def test_root_and_unknown(self):
         s = self.shelving

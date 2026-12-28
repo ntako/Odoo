@@ -218,7 +218,8 @@ class TestStockArrival(TransactionCase):
         self.assertEqual(arrival.action_scan('3x'), 'times')
         self.assertEqual(arrival.scan_times, 3)
         self.assertEqual(arrival.action_scan(PACK), 'ok')
-        self.assertEqual((self._counts(arrival)[self.line][1], arrival.scan_times), (30, 1), '3 confezioni da 10')
+        self.assertEqual((self._counts(arrival)[self.line][1], arrival.scan_times), (30, 3),
+                         '3 confezioni da 10; il moltiplicatore resta (2026-12-28)')
         self.assertIn('+30 (3 × 10)', arrival.message)
         arrival.action_undo()
         self.assertEqual(self._counts(arrival)[self.line][1], 0, 'si annulla tutta la lettura')
@@ -254,14 +255,41 @@ class TestStockArrival(TransactionCase):
         picking = self._picking((self.hook, 50, self.hook.uom_id))
         arrival = self._arrival(picking)
         arrival.action_scan('4x' + NEW)
-        self.assertEqual((arrival.pending, arrival.scan_times), ('unknown', 4))
+        self.assertEqual((arrival.pending, arrival.times_once, arrival.scan_times), ('unknown', 4, 1),
+                         'insieme al codice: solo per questa lettura')
         self.assertEqual(arrival.action_scan('2x'), 'ask', 'prima si risponde')
         arrival.write({'pending_product_id': self.hook.id, 'pending_pieces': 10})
         arrival.action_register()
-        self.assertEqual((arrival.line_ids.counted, arrival.scan_times), (40, 1))
+        self.assertEqual((arrival.line_ids.counted, arrival.times_once), (40, 0))
+        arrival.action_scan('2x')
         arrival.action_scan('3x' + NEW + '9')
         arrival.action_skip()
-        self.assertEqual(arrival.scan_times, 1, '"Non contare" toglie anche il moltiplicatore')
+        self.assertEqual((arrival.times_once, arrival.scan_times), (0, 2), '"Non contare" lascia quello fisso')
+        arrival.action_scan(OTHER)
+        self.assertEqual(arrival.line_ids.counted, 42)
+
+    def test_read_as(self):
+        """"Leggo" (2026-12-28): Pezzi o Confezioni valgono per tutte le letture, senza chiedere."""
+        self.line.product_uom_ids.unlink()
+        arrival = self._arrival(self._picking((self.line, 60, self.line.uom_id), (self.hook, 5, self.hook.uom_id)))
+        arrival.read_as = 'piece'
+        self.assertEqual(arrival.action_scan(PIECE), 'ok')
+        self.assertEqual(self._counts(arrival)[self.line][1], 1)
+        arrival.read_as = 'pack'
+        arrival.action_scan('2x')
+        self.assertEqual(arrival.action_scan(PIECE), 'ok')
+        self.assertEqual(arrival.action_scan(PIECE), 'ok')
+        self.assertEqual(self._counts(arrival)[self.line][1], 41, '1 + 2 × 2 confezioni da 10')
+        self.assertIn('come confezione da 10', arrival.message)
+        self.assertFalse(arrival.line_ids.filtered(lambda l: l.product_id == self.line).pack_uom_id,
+                         'con "Leggo: Confezioni" la riga non ricorda: tornando a Chiedi, si chiede')
+        arrival.action_was_piece()
+        self.assertEqual(self._counts(arrival)[self.line][1], 23)
+        self.assertEqual(arrival.action_scan(OTHER), 'warn', 'gli ami non hanno confezioni')
+        self.assertIn('NON ha confezioni', arrival.message)
+        self.assertEqual(self._counts(arrival)[self.hook][1], 2)
+        arrival.read_as = 'ask'
+        self.assertEqual(arrival.action_scan(PIECE), 'ask')
 
     def test_not_ordered_warns(self):
         arrival = self._arrival(self._picking((self.hook, 1, self.hook.uom_id)))

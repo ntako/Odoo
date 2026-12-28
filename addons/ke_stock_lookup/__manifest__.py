@@ -1,6 +1,6 @@
 {
     'name': 'KE Cerca merce',
-    'version': '19.0.1.10.1',
+    'version': '19.0.1.11.0',
     'category': 'Inventory/Inventory',
     'summary': 'Dal telefono: codice a barre con la fotocamera, dove sta la merce, giacenza e prezzo',
     'description': """
@@ -52,7 +52,16 @@ chiedere (colonna "Si legge come"). "Era un pezzo" corregge l'ultima lettura e s
 confezioni diverse sullo stesso modello si propone quella che divide esatti i pezzi che mancano.
 
 Sotto il campo "Codice" di Arrivo merce, Sposta su scaffale e Inventario a scaffale: pulsanti ×2 ×3 ×5 ×10,
-come scrivere "5x" (la prossima lettura conta 5 volte); toccato di nuovo, il moltiplicatore si toglie.
+come scrivere "5x" da solo; toccato di nuovo, il moltiplicatore si toglie. Dal 2026-12-28 il moltiplicatore
+resta per tutte le letture (anche cambiando ubicazione) finché non lo si toglie; "5x" scritto insieme al
+codice vale solo per quella lettura. "Leggo: Chiedi / Pezzi / Confezioni" sotto il campo: con Pezzi o
+Confezioni l'EAN del pezzo che è anche quello della confezione si conta così, senza chiedere; con
+Confezioni un prodotto senza confezioni si conta come pezzo, con l'avviso.
+
+"Etichetta EAN" sulla scheda prodotto (2026-12-28): per rimettere l'etichetta a un pezzo o a una
+confezione arrivati con il codice rovinato. 40x30 mm, il rotolo delle etichette FNSKU: nome, variante,
+codice del produttore (il codice interno senza il prefisso del fornitore) e codice a barre. Senza EAN, o
+con un EAN dalla cifra di controllo sbagliata, non si stampa.
 
 La fotocamera funziona solo sul telefono, con il sito in https.
 """,
@@ -64,6 +73,8 @@ La fotocamera funziona solo sul telefono, con il sito in https.
         'views/stock_arrival_views.xml',
         'views/stock_shelving_views.xml',
         'views/stock_shelf_count_views.xml',
+        'report/ean_label_report.xml',
+        'views/ean_label_views.xml',
     ],
     'assets': {
         'web.assets_backend': [

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- "Etichetta EAN" sulla scheda prodotto (2026-12-28): per rimettere l'etichetta a un pezzo o a una confezione
+         arrivati con il codice rovinato. Nei pulsanti in alto: la scheda prodotto di Odoo 19 non ha l'intestazione.
+         La vista comune vale per il modello e per la variante. -->
+    <record id="product_template_form_ke_ean_label" model="ir.ui.view">
+        <field name="name">product.template.form.ke.ean.label</field>
+        <field name="model">product.template</field>
+        <field name="inherit_id" ref="product.product_template_form_view"/>
+        <field name="arch" type="xml">
+            <xpath expr="//div[@name='button_box']" position="inside">
+                <button name="action_ke_ean_label" type="object" class="oe_stat_button" icon="fa-barcode"
+                        string="Etichetta EAN" groups="stock.group_stock_user"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_ke_stock_ean_label_form" model="ir.ui.view">
+        <field name="name">ke.stock.ean.label.form</field>
+        <field name="model">ke.stock.ean.label</field>
+        <field name="arch" type="xml">
+            <form string="Stampa etichetta EAN">
+                <field name="product_tmpl_id" invisible="1"/>
+                <field name="variant_count" invisible="1"/>
+                <field name="pack_count" invisible="1"/>
+                <group>
+                    <field name="product_id" invisible="variant_count &lt;= 1" options="{'no_create': True}"/>
+                    <field name="pack_id" invisible="not pack_count" placeholder="Pezzo"
+                           options="{'no_create': True, 'no_open': True}"/>
+                    <field name="copies"/>
+                </group>
+                <div class="alert alert-warning" role="alert" invisible="not warning">
+                    <field name="warning" nolabel="1"/>
+                </div>
+                <div invisible="warning" class="d-inline-block border shadow-sm">
+                    <field name="preview" nolabel="1" readonly="1"/>
+                </div>
+                <p class="text-muted mt-2" invisible="warning">40x30 mm, il rotolo delle etichette FNSKU: si apre il
+                    PDF, da stampare sulla Zebra.</p>
+                <footer>
+                    <button name="action_print" type="object" string="Stampa" class="btn-primary"
+                            invisible="warning"/>
+                    <button string="Chiudi" special="cancel" class="btn-secondary"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

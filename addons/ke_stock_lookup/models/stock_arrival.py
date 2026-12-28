@@ -29,7 +29,13 @@ class StockArrival(models.Model):
     last_times = fields.Integer(readonly=True, default=1)
     last_pack = fields.Boolean(readonly=True, help='L\'ultima lettura è un EAN del pezzo contato come confezione.')
     scan_times = fields.Integer('Moltiplicatore', default=1, readonly=True,
-                                help='"5x" e poi il codice: la lettura conta 5 volte (5 pezzi o 5 confezioni).')
+                                help='"5x" o il pulsante ×5: ogni lettura conta 5 volte (5 pezzi o 5 confezioni), '
+                                     'finché non lo si toglie.')
+    times_once = fields.Integer(readonly=True, help='"5x" insieme al codice: solo per quella lettura (e la sua '
+                                                    'risposta), poi torna il moltiplicatore fisso.')
+    read_as = fields.Selection(svc.READ_AS, 'Leggo', default='ask', required=True,
+                               help='Per l\'EAN del pezzo che è anche quello della confezione: Chiedi ogni volta, '
+                                    'oppure conta sempre Pezzi o sempre Confezioni.')
 
     # Lettura in sospeso: serve una risposta prima di contarla.
     pending = fields.Selection([('pack', 'Pezzo o confezione?'), ('many', 'Più prodotti con questo codice'),
@@ -99,20 +105,29 @@ class StockArrival(models.Model):
                 self.write({'message_ok': False, 'scan_times': 1,
                             'message': f'Moltiplicatore da 1 a {svc.MAX_TIMES}: scrivi per esempio "5x".'})
                 return 'ask'
-            self.scan_times = times
-            if not code:
-                # Con × N lo dice già il riquadro del moltiplicatore.
+            if code:
+                self.times_once = times
+            else:
+                # Da solo (o il pulsante ×N): resta per tutte le letture (2026-12-28). Con × N lo dice il riquadro.
+                self.scan_times = times
                 self.write({'message_ok': True, 'message': False if times > 1 else 'Moltiplicatore tolto.'})
                 return 'times'
         kind, products, qty = svc.resolve(self.env, code, self.line_ids.product_id)
         if kind == 'ok':
-            return self._count(products, qty)
+            return self._count(products, qty, no_pack=self.read_as == 'pack' and qty == 1)
         line = self._line(products) if kind == 'pack' else self.line_ids.browse()
-        if line.pack_uom_id and line.pack_uom_id in svc.packs_without_ean(products):
-            # Già detto "confezione" per questo prodotto in questa conta (2026-12-28): non si richiede.
-            return self._count(products, svc.pieces(line.pack_uom_id, products), pack=line.pack_uom_id)
-        product = products if kind == 'pack' else products.browse()
         left = max(line.expected - line.counted, 0.0) or line.expected
+        remembered = line.pack_uom_id if line.pack_uom_id in svc.packs_without_ean(products) else None
+        if kind == 'pack' and self.read_as == 'piece':
+            return self._count(products, 1.0)
+        if kind == 'pack' and self.read_as == 'pack':
+            # "Leggo: Confezioni" (2026-12-28): la confezione già detta per il prodotto, se no quella proposta.
+            uom = remembered or svc.guess_pack(products, left)
+            return self._count(products, svc.pieces(uom, products), pack=uom, remember=False)
+        if remembered:
+            # Già detto "confezione" per questo prodotto in questa conta (2026-12-28): non si richiede.
+            return self._count(products, svc.pieces(remembered, products), pack=remembered)
+        product = products if kind == 'pack' else products.browse()
         self.write({'pending': kind, 'pending_code': code, 'pending_product_id': product.id, 'pending_pieces': 1,
                     'pending_uom_id': svc.guess_pack(product, left).id, 'message': False})
         return 'ask'
@@ -120,31 +135,35 @@ class StockArrival(models.Model):
     def _line(self, product):
         return self.line_ids.filtered(lambda l: l.product_id == product)[:1]
 
-    def _count(self, product, qty, pack=None):
+    def _count(self, product, qty, pack=None, remember=True, no_pack=False):
         """
-        Conta 'qty' pezzi per il moltiplicatore, che poi torna a 1. Restituisce 'ok' o 'warn'. 'pack': l'EAN del
-        pezzo contato come quella confezione, che la riga ricorda per le letture successive.
+        Conta 'qty' pezzi per il moltiplicatore, che resta per le letture seguenti (2026-12-28). Restituisce 'ok' o
+        'warn'. 'pack': l'EAN del pezzo contato come quella confezione, che la riga ricorda per le letture
+        successive (se 'remember': non con "Leggo: Confezioni", che vale già per tutte). 'no_pack': con "Leggo:
+        Confezioni" un prodotto senza confezioni, contato come pezzo e segnalato.
         """
-        times = max(self.scan_times, 1)
+        times = max(self.times_once or self.scan_times, 1)
         total = qty * times
         line = self._line(product)
         if not line:
             line = self.env['ke.stock.arrival.line'].create({'arrival_id': self.id, 'product_id': product.id})
         line.counted += total
-        if pack:
+        if pack and remember:
             line.pack_uom_id = pack
         how = f'+{total:g} ({times} × {qty:g})' if times > 1 else f'+{total:g}'
         if pack:
             how += f' come {pack.name.lower()}'
+        message = svc.count_message(how, product, line.counted, line.expected)
+        if no_pack:
+            message = {'message_ok': False, 'message': message['message'] + svc.NO_PACK_NOTE}
         self.write({'last_line_id': line.id, 'last_qty': total, 'last_times': times, 'last_pack': bool(pack),
-                    'scan_times': 1, **self._no_pending(),
-                    **svc.count_message(how, product, line.counted, line.expected)})
+                    **self._no_pending(), **message})
         return 'ok' if self.message_ok else 'warn'
 
     @api.model
     def _no_pending(self):
         return {'pending': False, 'pending_code': False, 'pending_product_id': False, 'pending_uom_id': False,
-                'pending_pieces': 1}
+                'pending_pieces': 1, 'times_once': 0}
 
     def action_count_piece(self):
         self._check_pending(('pack', 'many'))
@@ -180,8 +199,7 @@ class StockArrival(models.Model):
 
     def action_skip(self):
         self._check_open()
-        self.write({'message': f'{self.pending_code}: non contato.', 'message_ok': False, 'scan_times': 1,
-                    **self._no_pending()})
+        self.write({'message': f'{self.pending_code}: non contato.', 'message_ok': False, **self._no_pending()})
 
     def action_reset_times(self):
         self._check_open()

@@ -20,6 +20,7 @@
                     <field name="last_line_id" invisible="1"/>
                     <field name="pending" invisible="1"/>
                     <field name="scan_times" invisible="1"/>
+                    <field name="read_as" invisible="1"/>
                     <div invisible="not picking_id" class="mb-2">
                         <span class="text-muted">Metti a posto il ricevimento </span>
                         <field name="picking_id" readonly="1" class="fw-bold"/>
@@ -33,11 +34,11 @@
                     <group invisible="state != 'draft'">
                         <field name="scan_code" widget="ke_scan_code" nolabel="1" colspan="2"
                                placeholder="Etichetta dell'ubicazione o codice della merce, poi Invio (5x = 5 volte)"
-                               options="{'times': [2, 3, 5, 10]}"/>
+                               options="{'times': [2, 3, 5, 10], 'read_as': true}"/>
                     </group>
                     <div class="alert alert-primary fs-4 d-flex align-items-center gap-3" role="status"
                          invisible="scan_times == 1 or state != 'draft'">
-                        <span>Prossima lettura × <field name="scan_times" nolabel="1" class="fw-bold"/></span>
+                        <span>Ogni lettura × <field name="scan_times" nolabel="1" class="fw-bold"/></span>
                         <button name="action_reset_times" type="object" string="Togli" class="btn-secondary"/>
                     </div>
                     <div role="status" invisible="not message or not message_ok"

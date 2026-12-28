@@ -13,6 +13,11 @@ from .stock_lookup import _by_sku, _ean_variants, packagings_by_ean
 OPEN_RECEIPTS = [('picking_type_code', '=', 'incoming'), ('state', 'in', ('confirmed', 'waiting', 'assigned'))]
 MAX_TIMES = 999
 
+# "Leggo" (2026-12-28): per l'EAN del pezzo che è anche quello della confezione, si dice prima che cosa si legge e
+# vale per tutte le letture, senza "Pezzo o confezione?" ogni volta.
+READ_AS = [('ask', 'Chiedi'), ('piece', 'Pezzi'), ('pack', 'Confezioni')]
+NO_PACK_NOTE = ' — NON ha confezioni: contato come pezzo'
+
 # "5x", "5 x", "5*", "5×", da solo o seguito da un EAN ("5x8716851392622"). Non davanti a un codice interno: "2x10"
 # potrebbe essere uno SKU; per quelli si scrive prima "2x" e poi il codice.
 _TIMES = re.compile(r'^(\d{1,4})\s*[xX*×]\s*(\d{8,14})?$')

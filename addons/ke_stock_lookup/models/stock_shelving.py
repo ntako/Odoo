@@ -32,7 +32,13 @@ class StockLocationScan(models.AbstractModel):
     message_ok = fields.Boolean(readonly=True)
     result = fields.Text('Esito', readonly=True)
     last_qty = fields.Float(readonly=True)
-    scan_times = fields.Integer('Moltiplicatore', default=1, readonly=True)
+    scan_times = fields.Integer('Moltiplicatore', default=1, readonly=True,
+                                help='Ogni lettura conta tante volte, finché non lo si toglie (2026-12-28).')
+    times_once = fields.Integer(readonly=True, help='"5x" insieme al codice: solo per quella lettura (e la sua '
+                                                    'risposta), poi torna il moltiplicatore fisso.')
+    read_as = fields.Selection(scan.READ_AS, 'Leggo', default='ask', required=True,
+                               help='Per l\'EAN del pezzo che è anche quello della confezione: Chiedi ogni volta, '
+                                    'oppure conta sempre Pezzi o sempre Confezioni.')
 
     pending = fields.Selection([('pack', 'Pezzo o confezione?'), ('many', 'Più prodotti con questo codice'),
                                 ('unknown', 'Codice sconosciuto')], readonly=True)
@@ -76,7 +82,7 @@ class StockLocationScan(models.AbstractModel):
     @api.model
     def _no_pending(self):
         return {'pending': False, 'pending_code': False, 'pending_product_id': False, 'pending_uom_id': False,
-                'pending_pieces': 1}
+                'pending_pieces': 1, 'times_once': 0}
 
     def _line(self, product, location):
         """Riga del prodotto nell'ubicazione: quella che c'è o una nuova."""
@@ -105,17 +111,25 @@ class StockLocationScan(models.AbstractModel):
                 self.write({'message_ok': False, 'scan_times': 1,
                             'message': f'Moltiplicatore da 1 a {scan.MAX_TIMES}: scrivi per esempio "5x".'})
                 return 'ask'
-            self.scan_times = times
-            if not code:
+            if code:
+                self.times_once = times
+            else:
+                # Da solo (o il pulsante ×N): resta per tutte le letture, anche cambiando ubicazione (2026-12-28).
+                self.scan_times = times
                 self.write({'message_ok': True, 'message': False if times > 1 else 'Moltiplicatore tolto.'})
                 return 'times'
         if not self.location_id:
-            self.write({'message_ok': False, 'scan_times': 1,
+            self.write({'message_ok': False, 'times_once': 0,
                         'message': f'{code}: leggi prima l\'etichetta dell\'ubicazione.'})
             return 'ask'
         kind, products, qty = scan.resolve(self.env, code, self.env['product.product'])
         if kind == 'ok':
-            return self._read(products, qty)
+            return self._read(products, qty, no_pack=self.read_as == 'pack' and qty == 1)
+        if kind == 'pack' and self.read_as == 'piece':
+            return self._read(products, 1.0)
+        if kind == 'pack' and self.read_as == 'pack':
+            uom = scan.packs_without_ean(products)[:1]
+            return self._read(products, scan.pieces(uom, products), pack=uom)
         product = products if kind == 'pack' else products.browse()
         self.write({'pending': kind, 'pending_code': code, 'pending_product_id': product.id, 'pending_pieces': 1,
                     'pending_uom_id': scan.packs_without_ean(product)[:1].id, 'message': False})
@@ -126,7 +140,7 @@ class StockLocationScan(models.AbstractModel):
             self.write({'message_ok': False, 'message': f'{location.complete_name} non è uno scaffale: leggi '
                                                         'l\'etichetta di un\'ubicazione nuova (per esempio S12-01-3R).'})
             return 'ask'
-        self.write({'location_id': location.id, 'scan_times': 1, 'message_ok': True,
+        self.write({'location_id': location.id, 'message_ok': True,
                     'message': f'Ubicazione {location.name}: ora leggi la merce.'})
         self._location_read(location)
         return 'times'
@@ -134,15 +148,22 @@ class StockLocationScan(models.AbstractModel):
     def _location_read(self, location):
         """Dopo la lettura di un'etichetta (per l'inventario: le righe di quello che Odoo dà lì)."""
 
-    def _read(self, product, qty):
-        """Aggiunge 'qty' pezzi (per il moltiplicatore) nell'ubicazione letta; 'ok' o 'warn' da _read_check."""
-        times = max(self.scan_times, 1)
+    def _read(self, product, qty, pack=None, no_pack=False):
+        """
+        Aggiunge 'qty' pezzi (per il moltiplicatore, che resta) nell'ubicazione letta; 'ok' o 'warn' da _read_check.
+        'pack': contato come quella confezione; 'no_pack': con "Leggo: Confezioni" un prodotto senza confezioni.
+        """
+        times = max(self.times_once or self.scan_times, 1)
         total = qty * times
         line = self._line(product, self.location_id)
         line.counted += total
         how = f'+{total:g} ({times} × {qty:g})' if times > 1 else f'+{total:g}'
+        if pack:
+            how += f' come {pack.name.lower()}'
         ok, note = self._read_check(line)
-        self.write({'last_line_id': line.id, 'last_qty': total, 'scan_times': 1, 'message_ok': ok,
+        if no_pack:
+            ok, note = False, note + scan.NO_PACK_NOTE
+        self.write({'last_line_id': line.id, 'last_qty': total, 'message_ok': ok,
                     'message': f'{how} {product.display_name} → {self.location_id.name}: {line.counted:g}{note}',
                     **self._no_pending()})
         return 'ok' if ok else 'warn'
@@ -159,7 +180,8 @@ class StockLocationScan(models.AbstractModel):
         self._check_pending(('pack',))
         if not self.pending_uom_id:
             raise UserError('Scegli la confezione.')
-        self._read(self.pending_product_id, scan.pieces(self.pending_uom_id, self.pending_product_id))
+        self._read(self.pending_product_id, scan.pieces(self.pending_uom_id, self.pending_product_id),
+                   pack=self.pending_uom_id)
 
     def action_register(self):
         self._check_pending(('unknown',))
@@ -169,8 +191,7 @@ class StockLocationScan(models.AbstractModel):
 
     def action_skip(self):
         self._check_open()
-        self.write({'message': f'{self.pending_code}: non letto.', 'message_ok': False, 'scan_times': 1,
-                    **self._no_pending()})
+        self.write({'message': f'{self.pending_code}: non letto.', 'message_ok': False, **self._no_pending()})
 
     def action_reset_times(self):
         self._check_open()
