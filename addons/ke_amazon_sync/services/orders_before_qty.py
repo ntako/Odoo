@@ -51,20 +51,30 @@ def _param(env, key):
     return row and row[0] or ''
 
 
-def import_amazon_orders(env):
+def _phase(log_rec, phase):
+    """Fase del log che aspetta (avanzamento, ke_sync_progress), salvata subito."""
+    if log_rec:
+        log_rec._progress_set(phase=phase)
+        log_rec.env.cr.commit()
+
+
+def import_amazon_orders(env, waiting_log=None):
     """
     Import incrementale degli ordini Amazon, fino alla fine. Se ce n'è già uno in
     corso lo aspetta, e se era incrementale vale quello. Ritorna il log, o None
-    se quello in corso non finisce in tempo.
+    se quello in corso non finisce in tempo. waiting_log: il log che aspetta (la
+    sua fase dice cosa sta facendo, nella schermata "Attività in corso").
     """
     SyncLog = env['ke.amazon.sync.log']
     refresh(env)
     if _param(env, 'orders_import_state') == 'running':
         running = SyncLog.browse(int(_param(env, 'orders_import_log_id') or 0)).exists()
+        _phase(waiting_log, f'In attesa dell\'import ordini in corso (al massimo {WAIT_MAX_MINUTES} min)')
         if not wait_until(env, lambda: _param(env, 'orders_import_state') != 'running'):
             return None
         if running and running.state == 'done' and _param(env, 'orders_import_incremental'):
             return running
+    _phase(waiting_log, 'Import ordini Amazon prima delle quantità')
     log_rec = SyncLog._prepare_import_orders('Import Ordini Amazon (prima delle quantità)', incremental=True)
     SyncLog._thread_import_orders(env.cr.dbname, env.uid, dict(env.context), log_rec.id)
     refresh(env)
@@ -78,13 +88,14 @@ def import_orders_first(env, log_rec, product_ids=None):
     SyncLog = env['ke.amazon.sync.log']
     SyncLog._append_log_line(log_rec, 'Prima delle quantità: import degli ordini...')
     try:
-        orders_log = import_amazon_orders(env)
+        orders_log = import_amazon_orders(env, waiting_log=log_rec)
         problem = 'un altro import ordini non è finito in tempo' if not orders_log else (
             orders_log.state != 'done' and (orders_log.error_summary or 'import ordini non riuscito'))
     except Exception as exc:
         env.cr.rollback()
         _log.error('Import ordini prima delle quantità fallito: %s', exc, exc_info=True)
         orders_log, problem = None, str(exc)
+    _phase(log_rec, '')
     if problem:
         SyncLog._append_log_line(
             log_rec, f'ATTENZIONE: quantità FBM non inviate in questo giro, ordini Amazon non importati ({problem}).')

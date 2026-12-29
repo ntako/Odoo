@@ -1,10 +1,12 @@
 {
     'name': 'KE PrestaShop Sync',
-    'version': '19.0.3.24.1',
+    'version': '19.0.3.25.0',
     'category': 'Inventory/Configuration',
     'summary': 'Sincronizzazione prodotti, stock, prezzi, immagini e ordini con PrestaShop (WebService API)',
     'author': 'KE',
-    'depends': ['stock', 'product', 'sale', 'base_setup', 'ke_product_catalog', 'ke_product_dimensions'],
+    'depends': ['stock', 'product', 'sale', 'base_setup', 'ke_product_catalog', 'ke_product_dimensions',
+                # Avanzamento dei log e schermata "Attività in corso" (2026-12-29).
+                'ke_sync_progress'],
     'data': [
         'security/ir.model.access.csv',
         'data/ir_cron.xml',

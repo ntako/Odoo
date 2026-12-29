@@ -21,6 +21,9 @@
                        decoration-warning="state=='running'"/>
                 <field name="progress_done" string="Prog."/>
                 <field name="progress_total" string="/ Tot"/>
+                <!-- Avanzamento (ke_sync_progress): solo mentre gira -->
+                <field name="progress_percent" widget="progressbar" string="Avanzamento" optional="show"
+                       invisible="state != 'running' or not progress_total"/>
                 <field name="products_total"/>
                 <field name="products_created"/>
                 <field name="products_updated"/>
@@ -86,6 +89,10 @@
                                 <span> / </span>
                                 <field name="progress_total" class="oe_inline"/>
                             </div>
+                            <field name="progress_percent" widget="progressbar" string=""
+                                   invisible="state != 'running' or not progress_total"/>
+                            <field name="progress_eta" invisible="not progress_eta"/>
+                            <field name="root_log_id" invisible="not root_log_id"/>
                         </group>
                         <group>
                             <field name="start_date"/>

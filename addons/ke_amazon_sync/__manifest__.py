@@ -1,6 +1,6 @@
 {
     'name': 'KE Amazon Sync',
-    'version': '19.0.1.32.0',
+    'version': '19.0.1.33.0',
     'category': 'Inventory/Configuration',
     'summary': 'Sincronizzazione prodotti con Amazon Seller Central',
     # Esplicita per evitare che Odoo usi README.md come descrizione: senza
@@ -13,7 +13,9 @@
     'author': 'KE',
     # sale_management (non solo 'sale'): serve per avere l'app Vendite completa
     # con il menu Configurazione → Listini Prezzi, usato per il listino "Amazon".
-    'depends': ['stock', 'product', 'base_setup', 'sale', 'sale_management', 'ke_product_dimensions', 'ke_product_catalog'],
+    'depends': ['stock', 'product', 'base_setup', 'sale', 'sale_management', 'ke_product_dimensions', 'ke_product_catalog',
+                # Avanzamento dei log e schermata "Attività in corso" (2026-12-29).
+                'ke_sync_progress'],
     'data': [
         'security/ir.model.access.csv',
         'data/ir_cron.xml',

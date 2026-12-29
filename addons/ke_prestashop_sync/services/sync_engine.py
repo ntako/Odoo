@@ -485,6 +485,7 @@ class SyncEngine:
         total = len(products)
         ok = skip = err = 0
         lines = []
+        self._turn_remaining(log_rec, total)
         started = self._start_turn()
         requeued = False
 
@@ -589,6 +590,7 @@ class SyncEngine:
         ok = skip = err = 0
         lines = []
         zero_price = self.env['product.template']
+        self._turn_remaining(log_rec, total)
         started = self._start_turn()
 
         for i, tmpl in enumerate(products, 1):
@@ -912,6 +914,12 @@ class SyncEngine:
         self._images_cut = False
         return started
 
+    @staticmethod
+    def _turn_remaining(log_rec, remaining):
+        """Avanzamento a turni (ke_sync_progress, 2026-12-29): quanti elementi restano
+        dell'operazione all'inizio di questo turno. Salvato con il primo commit del turno."""
+        log_rec.write({'run_remaining': remaining})
+
     def _turn_over(self, log_rec, products, i, started, lines, method):
         """
         Fine del turno di una sync quantità o prezzi (2026-12-23): la coda gira dentro un'azione
@@ -927,7 +935,7 @@ class SyncEngine:
         lines.append(f'[CONTINUA] turno finito: restano {len(rest)} prodotti, accodato il turno successivo')
         Log.enqueue(log_rec.sync_type, method,
                     label=f'{label} (segue, {len(rest)} prodotti) — {fields.Datetime.now().strftime("%d/%m/%Y %H:%M")}',
-                    product_ids=rest.ids)
+                    root_log=log_rec, product_ids=rest.ids)
         return True
 
     def _out_of_time(self):
@@ -973,13 +981,13 @@ class SyncEngine:
             if roots else Categ
         return roots, categories
 
-    def _requeue_export(self, rest, lines, **kwargs):
+    def _requeue_export(self, rest, lines, root_log=None, **kwargs):
         lines.append(f'[CONTINUA] turno finito: restano {len(rest)} prodotti, accodato il turno successivo')
         self.env['ke.prestashop.sync.log'].enqueue(
             'export_products', 'export_products_to_ps',
             label=f'Export prodotti → PS (segue, {len(rest)} prodotti) — '
                   f'{fields.Datetime.now().strftime("%d/%m/%Y %H:%M")}',
-            product_ids=rest.ids, **kwargs)
+            root_log=root_log, product_ids=rest.ids, **kwargs)
 
     def export_products_to_ps(self, log_rec, product_ids=None, full_resync=False,
                               only_in_stock=False, warehouse_id=None, family_mode=None,
@@ -1032,6 +1040,7 @@ class SyncEngine:
 
         total = len(products)
         created = updated = err = 0
+        self._turn_remaining(log_rec, len(all_candidates))
         started = self._start_turn()
         time_cut = False
         requeue = dict(full_resync=full_resync, only_in_stock=only_in_stock,
@@ -1041,7 +1050,7 @@ class SyncEngine:
 
         for i, tmpl in enumerate(products, 1):
             if i > 1 and time.monotonic() - started > self._EXPORT_TIME_BUDGET_S:
-                self._requeue_export(all_candidates[i - 1:], lines, **requeue)
+                self._requeue_export(all_candidates[i - 1:], lines, root_log=log_rec, **requeue)
                 time_cut = True
                 break
             try:
@@ -1075,7 +1084,7 @@ class SyncEngine:
             if self._images_cut:
                 # Immagini interrotte a fine turno: il prodotto si riprende
                 # (con le immagini mancanti) nel turno successivo.
-                self._requeue_export(all_candidates[i - 1:], lines, **requeue)
+                self._requeue_export(all_candidates[i - 1:], lines, root_log=log_rec, **requeue)
                 time_cut = True
             if self._tick(log_rec, total if time_cut else i, total, lines, counters):
                 self._finalize_cancelled(log_rec, lines, counters)
@@ -1094,6 +1103,7 @@ class SyncEngine:
                       f'{fields.Datetime.now().strftime("%d/%m/%Y %H:%M")}',
                 only_in_stock=only_in_stock, warehouse_id=warehouse_id, family_mode=family_mode,
                 categories_checked=True, zero_price_ids=zero_price.ids,
+                root_log=log_rec, run_remaining=remaining,
             )
 
         # --- Ultimo turno: albero delle categorie del sito (2026-11-17) ---
@@ -1740,6 +1750,7 @@ class SyncEngine:
         total = len(products)
         ok = skip = err = 0
         lines = []
+        self._turn_remaining(log_rec, total)
         started = self._start_turn()
 
         for i, tmpl in enumerate(products, 1):
@@ -1783,7 +1794,7 @@ class SyncEngine:
                     'sync_images', 'sync_images_to_prestashop',
                     label=f'Sync immagini → PS (segue, {len(rest)} prodotti) — '
                           f'{fields.Datetime.now().strftime("%d/%m/%Y %H:%M")}',
-                    force=force, product_ids=rest.ids, check=check)
+                    root_log=log_rec, force=force, product_ids=rest.ids, check=check)
                 break
 
         log_rec.write({

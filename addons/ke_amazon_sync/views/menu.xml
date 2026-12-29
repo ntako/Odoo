@@ -118,6 +118,7 @@
     <menuitem id="menu_amazon_category_map" name="Corrispondenze categorie" parent="menu_amazon_section_catalog" action="action_amazon_category_map" sequence="40"/>
 
     <menuitem id="menu_amazon_section_logs" name="Registri" parent="menu_amazon_sync_root" sequence="30"/>
+    <menuitem id="menu_amazon_sync_activity" name="Attività in corso" parent="menu_amazon_section_logs" action="ke_sync_progress.action_sync_activity" sequence="5"/>
     <menuitem id="menu_amazon_sync_log" name="Log Sincronizzazioni" parent="menu_amazon_section_logs" action="action_amazon_sync_log" sequence="10"/>
     <menuitem id="menu_amazon_fba_label_log" name="Etichette FBA stampate" parent="menu_amazon_section_logs" action="action_amazon_fba_label_log" sequence="20"/>
     <menuitem id="menu_amazon_print_job" name="Lavori di stampa ZPL" parent="menu_amazon_section_logs" action="action_amazon_print_job" sequence="30"/>

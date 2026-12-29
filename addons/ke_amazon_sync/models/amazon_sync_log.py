@@ -12,7 +12,10 @@ _log = logging.getLogger('ke.amazon.sync.cron')
 
 class AmazonSyncLog(models.Model):
     _name = 'ke.amazon.sync.log'
+    _inherit = ['ke.sync.progress.mixin']
     _description = 'Amazon Sync Log'
+    # Avanzamento (ke_sync_progress, 2026-12-29).
+    _progress_app = 'Amazon'
     _order = 'create_date desc'
     _rec_name = 'name'
 
@@ -71,6 +74,18 @@ class AmazonSyncLog(models.Model):
                 rec.duration = (rec.end_date - rec.start_date).total_seconds()
             else:
                 rec.duration = 0.0
+
+    def _progress_counts(self):
+        """
+        Elaborati = i contatori che le sync salvano già man mano (creati, aggiornati, saltati,
+        errori): niente scritture in più. Totale solo se la sync lo conosce (progress_total, es.
+        ordini nel report per un import di un periodo); products_total no, molte sync lo fanno
+        crescere insieme agli elaborati.
+        """
+        self.ensure_one()
+        done = self.progress_done or (self.products_created + self.products_updated
+                                      + self.products_skipped + self.products_error)
+        return done, self.progress_total or 0
 
     def action_open(self):
         return {
@@ -1661,6 +1676,7 @@ class AmazonSyncLog(models.Model):
                     marketplace_ids=all_marketplaces.mapped('marketplace_id'),
                 )
                 msg = f'Report articoli-ordine richiesto (ID: {report_id}). In attesa...'
+                log_rec._progress_set(phase='Attesa del report di Amazon')
                 SyncLog._append_log_line(log_rec, msg)
 
                 document_id = None
@@ -1684,7 +1700,13 @@ class AmazonSyncLog(models.Model):
                         items_by_order_id.setdefault(order_id, []).append(row)
                 msg = (f'Report scaricato: {len(rows)} righe articolo per '
                        f'{len(items_by_order_id)} ordini distinti.')
+                # Avanzamento: il report ha gli ordini creati nella finestra, quindi è il totale
+                # solo per un import per data di creazione (periodo, ultimi N giorni). L'incrementale
+                # ("cambiati da") legge il report da 3 giorni prima: lì il totale non si conosce.
+                log_rec._progress_set(
+                    total=len(items_by_order_id) if window.get('created_after') else 0, phase='')
                 SyncLog._append_log_line(log_rec, msg)
+                marketplaces_count = len(all_marketplaces)
 
                 while True:
                     if params.get_param('ke_amazon_sync.orders_import_state') != 'running':
@@ -1694,6 +1716,10 @@ class AmazonSyncLog(models.Model):
                     marketplace = SyncLog._orders_import_pop_marketplace(params)
                     if not marketplace:
                         break
+                    left = len([i for i in (params.get_param(
+                        'ke_amazon_sync.orders_import_marketplace_queue') or '').split(',') if i])
+                    log_rec._progress_set(phase=f'{marketplace.name} '
+                                                f'({max(1, marketplaces_count - left)}/{marketplaces_count})')
                     env.cr.commit()
 
                     client = SpApiClient(env, marketplace_id=marketplace.marketplace_id)

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Schermata "Attività in corso": i menu stanno nelle app (Amazon, PrestaShop). -->
+    <record id="action_sync_activity" model="ir.actions.client">
+        <field name="name">Attività in corso</field>
+        <field name="tag">ke_sync_progress.activity</field>
+    </record>
+</odoo>

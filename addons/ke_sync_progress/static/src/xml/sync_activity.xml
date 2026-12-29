@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="ke_sync_progress.SyncActivity">
+        <div class="o_action o_ke_sync_activity h-100 overflow-auto p-3">
+            <div class="d-flex align-items-baseline gap-3 mb-3">
+                <h3 class="m-0">Attività in corso</h3>
+                <span class="text-muted small">Aggiornato alle <t t-esc="state.updated"/>, ogni 5 secondi</span>
+                <span t-if="state.error" class="text-danger small" t-esc="state.error"/>
+            </div>
+
+            <div t-if="state.loaded and !state.active.length" class="alert alert-success">
+                Nessuna sincronizzazione in corso o in coda.
+            </div>
+            <table t-if="state.active.length" class="table table-sm table-hover align-middle">
+                <thead>
+                    <tr>
+                        <th>App</th><th>Operazione</th><th>Stato</th><th style="min-width: 220px">Avanzamento</th>
+                        <th>Fase</th><th>Inizio</th><th>Fine stimata</th><th>Ultima scrittura</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr t-foreach="state.active" t-as="row" t-key="row.model + row.id"
+                        class="cursor-pointer" t-on-click="() => this.open(row)">
+                        <td t-esc="row.app"/>
+                        <td t-esc="row.name"/>
+                        <td><span class="badge" t-att-class="stateClass(row)" t-esc="row.state_label"/></td>
+                        <td>
+                            <div t-if="row.has_total" class="progress" style="height: 18px">
+                                <div class="progress-bar" t-att-class="barClass(row)" role="progressbar"
+                                     t-att-style="'width: ' + row.percent + '%'">
+                                    <t t-esc="row.percent"/>%
+                                </div>
+                            </div>
+                            <div class="small text-muted" t-esc="row.text or (row.state === 'running' ? 'Totale non ancora noto' : '')"/>
+                        </td>
+                        <td t-esc="row.phase"/>
+                        <td><t t-esc="row.start"/><div t-if="row.duration" class="small text-muted">da <t t-esc="row.duration"/></div></td>
+                        <td t-esc="row.eta"/>
+                        <td t-att-class="row.stale ? 'text-warning fw-bold' : ''">
+                            <t t-if="row.idle"><t t-esc="row.idle"/> fa</t>
+                            <div t-if="row.stale" class="small">Ferma? Controlla il log</div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+
+            <h5 class="mt-4">Finite nelle ultime <t t-esc="state.recent_hours"/> ore</h5>
+            <div t-if="state.loaded and !state.recent.length" class="text-muted">Nessuna.</div>
+            <table t-if="state.recent.length" class="table table-sm table-hover align-middle">
+                <thead>
+                    <tr><th>App</th><th>Operazione</th><th>Stato</th><th>Fine</th><th>Durata</th><th>Risultato</th></tr>
+                </thead>
+                <tbody>
+                    <tr t-foreach="state.recent" t-as="row" t-key="row.model + row.id"
+                        class="cursor-pointer" t-on-click="() => this.open(row)">
+                        <td t-esc="row.app"/>
+                        <td t-esc="row.name"/>
+                        <td><span class="badge" t-att-class="stateClass(row)" t-esc="row.state_label"/></td>
+                        <td t-esc="row.end"/>
+                        <td t-esc="row.duration"/>
+                        <td t-esc="row.summary"/>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </t>
+</templates>

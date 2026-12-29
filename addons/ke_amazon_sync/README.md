@@ -169,7 +169,7 @@ pip install python-amazon-sp-api requests
 ### Deploy
 Copia le cartelle `ke_amazon_sync`, `ke_product_dimensions` e `ke_product_catalog` nella directory addons di Odoo, poi installa il modulo dall'interfaccia (**Impostazioni → Applicazioni**).
 
-Il modulo dipende da: `stock`, `product`, `base_setup`, `sale`, `sale_management`, `ke_product_dimensions`, `ke_product_catalog`. Su un DB dove `ke_amazon_sync` è già installato, una dipendenza nuova va installata esplicitamente: `-i ke_product_catalog -u ke_amazon_sync` (con il solo `-u` Odoo rifiuta l'aggiornamento).
+Il modulo dipende da: `stock`, `product`, `base_setup`, `sale`, `sale_management`, `ke_product_dimensions`, `ke_product_catalog`, `ke_sync_progress` (dalla 1.33.0: `-i ke_sync_progress -u ke_amazon_sync`). Su un DB dove `ke_amazon_sync` è già installato, una dipendenza nuova va installata esplicitamente: `-i ke_product_catalog -u ke_amazon_sync` (con il solo `-u` Odoo rifiuta l'aggiornamento).
 
 ---
 
@@ -388,6 +388,12 @@ Tutti gli eventi sono tracciati in **Amazon → Registri → Log Sincronizzazion
 - Tipo operazione, stato, date inizio/fine e durata
 - Contatori: totale, creati, aggiornati, saltati, errori
 - Log riga per riga di ogni prodotto/ordine elaborato
+- Avanzamento mentre gira (modulo `ke_sync_progress`, 2026-12-29): elaborati = creati + aggiornati + saltati +
+  errori (i contatori che le sync salvano già); barra e fine stimata solo se il totale è noto (import ordini per
+  data di creazione: gli ordini del report; l'incrementale no). Fase: "Attesa del report di Amazon", marketplace
+  ("Germania (2/4)"), per la sync quantità FBM "In attesa dell'import ordini in corso".
+- **Amazon → Registri → Attività in corso**: sincronizzazioni in corso di Amazon e del sito insieme (vedi
+  `ke_sync_progress/README.md`).
 
 ---
 

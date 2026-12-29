@@ -36,6 +36,12 @@
               action="action_ke_prestashop_category"
               sequence="30"/>
 
+    <menuitem id="menu_ps_sync_activity"
+              name="Attività in corso"
+              parent="menu_prestashop_root"
+              action="ke_sync_progress.action_sync_activity"
+              sequence="39"/>
+
     <menuitem id="menu_ps_log"
               name="Log sincronizzazioni"
               parent="menu_prestashop_root"
