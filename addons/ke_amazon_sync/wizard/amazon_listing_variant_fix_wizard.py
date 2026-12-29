@@ -4,6 +4,10 @@ un'altra variante della stessa famiglia (TRA-034-82-650+, la 6500, sulla variant
 spostato su quella, insieme alle righe degli ordini Amazon già importate. La regola è
 ke.amazon.listing._right_variant_for_sku, la stessa che da ora usano gli import: i casi dubbi (doppioni,
 annunci incrociati) restano dove sono e si elencano per guardarli a mano.
+
+Dal 2026-12-29 anche con la variante giusta in un'altra famiglia (LNF-NM99990008+ su LNF-2990010), e una
+terza scheda, "SKU di un altro codice": annunci il cui SKU non è il codice della variante e non è il codice
+di nessun prodotto (PFS-1450396 su PFS-1450398), da controllare a mano, una riga per SKU e variante.
 """
 import re
 
@@ -14,6 +18,16 @@ from odoo import api, fields, models
 
 def _clean(sku):
     return re.sub(r'\++$', '', (sku or '').strip())
+
+
+def _near(a, b):
+    """Codici quasi uguali: uno inizia con l'altro (PFS-1532034. e PFS-1532034, TUB-24214BIS)."""
+    return bool(a and b and (a.startswith(b) or b.startswith(a)))
+
+
+def _number(code):
+    """Codice senza il prefisso del fornitore, solo lettere e cifre: SVS54874 e SAV-54874 → 54874."""
+    return re.sub(r'[^A-Z0-9]', '', re.sub(r'^[A-Z]+-?', '', (code or '').upper()))
 
 
 class AmazonListingVariantFixLine(models.TransientModel):
@@ -29,6 +43,10 @@ class AmazonListingVariantFixLine(models.TransientModel):
     target_id = fields.Many2one('product.product', string='Variante giusta')
     order_line_count = fields.Integer('Righe ordine')
     doubtful = fields.Boolean('Da guardare a mano')
+    other_family = fields.Boolean('Altra famiglia', help="La variante giusta è in un'altra famiglia.")
+    no_target = fields.Boolean('Nessun prodotto con quel codice')
+    difference = fields.Selection([('prefix', 'Solo il prefisso'), ('code', 'Altro codice')], string='Differenza')
+    marketplaces = fields.Char('Marketplace')
 
 
 class AmazonListingVariantFix(models.TransientModel):
@@ -36,24 +54,31 @@ class AmazonListingVariantFix(models.TransientModel):
     _description = 'Annunci Amazon sulla variante sbagliata'
 
     line_ids = fields.One2many('ke.amazon.listing.variant.fix.line', 'wizard_id', string='Da correggere',
-                               domain=[('doubtful', '=', False)])
+                               domain=[('doubtful', '=', False), ('no_target', '=', False)])
     doubtful_ids = fields.One2many('ke.amazon.listing.variant.fix.line', 'wizard_id', string='Da guardare a mano',
-                                   domain=[('doubtful', '=', True)])
+                                   domain=[('doubtful', '=', True), ('no_target', '=', False)])
+    check_ids = fields.One2many('ke.amazon.listing.variant.fix.line', 'wizard_id', string='SKU di un altro codice',
+                                domain=[('no_target', '=', True)])
     result = fields.Html('Esito', readonly=True)
     done = fields.Boolean()
 
     @api.model
     def _candidates(self):
-        """Annunci il cui SKU senza "+" è il codice di un'altra variante (attiva) della stessa famiglia."""
+        """
+        (annuncio, variante attuale, [varianti attive con il codice dello SKU senza "+"]) per gli annunci il
+        cui SKU senza "+" non è il codice della loro variante. Esclusi gli SKU usato (amzn.gr.).
+        """
         self.env.flush_all()
         self.env.cr.execute(r"""
-            SELECT l.id, o.id
+            SELECT l.id, p.id,
+                   ARRAY(SELECT o.id FROM product_product o
+                          WHERE o.active AND o.id <> p.id
+                            AND o.default_code = regexp_replace(trim(l.sku), '\++$', '') ORDER BY o.id)
               FROM ke_amazon_listing l
               JOIN product_product p ON p.id = l.product_id
-              JOIN product_product o ON o.product_tmpl_id = p.product_tmpl_id AND o.id <> p.id AND o.active
-                                    AND o.default_code = regexp_replace(trim(l.sku), '\++$', '')
-             WHERE l.sku IS NOT NULL
+             WHERE l.sku IS NOT NULL AND l.sku NOT LIKE 'amzn.gr.%'
                AND coalesce(p.default_code, '') <> regexp_replace(trim(l.sku), '\++$', '')
+             ORDER BY l.sku, l.id
         """)
         return self.env.cr.fetchall()
 
@@ -67,21 +92,45 @@ class AmazonListingVariantFix(models.TransientModel):
     def default_get(self, fields_list):
         res = super().default_get(fields_list)
         Listing = self.env['ke.amazon.listing'].sudo()
-        lines, doubtful = [], []
-        for listing_id, target_id in self._candidates():
-            listing = Listing.browse(listing_id)
-            right = Listing._right_variant_for_sku(listing.product_id, listing.sku)
-            # Abbinato a mano: è una scelta di qualcuno, non si sposta in automatico.
-            is_doubtful = right.id != target_id or listing.manual_product
-            (doubtful if is_doubtful else lines).append((0, 0, {
-                'listing_id': listing.id,
-                'current_id': listing.product_id.id,
-                'target_id': target_id,
-                'order_line_count': len(self._order_lines(listing, listing.product_id)),
-                'doubtful': is_doubtful,
-            }))
+        Product = self.env['product.product']
+        lines, doubtful, checks = [], [], {}
+        for listing_id, variant_id, target_ids in self._candidates():
+            listing, variant = Listing.browse(listing_id), Product.browse(variant_id)
+            code, current = _clean(listing.sku), variant.default_code or ''
+            if target_ids:
+                targets = Product.browse(target_ids)
+                same_family = targets.filtered(lambda t: t.product_tmpl_id == variant.product_tmpl_id)
+                chosen = same_family or targets
+                right, _other = Listing._right_variant_target(variant, listing.sku)
+                # Abbinato a mano: è una scelta di qualcuno, non si sposta in automatico.
+                is_doubtful = len(chosen) != 1 or right != chosen or listing.manual_product
+                (doubtful if is_doubtful else lines).append((0, 0, {
+                    'listing_id': listing.id,
+                    'current_id': variant.id,
+                    'target_id': chosen.id if len(chosen) == 1 else False,
+                    'other_family': not same_family,
+                    'order_line_count': len(self._order_lines(listing, variant)),
+                    'doubtful': is_doubtful,
+                }))
+            elif current and not listing.manual_product and not _near(code, current):
+                key = (code, variant.id)
+                if key not in checks:
+                    checks[key] = {
+                        'listing_id': listing.id, 'current_id': variant.id, 'no_target': True,
+                        'difference': 'prefix' if _number(code) == _number(current) else 'code',
+                        'order_line_count': 0, 'mps': [],
+                    }
+                checks[key]['mps'].append(listing.marketplace_id.code or listing.marketplace_id.name or '')
+                checks[key]['order_line_count'] += len(self._order_lines(listing, variant))
+        check_lines = []
+        for vals in sorted(checks.values(), key=lambda v: (v['difference'] != 'code', v['listing_id'])):
+            vals['marketplaces'] = ', '.join(sorted(set(filter(None, vals.pop('mps')))))
+            check_lines.append((0, 0, vals))
+        # Tre chiavi, non tutto in line_ids: il form mostra i valori di default così come sono, senza il
+        # domain dei campi.
         res['line_ids'] = lines
         res['doubtful_ids'] = doubtful
+        res['check_ids'] = check_lines
         return res
 
     def action_apply(self):

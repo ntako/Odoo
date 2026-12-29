@@ -172,20 +172,44 @@ class AmazonListing(models.Model):
           "TUB-20105-in comune…"): doppioni della stessa variante, da guardare a mano;
         - annunci incrociati: la variante "giusta" ha già un annuncio con il codice di quella attuale
           (SPRO-4621-104/105 scambiati), da guardare a mano.
+
+        Se il codice non è di nessuna variante della famiglia, vale anche una variante di un'ALTRA famiglia
+        (2026-12-29): LNF-NM99990008+, il cappellino, finito su LNF-2990010 dopo la riorganizzazione della
+        famiglia "Lineaeffe N/A" (lo SKU era rimasto sulla variante sbagliata, e anche gli annunci nuovi
+        andavano lì). Solo con UNA variante attiva con quel codice, e solo se quella attuale non ha annunci
+        col proprio codice: se li ha, Amazon tiene i due SKU sulla stessa pagina (PFS-1600406+ Shakespeare
+        sull'ASIN del Greys PFS-1326000) e stabilire se sono lo stesso articolo spetta a una persona.
         """
+        target, _other_family = self._right_variant_target(variant, sku)
+        return target or variant
+
+    @api.model
+    def _right_variant_target(self, variant, sku):
+        """
+        (variante giusta, True se di un'altra famiglia) per _right_variant_for_sku; (vuoto, False) se
+        l'annuncio resta su 'variant' (codice uguale o quasi, nessuna variante con quel codice, casi dubbi).
+        """
+        Product = self.env['product.product']
         code = re.sub(r'\++$', '', (sku or '').strip())
         if not variant or not code:
-            return variant
+            return Product, False
         current = variant.default_code or ''
         if current == code or (current and (current.startswith(code) or code.startswith(current))):
-            return variant
+            return Product, False
         target = variant.product_tmpl_id.product_variant_ids.filtered(lambda v: v.default_code == code)
+        other_family = False
+        if not target:
+            target = Product.search([('default_code', '=', code), ('id', '!=', variant.id)], limit=2)
+            other_family = True
         if len(target) != 1:
-            return variant
-        if current and any(re.sub(r'\++$', '', l.sku or '') == current
-                           for l in self.sudo().search([('product_id', '=', target.id)])):
-            return variant
-        return target
+            return Product, False
+        own = self.sudo().search([('product_id', 'in', (target | variant).ids)])
+        if current and any(re.sub(r'\++$', '', l.sku or '') == current for l in own if l.product_id == target):
+            return Product, False
+        if other_family and current and any(re.sub(r'\++$', '', l.sku or '') == current
+                                            for l in own if l.product_id == variant):
+            return Product, False
+        return target, other_family
 
     def _price_to_send(self):
         """

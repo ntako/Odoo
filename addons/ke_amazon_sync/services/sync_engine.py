@@ -5822,6 +5822,14 @@ class SyncEngine:
             'comment': 'Importato da Amazon',
         })
 
+    def _manual_listing_for_sku(self, sku):
+        """Annuncio abbinato a mano con questo SKU: prima sul marketplace corrente, poi su qualunque."""
+        Listing = self.env['ke.amazon.listing'].sudo()
+        domain = [('sku', '=', sku), ('manual_product', '=', True), ('product_id', '!=', False)]
+        marketplace = self._current_marketplace()
+        return (marketplace and Listing.search(domain + [('marketplace_id', '=', marketplace.id)], limit=1)) \
+            or Listing.search(domain, limit=1)
+
     def _find_amazon_product_variant(self, sku, asin):
         """
         Trova la variante Amazon (product.product) corrispondente a sku/asin.
@@ -5839,6 +5847,11 @@ class SyncEngine:
 
         variant = Product.browse()
         if sku:
+            # Annuncio abbinato a mano (2026-12-29): le righe vanno sul prodotto scelto, come per l'import
+            # degli annunci; prima la regola "SKU = codice di un'altra variante" le spostava comunque.
+            manual = self._manual_listing_for_sku(sku)
+            if manual.product_id:
+                return manual.product_id
             variant = Product.search([('x_amazon_sku', '=', sku)], limit=1)
         if not variant and sku:
             # Annuncio con questo SKU (un secondo SKU dello stesso prodotto,

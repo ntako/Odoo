@@ -102,3 +102,71 @@ class TestListingVariantFix(TransactionCase):
         self.assertNotIn(dl, wiz.line_ids.listing_id)
         wiz.action_apply()
         self.assertEqual(dl.product_id, dup['ZZ-DUP.'])
+
+    # 2026-12-29: variante giusta in un'altra famiglia (LNF-NM99990008+ su LNF-2990010), annunci abbinati a
+    # mano rispettati anche dalle righe ordine, scheda "SKU di un altro codice".
+
+    def _single(self, code):
+        return self.env['product.template'].create({
+            'name': 'ZZ %s' % code, 'default_code': code, 'type': 'consu', 'is_storable': True,
+        }).product_variant_id
+
+    def test_rule_other_family(self):
+        right = self.Listing._right_variant_for_sku
+        wrong, cap = self._single('ZZ-2990010'), self._single('ZZ-NM9999')
+        self.assertEqual(right(wrong, 'ZZ-NM9999+'), cap)
+        # La variante attuale ha annunci col proprio codice: due SKU sulla stessa pagina, resta dov'è.
+        greys, shakespeare = self._single('ZZ-1326000'), self._single('ZZ-1600406')
+        self.Listing.create({'product_id': greys.id, 'marketplace_id': self.mp.id, 'sku': 'ZZ-1326000+'})
+        self.assertEqual(right(greys, 'ZZ-1600406+'), greys)
+        # Due prodotti attivi con lo stesso codice: nessuna scelta.
+        self._single('ZZ-DOPPIO').product_tmpl_id.copy({'default_code': 'ZZ-DOPPIO'})
+        self.assertEqual(right(wrong, 'ZZ-DOPPIO'), wrong)
+        # Un prodotto archiviato non conta.
+        old = self._single('ZZ-ARCH')
+        old.active = False
+        self.assertEqual(right(wrong, 'ZZ-ARCH+'), wrong)
+
+    def test_order_line_other_family_and_manual(self):
+        engine = SyncEngine(self.env, _Client(self.mp.marketplace_id))
+        wrong, cap = self._single('ZZ-2990010'), self._single('ZZ-NM9999')
+        wrong.x_amazon_sku = 'ZZ-NM9999+'   # SKU rimasto sulla variante sbagliata dopo la riorganizzazione
+        self.assertEqual(engine._find_amazon_product_variant('ZZ-NM9999+', ''), cap)
+        engine._upsert_listing(wrong, {'sku': 'ZZ-NM9999+', 'status': 'BUYABLE'})
+        self.assertEqual(self.Listing.search([('sku', '=', 'ZZ-NM9999+')]).product_id, cap)
+        # Annuncio abbinato a mano: anche le righe ordine vanno lì.
+        self.listing.write({'manual_product': True})
+        self.assertEqual(engine._find_amazon_product_variant('ZZ-82-650+', 'B0ZZ000001'), self.v['ZZ-82-150'])
+
+    def test_wizard_other_family_and_check(self):
+        wrong, cap = self._single('ZZ-2990010'), self._single('ZZ-NM9999')
+        moved = self.Listing.create({'product_id': wrong.id, 'marketplace_id': self.mp.id, 'sku': 'ZZ-NM9999+'})
+        greys, shakespeare = self._single('ZZ-1326000'), self._single('ZZ-1600406')
+        self.Listing.create({'product_id': greys.id, 'marketplace_id': self.mp.id, 'sku': 'ZZ-1326000+'})
+        same_page = self.Listing.create({'product_id': greys.id, 'marketplace_id': self.mp.id, 'sku': 'ZZ-1600406+'})
+        spider = self._single('ZZPF-1450398')
+        typo = self.Listing.create({'product_id': spider.id, 'marketplace_id': self.mp.id, 'sku': 'ZZPF-1450396'})
+        svs = self._single('ZZSV54874')
+        prefix = self.Listing.create({'product_id': svs.id, 'marketplace_id': self.mp.id, 'sku': 'ZZSAV-54874'})
+        dot = self._single('ZZ-1532034.')
+        near = self.Listing.create({'product_id': dot.id, 'marketplace_id': self.mp.id, 'sku': 'ZZ-1532034+'})
+
+        wiz = self.env['ke.amazon.listing.variant.fix'].create({})
+        line = wiz.line_ids.filtered(lambda l: l.listing_id == moved)
+        self.assertEqual(line.target_id, cap)
+        self.assertTrue(line.other_family)
+        self.assertIn(same_page, wiz.doubtful_ids.listing_id)
+        self.assertEqual(wiz.doubtful_ids.filtered(lambda l: l.listing_id == same_page).target_id, shakespeare)
+        self.assertEqual({l.listing_id: l.difference for l in wiz.check_ids},
+                         {typo: 'code', prefix: 'prefix'}, 'il punto finale è un doppione, non un altro codice')
+        self.assertNotIn(near, (wiz.line_ids | wiz.doubtful_ids | wiz.check_ids).listing_id)
+        self.assertEqual(wiz.check_ids[0].listing_id, typo, '"Altro codice" prima')
+        self.assertEqual(wiz.check_ids[0].marketplaces, self.mp.code)
+
+        wrong.x_amazon_sku = 'ZZ-NM9999+'
+        wiz.action_apply()
+        self.assertEqual(moved.product_id, cap)
+        self.assertEqual(cap.x_amazon_sku, 'ZZ-NM9999+')
+        self.assertFalse(wrong.x_amazon_sku)
+        self.assertEqual(same_page.product_id, greys, 'i dubbi restano dove sono')
+        self.assertEqual(typo.product_id, spider)

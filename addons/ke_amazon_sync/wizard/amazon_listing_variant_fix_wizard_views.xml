@@ -7,10 +7,10 @@
             <form string="Annunci sulla variante sbagliata">
                 <field name="done" invisible="1"/>
                 <div class="alert alert-info" role="status" invisible="done">
-                    Annunci il cui SKU (senza "+") è il codice di un'altra variante della stessa famiglia: vanno
-                    spostati su quella, con le righe degli ordini Amazon già importate (prezzo e descrizione di
-                    Amazon restano). Ogni ordine corretto riceve una nota. Gli import faranno da soli lo stesso
-                    controllo da ora in poi.
+                    Annunci il cui SKU (senza "+") è il codice di un'altra variante, della stessa famiglia o di
+                    un'altra: vanno spostati su quella, con le righe degli ordini Amazon già importate (prezzo e
+                    descrizione di Amazon restano). Ogni ordine corretto riceve una nota. Gli import fanno da soli
+                    lo stesso controllo.
                 </div>
                 <div class="alert alert-success" role="status" invisible="not done">
                     <field name="result" nolabel="1"/>
@@ -24,6 +24,7 @@
                                 <field name="status"/>
                                 <field name="current_id"/>
                                 <field name="target_id"/>
+                                <field name="other_family" optional="show"/>
                                 <field name="order_line_count"/>
                             </list>
                         </field>
@@ -31,7 +32,10 @@
                     <page string="Da guardare a mano" name="doubtful">
                         <p class="text-muted">
                             Non si spostano in automatico: codici quasi uguali (doppioni della stessa variante),
-                            annunci incrociati tra due varianti, annunci abbinati a mano.
+                            annunci incrociati tra due varianti, annunci abbinati a mano, più prodotti con lo stesso
+                            codice, e annunci di un'altra famiglia quando la variante attuale ha anche annunci col
+                            proprio codice (due SKU sulla stessa pagina Amazon: stesso articolo o no lo decide una
+                            persona). Per lasciare un annuncio dov'è, aprilo e spunta "Abbinato a mano".
                         </p>
                         <field name="doubtful_ids" readonly="1">
                             <list>
@@ -40,6 +44,25 @@
                                 <field name="status"/>
                                 <field name="current_id"/>
                                 <field name="target_id"/>
+                                <field name="other_family" optional="show"/>
+                                <field name="order_line_count"/>
+                            </list>
+                        </field>
+                    </page>
+                    <page string="SKU di un altro codice" name="check">
+                        <p class="text-muted">
+                            Lo SKU (senza "+") non è il codice della variante e non è il codice di nessun prodotto:
+                            o è sbagliato il codice in Odoo, o lo SKU su Amazon, o l'annuncio è sul prodotto
+                            sbagliato. Una riga per SKU e variante; "Solo il prefisso" sono di solito codici
+                            scritti in due modi (SVS54874 e SAV-54874), "Altro codice" sono da controllare per primi.
+                            Qui non si corregge niente.
+                        </p>
+                        <field name="check_ids" readonly="1">
+                            <list>
+                                <field name="difference" decoration-warning="difference == 'code'"/>
+                                <field name="sku"/>
+                                <field name="current_id"/>
+                                <field name="marketplaces"/>
                                 <field name="order_line_count"/>
                             </list>
                         </field>
