@@ -142,3 +142,28 @@ class TestSaleStats(TransactionCase):
         count = Stock.search_count([('date', '=', self.today)])
         Stock._cron_snapshot()
         self.assertEqual(Stock.search_count([('date', '=', self.today)]), count, 'rilanciato: sostituisce')
+
+    def test_fill_missing_costs(self):
+        order = self._order(self.team_site, [(self.nocost, 2, 10.0), (self.red, 1, 10.0)])
+        line_nocost = order.order_line.filtered(lambda l: l.product_id == self.nocost)
+        line_red = order.order_line.filtered(lambda l: l.product_id == self.red)
+        self.assertEqual(line_nocost.purchase_price, 0)
+        line_red.purchase_price = 3.0  # costo storico: non va toccato
+        draft = self._order(self.team_site, [(self.nocost, 1, 10.0)], confirm=False)
+
+        wiz = self.env['ke.sale.stats.cost.fill'].create({})
+        self.assertGreaterEqual(wiz.products_missing, 1)
+        self.nocost.standard_price = 2.5
+        wiz = self.env['ke.sale.stats.cost.fill'].create({})
+        self.assertGreaterEqual(wiz.lines_to_fill, 1)
+        wiz.action_apply()
+        self.assertEqual(wiz.state, 'done')
+        self.assertGreaterEqual(wiz.done, 1)
+        self.assertEqual(line_nocost.purchase_price, 2.5)
+        self.assertEqual(line_red.purchase_price, 3.0)
+        self.assertEqual(draft.order_line.purchase_price, 0)  # bozze escluse
+        self.env.flush_all()
+        stat = self.env['ke.sale.stats.line'].search([('order_id', '=', order.id),
+                                                      ('product_id', '=', self.nocost.id)])
+        self.assertAlmostEqual(stat.cost, 5.0)
+        self.assertFalse(stat.no_cost)

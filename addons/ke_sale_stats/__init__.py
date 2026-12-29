@@ -1,4 +1,5 @@
 from . import models
+from . import wizard
 
 
 def _ke_sale_stats_post_init(env):

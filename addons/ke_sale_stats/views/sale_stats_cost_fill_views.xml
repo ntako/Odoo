@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_sale_stats_cost_fill_form" model="ir.ui.view">
+        <field name="name">ke.sale.stats.cost.fill.form</field>
+        <field name="model">ke.sale.stats.cost.fill</field>
+        <field name="arch" type="xml">
+            <form string="Riprendi costi mancanti">
+                <field name="state" invisible="1"/>
+                <p class="text-muted" invisible="state != 'check'">
+                    Odoo fissa il costo sulla riga quando l'ordine nasce: se allora il prodotto non aveva
+                    costo, la riga resta a 0 e il suo margine è "non calcolabile". Qui le righe confermate
+                    ancora a 0 prendono il costo attuale del prodotto. Le righe che hanno già un costo
+                    non si toccano.
+                </p>
+                <div class="alert alert-success" role="status" invisible="state != 'done'">
+                    Righe aggiornate: <field name="done" class="oe_inline"/>
+                </div>
+                <group>
+                    <field name="lines_to_fill" invisible="state != 'check'"/>
+                    <field name="lines_still_missing"/>
+                    <field name="products_missing"/>
+                </group>
+                <footer>
+                    <button name="action_apply" string="Riprendi i costi" type="object" class="btn-primary"
+                            invisible="state != 'check' or lines_to_fill == 0"/>
+                    <button name="action_open_products" string="Prodotti senza costo" type="object"
+                            invisible="products_missing == 0"/>
+                    <button string="Chiudi" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_sale_stats_cost_fill" model="ir.actions.act_window">
+        <field name="name">Riprendi costi mancanti</field>
+        <field name="res_model">ke.sale.stats.cost.fill</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+</odoo>

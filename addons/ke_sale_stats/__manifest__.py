@@ -1,6 +1,6 @@
 {
     'name': 'KE Statistiche di vendita',
-    'version': '19.0.1.0.0',
+    'version': '19.0.1.1.0',
     'category': 'Sales/Sales',
     'summary': 'Prodotti più venduti a 7, 30 e 90 giorni per canale, margini stimati, resi e giacenze giornaliere',
     'description': """
@@ -30,6 +30,7 @@ cambia subito anche le statistiche.
         'views/sale_stats_line_views.xml',
         'views/sale_stats_report_views.xml',
         'views/sale_stats_stock_views.xml',
+        'views/sale_stats_cost_fill_views.xml',
         'views/menu.xml',
     ],
     'post_init_hook': '_ke_sale_stats_post_init',

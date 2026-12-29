@@ -29,6 +29,9 @@ App **Statistiche** (fase 1, 2026-12-29). Non dipende da Amazon né da PrestaSho
 - Importi nella valuta dell'azienda (÷ tasso dell'ordine). Ricavo = imponibile della riga.
 - Costo = `purchase_price` di sale_margin, salvato sulla riga al momento della vendita; le righe di prima
   dell'installazione hanno il costo di quel giorno. Costo zero = "senza costo".
+- **Riprendi costi mancanti** (Configurazione, `services/costs.py`): le righe confermate ancora a costo 0
+  prendono il costo attuale del prodotto (stesso calcolo di sale_margin: unità della riga, valuta dell'ordine);
+  le righe con un costo non si toccano, i prodotti ancora senza costo si aprono dal pulsante per metterlo.
 - Commissione: zero per i canali senza commissioni; per gli altri la stima del modulo ponte, vuota se manca.
 - Margine operativo stimato = ricavo − costo − commissioni. Se una riga del periodo non ha costo o commissione
   il margine del prodotto è "non calcolabile" (0 con "Margine calcolabile" spento), mai una somma parziale.
