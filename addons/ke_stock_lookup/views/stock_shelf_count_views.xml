@@ -137,6 +137,9 @@
     <menuitem id="menu_ke_stock_shelf_count_history" name="Conte inventario a scaffale"
               parent="menu_ke_stock_lookup_root" action="action_ke_stock_shelf_count"
               groups="stock.group_stock_user" sequence="7"/>
-    <menuitem id="menu_ke_stock_shelf_count" name="Inventario a scaffale" parent="stock.menu_stock_root"
+    <menuitem id="menu_ke_stock_shelf_count" name="Inventario a scaffale" parent="menu_ke_stock_reading"
               action="action_ke_stock_shelf_count_open" groups="stock.group_stock_user" sequence="4"/>
+    <menuitem id="menu_ke_stock_shelf_count_history_wh" name="Conte inventario a scaffale"
+              parent="menu_ke_stock_reading_history" action="action_ke_stock_shelf_count"
+              groups="stock.group_stock_user" sequence="3"/>
 </odoo>

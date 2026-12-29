@@ -157,8 +157,10 @@
               action="action_ke_stock_arrival_open" groups="stock.group_stock_user" sequence="2"/>
     <menuitem id="menu_ke_stock_arrival_history" name="Conte arrivo merce" parent="menu_ke_stock_lookup_root"
               action="action_ke_stock_arrival" groups="stock.group_stock_user" sequence="3"/>
-    <menuitem id="menu_ke_stock_arrival" name="Arrivo merce" parent="stock.menu_stock_root"
+    <menuitem id="menu_ke_stock_arrival" name="Arrivo merce" parent="menu_ke_stock_reading"
               action="action_ke_stock_arrival_open" groups="stock.group_stock_user" sequence="2"/>
+    <menuitem id="menu_ke_stock_arrival_history_wh" name="Conte arrivo merce" parent="menu_ke_stock_reading_history"
+              action="action_ke_stock_arrival" groups="stock.group_stock_user" sequence="1"/>
 
     <record id="view_picking_form_ke_arrival" model="ir.ui.view">
         <field name="name">stock.picking.form.ke.arrival</field>

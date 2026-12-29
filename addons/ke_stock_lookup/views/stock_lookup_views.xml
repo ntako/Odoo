@@ -97,6 +97,11 @@
 
     <menuitem id="menu_ke_stock_lookup_root" name="Cerca merce" action="action_ke_stock_lookup"
               web_icon="ke_stock_lookup,static/description/icon.png" groups="stock.group_stock_user" sequence="4"/>
-    <menuitem id="menu_ke_stock_lookup" name="Cerca merce" parent="stock.menu_stock_root"
+    <!-- Magazzino: le funzioni col lettore in un solo sottomenu (2026-12-29); l'app Cerca merce resta com'è. -->
+    <menuitem id="menu_ke_stock_reading" name="Lettura codici" parent="stock.menu_stock_root"
+              groups="stock.group_stock_user" sequence="1"/>
+    <menuitem id="menu_ke_stock_lookup" name="Cerca merce" parent="menu_ke_stock_reading"
               action="action_ke_stock_lookup" groups="stock.group_stock_user" sequence="1"/>
+    <menuitem id="menu_ke_stock_reading_history" name="Letture fatte" parent="menu_ke_stock_reading"
+              groups="stock.group_stock_user" sequence="50"/>
 </odoo>

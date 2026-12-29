@@ -169,6 +169,9 @@
               action="action_ke_stock_shelving_open" groups="stock.group_stock_user" sequence="4"/>
     <menuitem id="menu_ke_stock_shelving_history" name="Letture sposta su scaffale" parent="menu_ke_stock_lookup_root"
               action="action_ke_stock_shelving" groups="stock.group_stock_user" sequence="5"/>
-    <menuitem id="menu_ke_stock_shelving" name="Sposta su scaffale" parent="stock.menu_stock_root"
+    <menuitem id="menu_ke_stock_shelving" name="Sposta su scaffale" parent="menu_ke_stock_reading"
               action="action_ke_stock_shelving_open" groups="stock.group_stock_user" sequence="3"/>
+    <menuitem id="menu_ke_stock_shelving_history_wh" name="Letture sposta su scaffale"
+              parent="menu_ke_stock_reading_history" action="action_ke_stock_shelving"
+              groups="stock.group_stock_user" sequence="2"/>
 </odoo>
