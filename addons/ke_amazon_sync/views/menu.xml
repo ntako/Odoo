@@ -101,6 +101,7 @@
     <menuitem id="menu_amazon_section_operations" name="Operazioni" parent="menu_amazon_sync_root" sequence="10"/>
     <menuitem id="menu_amazon_product_inventory_list" name="Vista Inventario" parent="menu_amazon_section_operations" action="action_product_inventory_list" sequence="10"/>
     <menuitem id="menu_amazon_sale_orders" name="Ordini Amazon" parent="menu_amazon_section_operations" action="action_amazon_sale_orders" sequence="20"/>
+    <menuitem id="menu_amazon_return" name="Resi Amazon" parent="menu_amazon_section_operations" action="action_amazon_return" sequence="25"/>
     <menuitem id="menu_amazon_ship_to_fba" name="Spedisci rifornimento ad Amazon FBA" parent="menu_amazon_section_operations" action="action_amazon_ship_to_fba_wizard" sequence="30"/>
     <menuitem id="menu_amazon_inbound_plan" name="Piani inbound FBA" parent="menu_amazon_section_operations" action="action_amazon_inbound_plan" sequence="40"/>
     <menuitem id="menu_amazon_receive_from_fba" name="Registra rientro scorte da Amazon FBA" parent="menu_amazon_section_operations" action="action_amazon_receive_from_fba_wizard" sequence="50"/>

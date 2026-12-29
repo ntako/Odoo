@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_sale_stats_report_form" model="ir.ui.view">
+        <field name="name">ke.sale.stats.report.form</field>
+        <field name="model">ke.sale.stats.report</field>
+        <field name="arch" type="xml">
+            <form string="Andamento vendite">
+                <group>
+                    <group>
+                        <field name="channel_ids" widget="many2many_tags" options="{'no_create': True}"/>
+                        <field name="team_ids" widget="many2many_tags" options="{'no_create': True}"/>
+                        <field name="level" widget="radio" options="{'horizontal': true}"/>
+                    </group>
+                    <group>
+                        <field name="date_to"/>
+                        <field name="period" widget="radio" options="{'horizontal': true}"/>
+                    </group>
+                </group>
+                <p class="text-muted">
+                    Ordini e pezzi a 7, 30 e 90 giorni; ricavo, costo, commissioni stimate, margine operativo
+                    stimato e resi del periodo scelto; giacenza di oggi. Un margine senza costo o senza commissione
+                    di qualche riga è "non calcolabile" (zero, con "Margine calcolabile" spento), mai un numero
+                    parziale.
+                </p>
+                <footer>
+                    <button name="action_compute" type="object" string="Calcola" class="btn-primary"/>
+                    <button string="Chiudi" class="btn-secondary" special="cancel"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="action_sale_stats_report" model="ir.actions.act_window">
+        <field name="name">Andamento vendite</field>
+        <field name="res_model">ke.sale.stats.report</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+
+    <!-- L'app apre subito l'andamento di tutti i canali (variante, 30 giorni); i filtri sono nella voce di menu. -->
+    <record id="action_sale_stats_report_default" model="ir.actions.server">
+        <field name="name">Andamento vendite</field>
+        <field name="model_id" ref="ke_sale_stats.model_ke_sale_stats_report"/>
+        <field name="state">code</field>
+        <field name="code">action = model.create({}).action_compute()</field>
+    </record>
+
+    <record id="view_sale_stats_report_line_list" model="ir.ui.view">
+        <field name="name">ke.sale.stats.report.line.list</field>
+        <field name="model">ke.sale.stats.report.line</field>
+        <field name="arch" type="xml">
+            <list create="0" edit="0" delete="0" decoration-muted="level == 'insufficient'">
+                <field name="default_code"/>
+                <field name="product_id" optional="show"/>
+                <field name="product_tmpl_id" string="Prodotto" optional="hide"/>
+                <field name="seller_id" optional="hide"/>
+                <field name="categ_id" optional="hide"/>
+                <field name="level" widget="badge" decoration-success="level == 'ok'"
+                       decoration-warning="level == 'indicative'"/>
+                <field name="orders_7" sum="Totale"/>
+                <field name="orders_30" sum="Totale"/>
+                <field name="orders_90" sum="Totale"/>
+                <field name="qty_7" sum="Totale" optional="show"/>
+                <field name="qty_30" sum="Totale"/>
+                <field name="qty_90" sum="Totale" optional="show"/>
+                <field name="qty_day" sum="Totale" optional="show"/>
+                <field name="revenue" sum="Totale"/>
+                <field name="cost" sum="Totale" optional="hide"/>
+                <field name="fee" sum="Totale" optional="hide"/>
+                <field name="margin" sum="Totale" decoration-muted="not margin_ok"/>
+                <field name="margin_ok" optional="show"/>
+                <field name="margin_pct" optional="show"/>
+                <field name="returned" sum="Totale" optional="show"/>
+                <field name="return_pct" optional="hide"/>
+                <field name="no_cost" optional="show"/>
+                <field name="no_fee" optional="hide"/>
+                <field name="stock_sales" sum="Totale"/>
+                <field name="stock_other" sum="Totale"/>
+                <field name="stock_transit" sum="Totale" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_sale_stats_report_line_search" model="ir.ui.view">
+        <field name="name">ke.sale.stats.report.line.search</field>
+        <field name="model">ke.sale.stats.report.line</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="product_id"/>
+                <field name="product_tmpl_id"/>
+                <field name="default_code"/>
+                <field name="seller_id"/>
+                <field name="categ_id"/>
+                <filter name="level_ok" string="Dati analizzabili" domain="[('level', '=', 'ok')]"/>
+                <filter name="level_ind" string="Dati indicativi" domain="[('level', '=', 'indicative')]"/>
+                <filter name="level_ins" string="Dati insufficienti" domain="[('level', '=', 'insufficient')]"/>
+                <separator/>
+                <filter name="no_cost" string="Senza costo" domain="[('no_cost', '=', True)]"/>
+                <filter name="no_fee" string="Senza commissione" domain="[('no_fee', '=', True)]"/>
+                <filter name="margin_ko" string="Margine non calcolabile" domain="[('margin_ok', '=', False)]"/>
+                <separator/>
+                <filter name="no_stock" string="Senza giacenza del canale" domain="[('stock_sales', '&lt;=', 0)]"/>
+                <filter name="returned" string="Con resi" domain="[('returned', '&gt;', 0)]"/>
+                <group>
+                    <filter name="by_seller" string="Fornitore" context="{'group_by': 'seller_id'}"/>
+                    <filter name="by_categ" string="Categoria" context="{'group_by': 'categ_id'}"/>
+                    <filter name="by_template" string="Prodotto" context="{'group_by': 'product_tmpl_id'}"/>
+                    <filter name="by_level" string="Dati" context="{'group_by': 'level'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+</odoo>

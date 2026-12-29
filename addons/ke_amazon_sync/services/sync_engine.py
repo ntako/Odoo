@@ -6262,21 +6262,23 @@ class SyncEngine:
     def process_returns_report_rows(self, log_rec, rows):
         """
         Elabora il report resi cliente FBA (GET_FBA_FULFILLMENT_CUSTOMER_RETURNS_DATA).
-        Per ogni riga abbina l'ordine Amazon in Odoo (x_amazon_order_id) e registra il
-        reso come nota nel chatter dell'ordine — nessuna nota di credito automatica,
-        solo visibilità: la valutazione contabile resta manuale.
-        Nessun gating primario/secondario necessario qui (a differenza di
-        reconcile/prezzi-quantità): l'abbinamento è per x_amazon_order_id, già
-        univoco e già taggato con il marketplace giusto fin dall'import ordini
-        (fase 2) — non tocca campi Amazon "legacy" del prodotto.
+        Ogni riga diventa un ke.amazon.return (quantità, riga d'ordine, prodotto; 2026-12-29, per
+        le statistiche di vendita) e, se l'ordine è in Odoo, una nota nel chatter e il flag
+        "Ha resi Amazon" — nessuna nota di credito automatica: la valutazione contabile resta
+        manuale. Un reso già registrato (stessa chiave: ordine, SKU, LPN, data) si salta, senza
+        un'altra nota: il report si può rilanciare, e col pool FBA europeo lo stesso reso arriva
+        dal report di più marketplace. Un reso di un ordine non in Odoo si registra lo stesso, col
+        prodotto trovato dallo SKU.
         Non imposta qui log_rec.state='done': con più marketplace in coda
         questo metodo gira una volta per marketplace, chiude il log solo
         _finish_returns in amazon_sync_log.py a coda esaurita. I contatori si
         sommano tra i marketplace (stesso pattern di _do_reconcile).
-        Ritorna (matched, not_found, errors).
+        Ritorna (matched, not_found, errors); i resi già noti non contano in nessuno dei tre.
         """
-        matched = not_found = errors = 0
+        matched = not_found = errors = known = 0
         lines = []
+        Return = self.env['ke.amazon.return'].sudo()
+        marketplace = self._current_marketplace()
 
         for row in rows:
             order_id = (row.get('order-id') or '').strip()
@@ -6287,35 +6289,71 @@ class SyncEngine:
             disposition = (row.get('detailed-disposition') or '').strip()
             return_date = (row.get('return-date') or '').strip()
             comments = (row.get('customer-comments') or '').strip()
+            lpn = (row.get('license-plate-number') or '').strip()
 
             if not order_id:
                 continue
 
             try:
+                key = '|'.join([order_id, sku, lpn, return_date])
+                if Return.search_count([('key', '=', key)], limit=1):
+                    known += 1
+                    continue
+                try:
+                    quantity = float(qty.replace(',', '.') or 0)
+                except ValueError:
+                    quantity = 0.0
                 order = self.env['sale.order'].search(
                     [('x_amazon_order_id', '=', order_id)], limit=1,
                 )
+                sale_line = order.order_line.filtered(lambda l: l.x_amazon_sku == sku)[:1] if order else False
+                if order and not sale_line and asin:
+                    sale_line = order.order_line.filtered(lambda l: l.x_amazon_asin == asin)[:1]
+                product = sale_line.product_id if sale_line else self._find_amazon_product_variant(sku, asin)
+                Return.create({
+                    'key': key,
+                    'amazon_order_id': order_id,
+                    'order_id': order.id if order else False,
+                    'sale_line_id': sale_line.id if sale_line else False,
+                    'product_id': product.id if product else False,
+                    'marketplace_id': (order.x_amazon_marketplace_id.id if order else False)
+                                      or (marketplace.id if marketplace else False),
+                    'sku': sku,
+                    'asin': asin,
+                    'quantity': quantity,
+                    'return_date': self._parse_amazon_datetime(return_date),
+                    'disposition': disposition,
+                    'reason': reason,
+                    'status': (row.get('status') or '').strip(),
+                    'license_plate': lpn,
+                    'fulfillment_center': (row.get('fulfillment-center-id') or '').strip(),
+                    'comments': comments,
+                })
                 if not order:
                     not_found += 1
-                    lines.append(f'ORDINE NON TROVATO: {order_id} — SKU: {sku} — Qty: {qty}')
+                    lines.append(f'ORDINE NON TROVATO (reso registrato): {order_id} — SKU: {sku} — Qty: {qty}')
                     continue
 
-                body = (
-                    f'<b>Reso Amazon ricevuto</b><br/>'
-                    f'Data reso: {return_date}<br/>'
-                    f'SKU: {sku} — ASIN: {asin} — Quantità: {qty}<br/>'
-                    f'Condizione: {disposition or "n/d"} — Motivo: {reason or "n/d"}'
-                    + (f'<br/>Commento cliente: {comments}' if comments else '')
-                )
+                body = Markup(
+                    '<b>Reso Amazon ricevuto</b><br/>'
+                    'Data reso: {}<br/>'
+                    'SKU: {} — ASIN: {} — Quantità: {}<br/>'
+                    'Condizione: {} — Motivo: {}'
+                ).format(return_date, sku, asin, qty, disposition or 'n/d', reason or 'n/d')
+                if comments:
+                    body += Markup('<br/>Commento cliente: {}').format(comments)
                 order.message_post(body=body)
                 order.write({'x_amazon_has_return': True})
                 matched += 1
-                lines.append(f'OK {order_id} → {order.name}: SKU {sku}, qty {qty}, {disposition or reason}')
+                lines.append(f'OK {order_id} → {order.name}: SKU {sku}, qty {qty}, {disposition or reason}'
+                             + ('' if sale_line else ' (riga con questo SKU non trovata)'))
             except Exception as exc:
                 errors += 1
                 lines.append(f'ERRORE {order_id}: {exc}')
                 _log.error('Errore elaborazione reso %s: %s', order_id, exc, exc_info=True)
 
+        if known:
+            lines.append(f'Resi già registrati (saltati): {known}')
         new_lines = ((log_rec.log_lines or '') + '\n' + '\n'.join(lines)).strip()
         log_rec.write({
             'products_total': log_rec.products_total + len(rows),

@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_amazon_return_list" model="ir.ui.view">
+        <field name="name">ke.amazon.return.list</field>
+        <field name="model">ke.amazon.return</field>
+        <field name="arch" type="xml">
+            <list create="0" edit="0" delete="0">
+                <field name="return_date"/>
+                <field name="amazon_order_id"/>
+                <field name="order_id" optional="show"/>
+                <field name="marketplace_id" optional="show"/>
+                <field name="sku"/>
+                <field name="product_id"/>
+                <field name="quantity" sum="Totale"/>
+                <field name="disposition"/>
+                <field name="reason" optional="show"/>
+                <field name="status" optional="hide"/>
+                <field name="sale_line_id" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_amazon_return_form" model="ir.ui.view">
+        <field name="name">ke.amazon.return.form</field>
+        <field name="model">ke.amazon.return</field>
+        <field name="arch" type="xml">
+            <form create="0" edit="0">
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="amazon_order_id"/>
+                            <field name="order_id"/>
+                            <field name="sale_line_id"/>
+                            <field name="marketplace_id"/>
+                            <field name="return_date"/>
+                        </group>
+                        <group>
+                            <field name="sku"/>
+                            <field name="asin"/>
+                            <field name="product_id"/>
+                            <field name="quantity"/>
+                            <field name="license_plate"/>
+                            <field name="fulfillment_center"/>
+                        </group>
+                    </group>
+                    <group>
+                        <field name="disposition"/>
+                        <field name="reason"/>
+                        <field name="status"/>
+                        <field name="comments"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_amazon_return_search" model="ir.ui.view">
+        <field name="name">ke.amazon.return.search</field>
+        <field name="model">ke.amazon.return</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="amazon_order_id"/>
+                <field name="sku"/>
+                <field name="product_id"/>
+                <filter name="no_order" string="Ordine non in Odoo" domain="[('order_id', '=', False)]"/>
+                <filter name="no_line" string="Senza riga ordine" domain="[('sale_line_id', '=', False)]"/>
+                <separator/>
+                <filter name="return_date" string="Data reso" date="return_date"/>
+                <group>
+                    <filter name="by_product" string="Prodotto" context="{'group_by': 'product_id'}"/>
+                    <filter name="by_marketplace" string="Marketplace" context="{'group_by': 'marketplace_id'}"/>
+                    <filter name="by_disposition" string="Condizione" context="{'group_by': 'disposition'}"/>
+                    <filter name="by_reason" string="Motivo" context="{'group_by': 'reason'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_amazon_return" model="ir.actions.act_window">
+        <field name="name">Resi Amazon</field>
+        <field name="res_model">ke.amazon.return</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Nessun reso registrato</p>
+            <p>I resi arrivano da Configurazione → Sincronizzazioni manuali → Import Resi Amazon.</p>
+        </field>
+    </record>
+</odoo>

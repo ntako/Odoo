@@ -1,0 +1,8 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_ke_sale_channel_user,ke.sale.channel user,model_ke_sale_channel,sales_team.group_sale_salesman,1,0,0,0
+access_ke_sale_channel_manager,ke.sale.channel manager,model_ke_sale_channel,sales_team.group_sale_manager,1,1,1,1
+access_ke_sale_stats_line_user,ke.sale.stats.line user,model_ke_sale_stats_line,sales_team.group_sale_salesman,1,0,0,0
+access_ke_sale_stats_stock_user,ke.sale.stats.stock user,model_ke_sale_stats_stock,sales_team.group_sale_salesman,1,0,0,0
+access_ke_sale_stats_stock_manager,ke.sale.stats.stock manager,model_ke_sale_stats_stock,sales_team.group_sale_manager,1,1,1,1
+access_ke_sale_stats_report_user,ke.sale.stats.report user,model_ke_sale_stats_report,sales_team.group_sale_salesman,1,1,1,1
+access_ke_sale_stats_report_line_user,ke.sale.stats.report.line user,model_ke_sale_stats_report_line,sales_team.group_sale_salesman,1,1,1,1

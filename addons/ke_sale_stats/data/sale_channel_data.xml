@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <!-- Canali iniziali (2026-12-29). noupdate: nomi, magazzini e parole si cambiano da Configurazione. -->
+    <record id="channel_amazon" model="ke.sale.channel">
+        <field name="name">Amazon</field>
+        <field name="code">amazon</field>
+        <field name="sequence">10</field>
+        <field name="has_fees" eval="True"/>
+        <field name="name_hints">amazon</field>
+    </record>
+    <record id="channel_site" model="ke.sale.channel">
+        <field name="name">Sito</field>
+        <field name="code">site</field>
+        <field name="sequence">20</field>
+        <field name="has_fees" eval="False"/>
+        <field name="name_hints">prestashop,sito,website,e-commerce</field>
+    </record>
+</odoo>

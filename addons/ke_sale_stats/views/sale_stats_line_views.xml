@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_sale_stats_line_list" model="ir.ui.view">
+        <field name="name">ke.sale.stats.line.list</field>
+        <field name="model">ke.sale.stats.line</field>
+        <field name="arch" type="xml">
+            <list create="0" edit="0" delete="0">
+                <field name="date"/>
+                <field name="order_id"/>
+                <field name="channel_id"/>
+                <field name="team_id" optional="show"/>
+                <field name="product_id"/>
+                <field name="qty" sum="Totale"/>
+                <field name="revenue" sum="Totale"/>
+                <field name="cost" sum="Totale" optional="show"/>
+                <field name="fee" sum="Totale" optional="show"/>
+                <field name="margin" sum="Totale"/>
+                <field name="returned_qty" sum="Totale" optional="show"/>
+                <field name="no_cost" sum="Totale" optional="hide"/>
+                <field name="no_fee" sum="Totale" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_sale_stats_line_pivot" model="ir.ui.view">
+        <field name="name">ke.sale.stats.line.pivot</field>
+        <field name="model">ke.sale.stats.line</field>
+        <field name="arch" type="xml">
+            <pivot string="Analisi vendite" sample="1">
+                <field name="channel_id" type="row"/>
+                <field name="date" interval="week" type="col"/>
+                <field name="qty" type="measure"/>
+                <field name="revenue" type="measure"/>
+            </pivot>
+        </field>
+    </record>
+
+    <record id="view_sale_stats_line_graph" model="ir.ui.view">
+        <field name="name">ke.sale.stats.line.graph</field>
+        <field name="model">ke.sale.stats.line</field>
+        <field name="arch" type="xml">
+            <graph string="Analisi vendite" type="line" sample="1">
+                <field name="date" interval="week"/>
+                <field name="channel_id"/>
+                <field name="qty" type="measure"/>
+            </graph>
+        </field>
+    </record>
+
+    <record id="view_sale_stats_line_search" model="ir.ui.view">
+        <field name="name">ke.sale.stats.line.search</field>
+        <field name="model">ke.sale.stats.line</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="product_id"/>
+                <field name="product_tmpl_id"/>
+                <field name="channel_id"/>
+                <field name="team_id"/>
+                <field name="categ_id"/>
+                <field name="order_id"/>
+                <filter name="last_90" string="Ultimi 90 giorni"
+                        domain="[('date', '&gt;=', (context_today() - relativedelta(days=89)).strftime('%Y-%m-%d'))]"/>
+                <filter name="last_30" string="Ultimi 30 giorni"
+                        domain="[('date', '&gt;=', (context_today() - relativedelta(days=29)).strftime('%Y-%m-%d'))]"/>
+                <filter name="last_7" string="Ultimi 7 giorni"
+                        domain="[('date', '&gt;=', (context_today() - relativedelta(days=6)).strftime('%Y-%m-%d'))]"/>
+                <separator/>
+                <filter name="no_cost" string="Senza costo" domain="[('no_cost', '=', 1)]"/>
+                <filter name="no_fee" string="Senza commissione" domain="[('no_fee', '=', 1)]"/>
+                <filter name="returned" string="Con resi" domain="[('returned_qty', '&gt;', 0)]"/>
+                <separator/>
+                <filter name="date" string="Data" date="date"/>
+                <group>
+                    <filter name="by_channel" string="Canale" context="{'group_by': 'channel_id'}"/>
+                    <filter name="by_team" string="Team" context="{'group_by': 'team_id'}"/>
+                    <filter name="by_template" string="Prodotto" context="{'group_by': 'product_tmpl_id'}"/>
+                    <filter name="by_product" string="Variante" context="{'group_by': 'product_id'}"/>
+                    <filter name="by_categ" string="Categoria" context="{'group_by': 'categ_id'}"/>
+                    <filter name="by_week" string="Settimana" context="{'group_by': 'date:week'}"/>
+                    <filter name="by_month" string="Mese" context="{'group_by': 'date:month'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_sale_stats_line" model="ir.actions.act_window">
+        <field name="name">Analisi vendite</field>
+        <field name="res_model">ke.sale.stats.line</field>
+        <field name="view_mode">pivot,graph,list</field>
+        <field name="context">{'search_default_last_90': 1}</field>
+        <field name="help" type="html">
+            <p>Una riga per riga d'ordine confermata. Il margine è vuoto dove manca il costo o la commissione:
+               nei totali quelle righe non contano (vedi "Senza costo" e "Senza commissione").</p>
+        </field>
+    </record>
+</odoo>
