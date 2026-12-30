@@ -2055,7 +2055,30 @@ class AmazonSyncLog(models.Model):
     # Import Resi Amazon
     # ------------------------------------------------------------------
 
-    def action_start_returns_report(self):
+    def _cron_returns_store(self):
+        """
+        Avvia ogni giorno l'import dei resi degli ultimi N giorni
+        (ke_amazon_sync.returns_days_back, 30 se non impostato), se non ce
+        n'è già uno in corso. Stesso pattern di _cron_fnsku_import_store.
+        Rilanciarlo è innocuo: i resi già registrati si riconoscono dalla
+        chiave e si saltano.
+        """
+        params = self.env['ir.config_parameter'].sudo()
+        if params.get_param('ke_amazon_sync.returns_state') == 'running':
+            _log.info('Import resi già in corso, salto avvio automatico.')
+            return
+        client = SpApiClient(self.env)
+        try:
+            client.validate_credentials()
+        except ValueError:
+            _log.warning('Cron returns_store saltato: credenziali SP-API non configurate.')
+            return
+        if not self.env['ke.amazon.marketplace'].search([('active', '=', True)]):
+            _log.warning('Cron returns_store saltato: nessun marketplace attivo.')
+            return
+        self.action_start_returns_report(name_prefix='Import Resi Amazon (automatico)')
+
+    def action_start_returns_report(self, name_prefix='Import Resi Amazon'):
         """Avvia l'import dei resi cliente FBA degli ultimi N giorni, uno per
         ogni marketplace attivo (stessa coda del full import/riconciliazione:
         il report resi è per-marketplace su SP-API)."""
@@ -2087,7 +2110,7 @@ class AmazonSyncLog(models.Model):
         ).strftime('%Y-%m-%dT%H:%M:%SZ')
 
         log_rec = self.create({
-            'name': f'Import Resi Amazon — {fields.Datetime.now().strftime("%d/%m/%Y %H:%M")}',
+            'name': f'{name_prefix} — {fields.Datetime.now().strftime("%d/%m/%Y %H:%M")}',
             'sync_type': 'returns',
             'state': 'running',
             'start_date': fields.Datetime.now(),

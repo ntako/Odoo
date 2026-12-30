@@ -156,6 +156,24 @@
         <field name="user_id" ref="base.user_root"/>
     </record>
 
+    <!-- Funzione 8e: Import resi giornaliero (ultimi returns_days_back giorni,
+         30 se non impostato). Acceso da subito: i resi servono alle statistiche
+         di vendita. Parte alle 02:40 UTC (03:40 in inverno, 04:40 in estate),
+         lontano dall'import ordini (:58), dalle quantità FBM (:08) e dalla
+         sync giacenze FBA (~:28). Il record nasce con il primo -u che lo
+         contiene (noupdate: i successivi non lo riscrivono). -->
+    <record id="cron_returns_store" model="ir.cron">
+        <field name="name">Amazon Sync: Import Resi</field>
+        <field name="model_id" ref="ke_amazon_sync.model_ke_amazon_sync_log"/>
+        <field name="state">code</field>
+        <field name="code">env['ke.amazon.sync.log']._cron_returns_store()</field>
+        <field name="interval_number">1</field>
+        <field name="interval_type">days</field>
+        <field name="nextcall" eval="(DateTime.today() + relativedelta(days=1)).strftime('%Y-%m-%d 02:40:00')"/>
+        <field name="active">True</field>
+        <field name="user_id" ref="base.user_root"/>
+    </record>
+
     <!-- Funzione 8d (RIMOSSA): l'elaborazione import FNSKU ora gira su thread
          di background continuo (_thread_fnsku_import in amazon_sync_log.py),
          non più su questo cron a tick — stesso motivo di cron_full_import_chunk
