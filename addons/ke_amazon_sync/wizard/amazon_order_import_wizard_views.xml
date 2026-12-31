@@ -9,13 +9,16 @@
                     <field name="mode" widget="radio"/>
                     <field name="date_from" invisible="mode != 'range'" required="mode == 'range'"/>
                     <field name="date_to" invisible="mode != 'range'" required="mode == 'range'"/>
+                    <field name="marketplace_ids" widget="many2many_tags" invisible="mode != 'range'"
+                           placeholder="Tutti i marketplace attivi" options="{'no_create': True}"/>
                 </group>
                 <div class="alert alert-info" role="status" invisible="mode != 'new'">
                     <field name="cursor_info" nolabel="1"/>
                 </div>
                 <div class="alert alert-info" role="status" invisible="mode != 'range'">
-                    Ordini creati su Amazon in quei giorni, su tutti i marketplace attivi. Quelli già in Odoo si
-                    aggiornano e non si duplicano. Non sposta il punto da cui riparte l'import automatico.
+                    Ordini creati su Amazon in quei giorni, sui marketplace scelti (vuoto: tutti quelli attivi).
+                    Quelli già in Odoo si aggiornano e non si duplicano. Non sposta il punto da cui riparte
+                    l'import automatico.
                 </div>
                 <footer>
                     <button name="action_import" type="object" string="Importa" class="btn-primary"/>

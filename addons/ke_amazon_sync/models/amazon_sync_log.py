@@ -1571,14 +1571,14 @@ class AmazonSyncLog(models.Model):
         return ({'created_after': start.strftime(iso)}, f'ordini degli ultimi {days_back} giorni (da {start:%d/%m/%Y})')
 
     def action_start_import_orders(self, name_prefix='Import Ordini Amazon', date_from=None, date_to=None,
-                                   incremental=False):
+                                   incremental=False, marketplace_ids=None):
         """
         Avvia l'import degli ordini Amazon su tutti i marketplace attivi (Amazon →
         Marketplace), un marketplace alla volta, in coda (vedi _thread_import_orders). Finestra: vedi
         _orders_window. Un solo import alla volta; gli ordini già in Odoo si aggiornano (mai doppioni,
         indice univoco su x_amazon_order_id).
         """
-        log_rec = self._prepare_import_orders(name_prefix, date_from, date_to, incremental)
+        log_rec = self._prepare_import_orders(name_prefix, date_from, date_to, incremental, marketplace_ids)
         self._start_thread('_thread_import_orders', log_rec.id)
 
         return {
@@ -1590,8 +1590,13 @@ class AmazonSyncLog(models.Model):
         }
 
     @api.model
-    def _prepare_import_orders(self, name_prefix, date_from=None, date_to=None, incremental=False):
-        """Log e stato di un nuovo import ordini, pronto per _thread_import_orders. Ritorna il log."""
+    def _prepare_import_orders(self, name_prefix, date_from=None, date_to=None, incremental=False,
+                               marketplace_ids=None):
+        """
+        Log e stato di un nuovo import ordini, pronto per _thread_import_orders. Ritorna il log.
+        marketplace_ids (2026-12-31): solo questi marketplace attivi, per un periodo; l'incrementale legge sempre
+        tutti, perché sposta il cursore dell'import automatico.
+        """
         import json
         from odoo.exceptions import UserError
         params = self.env['ir.config_parameter'].sudo()
@@ -1600,6 +1605,10 @@ class AmazonSyncLog(models.Model):
         window, description = self._orders_window(date_from, date_to, incremental)
 
         marketplaces = self.env['ke.amazon.marketplace'].search([('active', '=', True)])
+        if marketplace_ids:
+            if incremental:
+                raise UserError('L\'import di nuovi e aggiornati legge sempre tutti i marketplace attivi.')
+            marketplaces = marketplaces.filtered(lambda m: m.id in marketplace_ids)
         if not marketplaces:
             raise UserError(
                 'Nessun marketplace attivo. Usa "Rileva marketplace attivi" '
@@ -1661,7 +1670,12 @@ class AmazonSyncLog(models.Model):
                 import json
                 from datetime import datetime, timedelta
                 window = json.loads(params.get_param('ke_amazon_sync.orders_import_window') or '{}')
-                all_marketplaces = env['ke.amazon.marketplace'].search([('active', '=', True)])
+                # I marketplace di questo import sono quelli in coda (scelti nel wizard, o tutti gli attivi):
+                # anche il report articoli-ordine si chiede solo per loro.
+                queued = [int(i) for i in (params.get_param(
+                    'ke_amazon_sync.orders_import_marketplace_queue') or '').split(',') if i]
+                all_marketplaces = env['ke.amazon.marketplace'].browse(queued).exists() if queued else \
+                    env['ke.amazon.marketplace'].search([('active', '=', True)])
                 iso = '%Y-%m-%dT%H:%M:%SZ'
                 data_end_time = window.get('created_before') or \
                     fields.Datetime.now().replace(tzinfo=timezone.utc).strftime(iso)

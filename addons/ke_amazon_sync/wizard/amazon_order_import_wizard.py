@@ -3,7 +3,11 @@ from odoo.exceptions import UserError
 
 
 class AmazonOrderImportWizard(models.TransientModel):
-    """Import ordini Amazon a mano (2026-12-09): nuovi e aggiornati, oppure un periodo (storico)."""
+    """
+    Import ordini Amazon a mano (2026-12-09): nuovi e aggiornati, oppure un periodo (storico). Per un periodo si
+    possono scegliere i marketplace (2026-12-31); "nuovi e aggiornati" legge sempre tutti gli attivi, perché sposta
+    il punto da cui riparte l'import automatico e un marketplace saltato perderebbe ordini.
+    """
     _name = 'ke.amazon.order.import.wizard'
     _description = 'Import ordini Amazon'
 
@@ -13,6 +17,10 @@ class AmazonOrderImportWizard(models.TransientModel):
     ], string='Ordini', default='new', required=True)
     date_from = fields.Date('Dal giorno')
     date_to = fields.Date('Al giorno', default=fields.Date.context_today)
+    marketplace_ids = fields.Many2many(
+        'ke.amazon.marketplace', string='Marketplace', domain=[('active', '=', True)],
+        help='Solo per un periodo (2026-12-31): vuoto = tutti i marketplace attivi. Es. solo NL, BE e IE per '
+             'recuperare lo storico dei marketplace appena attivati senza rileggere gli altri.')
     cursor_info = fields.Char(compute='_compute_cursor_info')
 
     @api.depends('mode')
@@ -34,6 +42,8 @@ class AmazonOrderImportWizard(models.TransientModel):
             raise UserError('Indica il primo e l\'ultimo giorno.')
         if self.date_from > self.date_to:
             raise UserError('Il primo giorno viene dopo l\'ultimo.')
+        codes = f' ({", ".join(self.marketplace_ids.mapped("code"))})' if self.marketplace_ids else ''
         return Log.action_start_import_orders(
-            name_prefix=f'Import Ordini Amazon dal {self.date_from:%d/%m/%Y} al {self.date_to:%d/%m/%Y}',
-            date_from=str(self.date_from), date_to=str(self.date_to))
+            name_prefix=f'Import Ordini Amazon dal {self.date_from:%d/%m/%Y} al {self.date_to:%d/%m/%Y}{codes}',
+            date_from=str(self.date_from), date_to=str(self.date_to),
+            marketplace_ids=self.marketplace_ids.ids or None)

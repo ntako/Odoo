@@ -51,3 +51,4 @@ from . import test_single_marketplace_import
 from . import test_protected_import
 from . import test_sync_progress
 from . import test_returns_cron
+from . import test_order_import_marketplaces
