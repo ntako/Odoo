@@ -7,7 +7,7 @@
     <menuitem id="menu_sale_stats_report" name="Andamento vendite" parent="menu_sale_stats_root"
               action="action_sale_stats_report" sequence="10"/>
     <menuitem id="menu_sale_stats_line" name="Analisi vendite" parent="menu_sale_stats_root"
-              action="action_sale_stats_line" sequence="20"/>
+              action="action_sale_stats_line_open" sequence="20"/>
     <menuitem id="menu_sale_stats_stock" name="Giacenze giornaliere" parent="menu_sale_stats_root"
               action="action_sale_stats_stock" sequence="30"/>
     <menuitem id="menu_sale_stats_config" name="Configurazione" parent="menu_sale_stats_root" sequence="90"

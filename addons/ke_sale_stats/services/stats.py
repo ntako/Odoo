@@ -1,8 +1,9 @@
 """
 Motore delle statistiche di vendita (2026-12-29): l'unico posto dove stanno le formule, usato dalla
 schermata "Andamento vendite", dal salvataggio serale delle giacenze e, nelle fasi successive, da
-velocità, copertura e riordino. Le vendite si leggono dalla vista ke_sale_stats_line, la giacenza
-dai quant (ubicazioni interne del magazzino; quelle "Merce in viaggio" a parte).
+velocità, copertura e riordino. Le vendite si leggono dalla tabella ke_sale_stats_line (prima di leggerla
+si ricalcolano gli ordini in coda, vedi ke.sale.stats.line), la giacenza dai quant (ubicazioni interne
+del magazzino; quelle "Merce in viaggio" a parte).
 """
 from datetime import datetime, timedelta
 
@@ -51,7 +52,7 @@ def sales_summary(env, date_to, period=30, channel_ids=None, team_ids=None, leve
         f"COUNT(DISTINCT order_id) FILTER (WHERE date >= %(s{n})s) AS orders_{n}, "
         f"COALESCE(SUM(qty) FILTER (WHERE date >= %(s{n})s), 0) AS qty_{n}"
         for n in WINDOWS)
-    env.flush_all()
+    env['ke.sale.stats.line']._ke_refresh_pending()
     env.cr.execute(f"""
         SELECT {key} AS key, product_tmpl_id, {windows},
                COALESCE(SUM(revenue) FILTER (WHERE date >= %(sp)s), 0) AS revenue,
@@ -125,7 +126,7 @@ def stock_split(env, product_ids, warehouse_ids, level='variant'):
 
 def followed_product_ids(env, day):
     """Varianti vendute negli ultimi 90 giorni fino a 'day' compreso."""
-    env.flush_all()
+    env['ke.sale.stats.line']._ke_refresh_pending()
     env.cr.execute("SELECT DISTINCT product_id FROM ke_sale_stats_line WHERE date > %s AND date <= %s",
                    (day - timedelta(days=90), day))
     return {r[0] for r in env.cr.fetchall()}

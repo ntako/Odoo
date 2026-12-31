@@ -26,6 +26,20 @@ class SaleStatsReport(models.TransientModel):
     period = fields.Selection(PERIODS, string='Periodo per ricavi e margini', required=True, default='30')
     line_ids = fields.One2many('ke.sale.stats.report.line', 'report_id', string='Righe')
 
+    def _ke_product_info(self, keys):
+        """{chiave: codice, fornitore, categoria} delle varianti (o dei modelli), letti tutti insieme."""
+        if self.level == 'variant':
+            records = self.env['product.product'].with_context(active_test=False).browse(keys)
+        else:
+            records = self.env['product.template'].with_context(active_test=False).browse(keys)
+        info = {}
+        for rec in records:
+            tmpl = rec if self.level == 'template' else rec.product_tmpl_id
+            info[rec.id] = {'default_code': rec.default_code or False,
+                            'seller_id': tmpl.seller_ids[:1].partner_id.id or False,
+                            'categ_id': tmpl.categ_id.id or False}
+        return info
+
     def action_compute(self):
         self.ensure_one()
         self.line_ids.unlink()
@@ -41,6 +55,7 @@ class SaleStatsReport(models.TransientModel):
                 [('product_tmpl_id', 'in', list(sales))]).ids
         warehouses = stats.sale_warehouse_ids(self.env, self.channel_ids.ids)
         stock = stats.stock_split(self.env, product_ids, warehouses, self.level)
+        info = self._ke_product_info(list(sales))
         vals = []
         for key, row in sales.items():
             stock_sales, stock_other, stock_transit = stock.get(key, (0.0, 0.0, 0.0))
@@ -50,6 +65,7 @@ class SaleStatsReport(models.TransientModel):
                 'report_id': self.id,
                 'product_id': key if self.level == 'variant' else False,
                 'product_tmpl_id': row['product_tmpl_id'],
+                **info.get(key, {}),
                 **{f'orders_{n}': row[f'orders_{n}'] for n in stats.WINDOWS},
                 **{f'qty_{n}': row[f'qty_{n}'] for n in stats.WINDOWS},
                 'qty_day': row['qty_day'],
@@ -69,7 +85,7 @@ class SaleStatsReport(models.TransientModel):
                 'stock_other': stock_other,
                 'stock_transit': stock_transit,
             })
-        self.env['ke.sale.stats.report.line'].create(vals)
+        self.env['ke.sale.stats.report.line']._ke_insert(vals)
         filters = ', '.join(self.channel_ids.mapped('name') + self.team_ids.mapped('name')) or 'tutti i canali'
         return {
             'type': 'ir.actions.act_window',
@@ -91,9 +107,9 @@ class SaleStatsReportLine(models.TransientModel):
     report_id = fields.Many2one('ke.sale.stats.report', required=True, ondelete='cascade', index=True)
     product_id = fields.Many2one('product.product', string='Variante', readonly=True)
     product_tmpl_id = fields.Many2one('product.template', string='Prodotto', readonly=True)
-    default_code = fields.Char(compute='_compute_product_info', string='Codice', store=True)
-    seller_id = fields.Many2one('res.partner', string='Fornitore', compute='_compute_product_info', store=True)
-    categ_id = fields.Many2one('product.category', string='Categoria', compute='_compute_product_info', store=True)
+    default_code = fields.Char('Codice', readonly=True)
+    seller_id = fields.Many2one('res.partner', string='Fornitore', readonly=True)
+    categ_id = fields.Many2one('product.category', string='Categoria', readonly=True)
 
     orders_7 = fields.Integer('Ordini 7 gg', readonly=True)
     orders_30 = fields.Integer('Ordini 30 gg', readonly=True)
@@ -127,10 +143,30 @@ class SaleStatsReportLine(models.TransientModel):
     stock_other = fields.Float('Altri magazzini', readonly=True, help='Giacenza negli altri magazzini (es. Cavallino).')
     stock_transit = fields.Float('In viaggio', readonly=True, help='Merce spedita, non ancora vendibile.')
 
-    @api.depends('product_id', 'product_tmpl_id')
-    def _compute_product_info(self):
-        for line in self:
-            tmpl = line.product_tmpl_id
-            line.default_code = line.product_id.default_code if line.product_id else tmpl.default_code
-            line.seller_id = tmpl.seller_ids[:1].partner_id
-            line.categ_id = tmpl.categ_id
+    @api.model
+    def _ke_insert(self, vals_list):
+        """
+        Righe del report scritte con un solo INSERT (2026-12-31): con 3.000 prodotti la create() dell'ORM
+        prendeva quasi tutto il tempo di "Calcola" (4,5 s su 4,8 in locale). Le righe sono transitorie e
+        nessuno le modifica: niente calcoli né controlli da fare riga per riga. Ogni colonna passa come array
+        tipizzato (unnest), con i tipi del database presi dai campi.
+        """
+        if not vals_list:
+            return
+        names = sorted({k for vals in vals_list for k in vals})
+        now = fields.Datetime.now()
+        uid = self.env.uid
+        columns, arrays, casts = [], [], []
+        for name in names:
+            field = self._fields[name]
+            columns.append(name)
+            arrays.append([field.convert_to_column(vals.get(name, False), self, vals) for vals in vals_list])
+            casts.append(f'%s::{field.column_type[1]}[]')
+        for name, value in (('create_uid', uid), ('write_uid', uid), ('create_date', now), ('write_date', now)):
+            columns.append(name)
+            arrays.append([value] * len(vals_list))
+            casts.append(f'%s::{self._fields[name].column_type[1]}[]')
+        self.flush_model()
+        self.env.cr.execute(
+            f'INSERT INTO {self._table} ({", ".join(columns)}) SELECT * FROM unnest({", ".join(casts)})', arrays)
+        self.invalidate_model()

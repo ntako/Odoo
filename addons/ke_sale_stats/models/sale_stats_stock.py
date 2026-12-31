@@ -49,8 +49,12 @@ class SaleStatsStock(models.Model):
 
     @api.model
     def _cron_snapshot(self):
-        """Cron serale: canali dei team nuovi, poi la giacenza di oggi."""
+        """
+        Cron serale: canali dei team nuovi, tutte le righe delle statistiche da capo (raccoglie ciò che la coda
+        non vede, es. un imponibile ricalcolato senza write), poi la giacenza di oggi.
+        """
         self.env['ke.sale.channel']._ke_assign()
+        self.env['ke.sale.stats.line']._ke_rebuild()
         day = stats.local_today(self.env)
         written = stats.write_snapshot(self.env, day)
         _log.info('Statistiche: giacenze del %s salvate (%s righe).', day, written)

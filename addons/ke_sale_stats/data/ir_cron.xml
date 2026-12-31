@@ -12,4 +12,16 @@
         <field name="active" eval="True"/>
         <field name="user_id" ref="base.user_root"/>
     </record>
+
+    <!-- Ogni 5 minuti (2026-12-31): ricalcola nelle statistiche gli ordini toccati (coda ke.sale.stats.queue). -->
+    <record id="cron_stats_refresh" model="ir.cron">
+        <field name="name">Statistiche: aggiorna vendite</field>
+        <field name="model_id" ref="ke_sale_stats.model_ke_sale_stats_line"/>
+        <field name="state">code</field>
+        <field name="code">model._cron_refresh()</field>
+        <field name="interval_number">5</field>
+        <field name="interval_type">minutes</field>
+        <field name="active" eval="True"/>
+        <field name="user_id" ref="base.user_root"/>
+    </record>
 </odoo>

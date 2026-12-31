@@ -1,6 +1,6 @@
 {
     'name': 'KE Statistiche di vendita ↔ Amazon',
-    'version': '19.0.1.0.0',
+    'version': '19.0.1.1.0',
     'category': 'Sales/Sales',
     'summary': 'Commissioni stimate, resi, team e magazzini Amazon nelle statistiche di vendita (modulo ponte)',
     'description': """

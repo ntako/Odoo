@@ -1,6 +1,6 @@
 {
     'name': 'KE Statistiche di vendita',
-    'version': '19.0.1.1.0',
+    'version': '19.0.1.2.1',
     'category': 'Sales/Sales',
     'summary': 'Prodotti più venduti a 7, 30 e 90 giorni per canale, margini stimati, resi e giacenze giornaliere',
     'description': """
@@ -17,8 +17,9 @@ arrivano dal modulo ponte ke_sale_stats_amazon).
 - Giacenze giornaliere: ogni sera la giacenza di ogni prodotto seguito, per magazzino, con la
   merce in viaggio a parte. È l'unico dato che non si ricostruisce dopo: serve alle fasi 2 e 3
   (velocità sui giorni disponibili, copertura, riordino).
-Le vendite non si copiano: si leggono sempre dalle righe d'ordine, così una riga corretta
-cambia subito anche le statistiche.
+Le righe delle vendite sono salvate in tabella (dal 2026-12-31, prima erano una vista ricalcolata a
+ogni lettura) e si ricalcolano per ordine quando un ordine cambia: subito all'apertura di Andamento e
+Analisi vendite, ogni 5 minuti, e tutte ogni sera.
 """,
     'author': 'KE',
     'depends': ['sale_margin', 'sale_stock'],

@@ -107,6 +107,8 @@ class TestSaleStats(TransactionCase):
         action = report.action_compute()
         lines = self.env['ke.sale.stats.report.line'].search(action['domain'])
         self.assertEqual(lines.product_id, self.red, 'solo le vendite del canale scelto')
+        self.assertEqual(lines.categ_id, self.tmpl.categ_id, 'categoria scritta con l\'INSERT unico')
+        self.assertEqual(lines.create_uid, self.env.user)
         self.assertEqual((lines.stock_sales, lines.stock_other, lines.stock_transit), (7, 20, 3))
         self.assertFalse(lines.margin_ok)
         self.assertTrue(lines.no_fee)
@@ -162,8 +164,67 @@ class TestSaleStats(TransactionCase):
         self.assertEqual(line_nocost.purchase_price, 2.5)
         self.assertEqual(line_red.purchase_price, 3.0)
         self.assertEqual(draft.order_line.purchase_price, 0)  # bozze escluse
-        self.env.flush_all()
+        self.env['ke.sale.stats.line']._ke_refresh_pending()
         stat = self.env['ke.sale.stats.line'].search([('order_id', '=', order.id),
                                                       ('product_id', '=', self.nocost.id)])
         self.assertAlmostEqual(stat.cost, 5.0)
         self.assertFalse(stat.no_cost)
+
+    def _stat(self, order):
+        return self.env['ke.sale.stats.line'].search([('order_id', '=', order.id)])
+
+    def test_saved_table_follows_changes(self):
+        """Tabella salvata (2026-12-31): le modifiche arrivano dalla coda, la ricostruzione dà lo stesso."""
+        Line = self.env['ke.sale.stats.line']
+        Queue = self.env['ke.sale.stats.queue']
+        order = self._order(self.team_mkt, [(self.red, 2, 10.0), (self.ship, 1, 5.0)])
+        self.assertTrue(Queue.search_count([('order_id', '=', order.id)]), 'ordine nuovo in coda')
+        self.assertFalse(self._stat(order), 'non ancora ricalcolato')
+        self.assertGreaterEqual(Line._cron_refresh(), 1)
+        self.assertFalse(Queue.search_count([('order_id', '=', order.id)]), 'coda svuotata')
+        stat = self._stat(order)
+        self.assertEqual((stat.product_id, stat.qty, stat.channel_id), (self.red, 2, self.fee_channel),
+                         'solo le merci, con il canale del team')
+        self.assertAlmostEqual(stat.revenue, 20.0)
+        # Quantità cambiata sulla riga.
+        order.order_line.filtered(lambda l: l.product_id == self.red).product_uom_qty = 3
+        Line._ke_refresh_pending()
+        self.assertEqual(self._stat(order).qty, 3)
+        # Canale del team cambiato: gli ordini del team seguono.
+        self.team_mkt.ke_channel_id = self.site
+        Line._ke_refresh_pending()
+        self.assertEqual(self._stat(order).channel_id, self.site)
+        # Categoria del prodotto cambiata.
+        categ = self.env['product.category'].create({'name': 'ZZ Esche'})
+        self.tmpl.categ_id = categ
+        Line._ke_refresh_pending()
+        self.assertEqual(self._stat(order).categ_id, categ)
+        before = sorted((l.sale_line_id.id, l.qty, l.revenue, l.channel_id.id, l.categ_id.id) for l in Line.search([]))
+        Line._ke_rebuild()
+        after = sorted((l.sale_line_id.id, l.qty, l.revenue, l.channel_id.id, l.categ_id.id) for l in Line.search([]))
+        self.assertEqual(before, after, 'ricostruzione completa uguale al ricalcolo per ordine')
+        # Ordine annullato: esce dalle statistiche.
+        order._action_cancel()
+        Line._ke_refresh_pending()
+        self.assertFalse(self._stat(order))
+        # Riga cancellata da un preventivo rimesso in bozza e riconfermato.
+        order.action_draft()
+        order.order_line.filtered(lambda l: l.product_id == self.red).unlink()
+        order.order_line = [(0, 0, {'product_id': self.blue.id, 'product_uom_qty': 1, 'price_unit': 8.0})]
+        order.action_confirm()
+        Line._ke_refresh_pending()
+        self.assertEqual(self._stat(order).product_id, self.blue)
+
+    def test_open_analysis_refreshes(self):
+        order = self._order(self.team_site, [(self.red, 1, 10.0)])
+        action = self.env.ref('ke_sale_stats.action_sale_stats_line_open').run()
+        self.assertEqual(action['res_model'], 'ke.sale.stats.line')
+        self.assertTrue(self._stat(order), 'aprendo l\'analisi gli ordini in coda sono già ricalcolati')
+        # Un venditore qualsiasi (non l'amministratore dei test) deve poter aprire la voce di menu.
+        seller = self.env['res.users'].create({
+            'name': 'ZZ Venditore', 'login': 'zz_venditore',
+            'group_ids': [(6, 0, [self.env.ref('sales_team.group_sale_salesman').id])]})
+        action = self.env.ref('ke_sale_stats.action_sale_stats_line_open').with_user(seller).run()
+        self.assertEqual(action['res_model'], 'ke.sale.stats.line')
+        report = self.env['ke.sale.stats.report'].with_user(seller).create({})
+        self.assertTrue(report.action_compute()['domain'], 'Andamento vendite anche per il venditore')

@@ -12,3 +12,10 @@ Modulo ponte, si installa da solo con `ke_sale_stats` e `ke_amazon_sync` (2026-1
   Amazon senza magazzini prende i magazzini FBA dei marketplace attivi e il magazzino FBM dell'azienda;
   l'ubicazione `ke_amazon_sync.transit_location_id` ("In transito verso Amazon") diventa "Merce in viaggio".
 - **Giacenze serali**: i magazzini FBA hanno provenienza "Sincronizzata dal canale".
+
+## Statistiche salvate (19.0.1.1.0, 2026-12-31)
+Mette in coda per il ricalcolo (vedi ke_sale_stats) gli ordini toccati da: marketplace dell'ordine, SKU della riga,
+resi registrati (creati, cambiati, cancellati), stime commissioni degli annunci (stessa variante o stesso SKU sul
+marketplace dell'ordine). Indice `ke_sale_order_line_amazon_sku_idx` su `sale_order_line.x_amazon_sku`, perché ogni
+stima cerca le righe per SKU.
+

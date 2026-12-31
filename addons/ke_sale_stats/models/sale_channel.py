@@ -31,6 +31,14 @@ class SaleChannel(models.Model):
 
     _code_uniq = models.Constraint('unique(code)', 'Esiste già un canale con questo codice.')
 
+    def write(self, vals):
+        if 'has_fees' in vals and self.ids:
+            # Commissioni accese o spente: cambia la commissione (e il margine) di tutti gli ordini del canale.
+            self.env['ke.sale.stats.queue']._ke_mark_sql(
+                'SELECT so.id FROM sale_order so JOIN crm_team t ON t.id = so.team_id '
+                'WHERE t.ke_channel_id = ANY(%s)', [self.ids])
+        return super().write(vals)
+
     @api.model
     def _ke_assign(self):
         """
