@@ -1,5 +1,24 @@
 from odoo import api, fields, models
 
+# Colonna "sales-channel" del report ordini di Amazon per ID marketplace (2026-12-31): serve a contare
+# gli ordini di un import solo sui marketplace scelti (il report porta anche quelli degli altri).
+SALES_CHANNEL_BY_MARKETPLACE_ID = {
+    'APJ6JRA9NG5V4': 'amazon.it',
+    'A1PA6795UKMFR9': 'amazon.de',
+    'A1RKKUPIHCS9HS': 'amazon.es',
+    'A13V1IB3VIYZZH': 'amazon.fr',
+    'A1F83G8C2ARO7P': 'amazon.co.uk',
+    'A1805IZSGTT6HS': 'amazon.nl',
+    'AMEN7PMS3EDWL': 'amazon.com.be',
+    'A28R8C7NBKEWEA': 'amazon.ie',
+    'A2NODRKZP88ZB9': 'amazon.se',
+    'A1C3SOZRARQ6R3': 'amazon.pl',
+    'A33AVAJ2PDY3EV': 'amazon.com.tr',
+    'A17E79C6D8DWNP': 'amazon.sa',
+    'A2VIGQ35RCS4UG': 'amazon.ae',
+    'ATVPDKIKX0DER': 'amazon.com',
+}
+
 
 class AmazonMarketplace(models.Model):
     _name = 'ke.amazon.marketplace'
@@ -64,6 +83,11 @@ class AmazonMarketplace(models.Model):
             return self.browse()
         return self.with_context(active_test=False).search(
             [('marketplace_id', '=', api_marketplace_id)], limit=1)
+
+    def _sales_channel(self):
+        """Valore della colonna sales-channel del report ordini (minuscolo), None se non noto."""
+        self.ensure_one()
+        return SALES_CHANNEL_BY_MARKETPLACE_ID.get(self.marketplace_id or '')
 
     def get_fba_warehouse(self):
         """

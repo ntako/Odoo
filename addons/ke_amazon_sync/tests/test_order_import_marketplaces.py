@@ -60,3 +60,35 @@ class TestOrderImportMarketplaces(TransactionCase):
         with no_commit(self.env), patch.object(type(self.Log), '_start_thread'):
             wiz.action_import()
         self.assertIn(self.it.id, self._queue(), '"nuovi e aggiornati" ignora la scelta e legge tutti')
+
+
+@tagged('post_install', '-at_install')
+class TestOrderReportTotal(TransactionCase):
+    """Totale dell'avanzamento: solo gli ordini del report dei marketplace in coda (2026-12-31)."""
+
+    def setUp(self):
+        super().setUp()
+        Mp = self.env['ke.amazon.marketplace'].with_context(active_test=False)
+        self.nl = Mp._for_api_id('A1805IZSGTT6HS') or Mp.create(
+            {'name': 'Amazon.nl', 'code': 'NL', 'marketplace_id': 'A1805IZSGTT6HS'})
+        self.ie = Mp._for_api_id('A28R8C7NBKEWEA') or Mp.create(
+            {'name': 'Amazon.ie', 'code': 'IE', 'marketplace_id': 'A28R8C7NBKEWEA'})
+        self.items = {
+            '1': [{'sales-channel': 'Amazon.it'}, {'sales-channel': 'Amazon.it'}],
+            '2': [{'sales-channel': 'Amazon.nl'}],
+            '3': [{'sales-channel': 'Amazon.nl'}, {'sales-channel': 'Amazon.nl'}],
+            '4': [{'sales-channel': 'Amazon.ie'}],
+            '5': [{'sales-channel': 'Non-Amazon'}],
+        }
+        self.Log = self.env['ke.amazon.sync.log']
+
+    def test_counts_only_chosen(self):
+        self.assertEqual(self.Log._orders_report_total(self.items, self.nl), 2)
+        self.assertEqual(self.Log._orders_report_total(self.items, self.nl | self.ie), 3)
+
+    def test_unknown_marketplace_means_no_total(self):
+        odd = self.env['ke.amazon.marketplace'].create({'name': 'ZZ', 'code': 'ZZ', 'marketplace_id': 'ZZ_X'})
+        self.assertEqual(self.Log._orders_report_total(self.items, self.nl | odd), 0)
+
+    def test_report_without_column_means_no_total(self):
+        self.assertEqual(self.Log._orders_report_total({'1': [{'sku': 'A'}]}, self.nl), 0)

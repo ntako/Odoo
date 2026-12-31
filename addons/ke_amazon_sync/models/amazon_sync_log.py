@@ -1718,7 +1718,8 @@ class AmazonSyncLog(models.Model):
                 # solo per un import per data di creazione (periodo, ultimi N giorni). L'incrementale
                 # ("cambiati da") legge il report da 3 giorni prima: lì il totale non si conosce.
                 log_rec._progress_set(
-                    total=len(items_by_order_id) if window.get('created_after') else 0, phase='')
+                    total=SyncLog._orders_report_total(items_by_order_id, all_marketplaces)
+                    if window.get('created_after') else 0, phase='')
                 SyncLog._append_log_line(log_rec, msg)
                 marketplaces_count = len(all_marketplaces)
 
@@ -1762,6 +1763,21 @@ class AmazonSyncLog(models.Model):
                 log_rec.write({'state': 'error', 'error_summary': str(exc), 'end_date': fields.Datetime.now()})
                 params.set_param('ke_amazon_sync.orders_import_state', 'idle')
                 env.cr.commit()
+
+    @api.model
+    def _orders_report_total(self, items_by_order_id, marketplaces):
+        """
+        Ordini del report da elaborare in questo import (2026-12-31): il report porta gli ordini di tutti i
+        marketplace dell'account, si contano solo quelli dei marketplace in coda (colonna sales-channel).
+        0 (totale non noto) se un marketplace non ha un sales-channel noto o il report non ha la colonna.
+        """
+        channels = {m._sales_channel() for m in marketplaces}
+        if not channels or None in channels:
+            return 0
+        rows = [r for items in items_by_order_id.values() for r in items[:1]]
+        if not rows or not any('sales-channel' in r for r in rows):
+            return 0
+        return sum(1 for r in rows if (r.get('sales-channel') or '').strip().lower() in channels)
 
     def _orders_import_pop_marketplace(self, params):
         """
