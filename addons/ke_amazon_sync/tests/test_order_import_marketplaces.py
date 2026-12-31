@@ -92,3 +92,11 @@ class TestOrderReportTotal(TransactionCase):
 
     def test_report_without_column_means_no_total(self):
         self.assertEqual(self.Log._orders_report_total({'1': [{'sku': 'A'}]}, self.nl), 0)
+
+    def test_pending_not_counted(self):
+        items = {
+            '1': [{'sales-channel': 'Amazon.nl', 'order-status': 'Pending'}],
+            '2': [{'sales-channel': 'Amazon.nl', 'order-status': 'Shipped'}],
+            '3': [{'sales-channel': 'Amazon.nl', 'order-status': 'Cancelled'}],
+        }
+        self.assertEqual(self.Log._orders_report_total(items, self.nl), 2, 'Pending escluso, annullati contati')

@@ -1770,6 +1770,8 @@ class AmazonSyncLog(models.Model):
         Ordini del report da elaborare in questo import (2026-12-31): il report porta gli ordini di tutti i
         marketplace dell'account, si contano solo quelli dei marketplace in coda (colonna sales-channel).
         0 (totale non noto) se un marketplace non ha un sales-channel noto o il report non ha la colonna.
+        Senza gli ordini "Pending" (colonna order-status, 2026-12-31): l'Orders API non li passa all'import
+        (vedi SyncEngine._ORDER_STATUSES), quindi non diventerebbero mai elaborati.
         """
         channels = {m._sales_channel() for m in marketplaces}
         if not channels or None in channels:
@@ -1777,7 +1779,8 @@ class AmazonSyncLog(models.Model):
         rows = [r for items in items_by_order_id.values() for r in items[:1]]
         if not rows or not any('sales-channel' in r for r in rows):
             return 0
-        return sum(1 for r in rows if (r.get('sales-channel') or '').strip().lower() in channels)
+        return sum(1 for r in rows if (r.get('sales-channel') or '').strip().lower() in channels
+                   and (r.get('order-status') or '').strip().lower() != 'pending')
 
     def _orders_import_pop_marketplace(self, params):
         """
